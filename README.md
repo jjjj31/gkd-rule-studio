@@ -14,19 +14,52 @@
 [![Offline](https://img.shields.io/badge/%E5%9F%BA%E7%A1%80%E6%B5%81%E7%A8%8B-%E7%BA%AF%E6%9C%AC%E5%9C%B0%E7%A6%BB%E7%BA%BF%20%C2%B7%200%20API%20Key-91ddb1?style=flat-square)](#离线网络与隐私)
 [![License: SATA](https://img.shields.io/badge/License-SATA-blue?style=flat-square)](LICENSE)
 
-[下载安装包](https://github.com/jjjj31/gkd-rule-studio/releases) · [制作路线图](#规则制作路线图) · [为什么省时间](#为什么比手搓或直接问-ai-省心) · [3 分钟上手](#3-分钟快速上手) · [能力边界](#适用人群与坦诚说明) · [本地开发](#开发与构建)
+[下载安装包](https://github.com/jjjj31/gkd-rule-studio/releases) · [实机演示](#实机界面与演示) · [制作路线图](#规则制作路线图) · [为什么省时间](#为什么比手搓或直接问-ai-省心) · [3 分钟上手](#3-分钟快速上手) · [能力边界](#适用人群与坦诚说明) · [本地开发](#开发与构建)
 
 </div>
 
-<!--
-  新版真机截图与动图就位后，放入 docs/images/ 并取消下方注释即可展示：
-  <p align="center">
-    <img src="docs/images/demo-magnifier.gif" width="280" alt="拖动放大镜自动生成规则演示" />
-  </p>
-  <p align="center">
-    <img src="docs/images/hero-v2.png" width="840" alt="GKD Rule Studio 界面总览" />
-  </p>
--->
+<p align="center">
+  <img src="docs/images/hero-v2.png" width="880" alt="GKD Rule Studio v0.2.6 实机界面总览：连接 GKD 1.13+、拖动放大镜选点、离线与 AI 唯一命中校验" />
+</p>
+
+---
+
+## 实机界面与演示
+
+<table align="center">
+  <tr>
+    <td align="center" width="34%">
+      <img src="docs/images/demo-magnifier.gif" width="240" alt="拖动放大镜自动生成规则实机演示" />
+      <br />
+      <strong>实机动图：拖放放大镜秒出规则</strong>
+      <br />
+      <sub>松手即出候选 · 一键推送本机 GKD 测试</sub>
+    </td>
+    <td align="center" width="22%">
+      <img src="docs/images/home.png" width="180" alt="首页：直连 GKD 1.13+ 拉取快照" />
+      <br />
+      <strong>01 连接与快照</strong>
+      <br />
+      <sub>直连 GKD 1.13+ · 免连电脑</sub>
+    </td>
+    <td align="center" width="22%">
+      <img src="docs/images/workspace.png" width="180" alt="工作区：离线生成稳定资源候选并一键测试" />
+      <br />
+      <strong>02 离线候选直出</strong>
+      <br />
+      <sub>稳定资源 + 跳过语义 · 一键测试</sub>
+    </td>
+    <td align="center" width="22%">
+      <img src="docs/images/ai-verify.png" width="180" alt="双路 AI 规则候选与本地唯一命中静态校验" />
+      <br />
+      <strong>03 AI + 本地自检</strong>
+      <br />
+      <sub>唯一命中 #142 · 防误触校验</sub>
+    </td>
+  </tr>
+</table>
+
+> 仓库内置零依赖静态宣传官网（见 [`site/index.html`](site/index.html) 与 [`site/download.html`](site/download.html)），含 **网页端可拖动放大镜在线体验**、真机界面展示与多线分流下载入口。
 
 ---
 
@@ -222,6 +255,7 @@ src/
   lib/              设备 API、选择器引擎、候选生成、AI、多步流程与更新逻辑
   data/             场景预设、广告节点特征、风险词与 Few-Shot 案例库
 android/            WebView 壳、Java Bridge、固定签名与 Gradle 构建
+site/               零依赖纯静态宣传官网、交互式放大镜体验与多线下载页
 admin/              独立公告与版本管理后台（pnpm admin）
 server/feedback/    FastAPI + SQLite 反馈与公告服务
 bench/              规则生成、检索与跨版本稳定性评测集
