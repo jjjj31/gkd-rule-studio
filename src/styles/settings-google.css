@@ -1,0 +1,367 @@
+/* ==========================================================================
+   GKD Rule Studio — T05 分组设置页、字号两档分段切换、GKD 支持能力速查 & 大号字全局联动
+   依赖 tokens.css 中的 --gkd-* 语义 Token；仅在 data-preset="cyberpunk" 保留经典赛博切角。
+   ========================================================================== */
+
+/* ---- 分组设置页精细排版与静态信息行 ---- */
+.gkd-settings-view {
+  padding-bottom: 10px;
+}
+
+.gkd-settings-row {
+  min-height: 58px;
+  min-width: 0;
+}
+
+.gkd-settings-row.gkd-settings-row-static {
+  cursor: default;
+}
+
+.gkd-settings-row.gkd-settings-row-static:hover {
+  background: transparent;
+}
+
+.gkd-settings-body strong {
+  line-height: 1.35;
+}
+
+.gkd-settings-body small {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.gkd-settings-value-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 46%;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.gkd-settings-value-wrap .gkd-settings-value {
+  max-width: 100%;
+}
+
+.gkd-settings-swatch {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  border: 1.5px solid var(--gkd-border-strong);
+}
+
+html[data-preset="cyberpunk"] .gkd-settings-swatch {
+  border-radius: 2px;
+  box-shadow: 0 0 6px rgba(0, 240, 255, 0.35);
+}
+
+html[data-preset="cyberpunk"] .android-card.gkd-settings-card {
+  clip-path: var(--gkd-card-clip, none);
+}
+
+/* ---- 行内「标准 / 大号」两档字号分段按钮 ---- */
+.gkd-font-segment {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(48px, auto));
+  gap: 3px;
+  padding: 3px;
+  flex: 0 0 auto;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-btn, 999px);
+  background: var(--gkd-surface-2);
+  clip-path: var(--gkd-btn-clip, none);
+}
+
+.gkd-font-segment button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--gkd-radius-btn, 999px);
+  background: transparent;
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  clip-path: var(--gkd-btn-clip, none);
+  transition: background-color 140ms var(--gkd-ease), color 140ms var(--gkd-ease);
+}
+
+.gkd-font-segment button.active {
+  background: var(--gkd-surface);
+  color: var(--gkd-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+html[data-preset="cyberpunk"] .gkd-font-segment button {
+  font-family: var(--gkd-font-mono);
+}
+
+html[data-preset="cyberpunk"] .gkd-font-segment button.active {
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-primary);
+  box-shadow: none;
+}
+
+/* ---- 关于卡片 ---- */
+.gkd-about-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-bottom: 1px solid var(--gkd-border);
+}
+
+.gkd-about-mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-brand-radius, 12px);
+  background: var(--gkd-brand-bg);
+  color: var(--gkd-brand-fg);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(17px * var(--gkd-font-scale, 1));
+  font-weight: 800;
+  clip-path: var(--gkd-btn-clip, none);
+}
+
+html[data-preset="workspace"] .gkd-about-mark {
+  border-width: 1.5px;
+  box-shadow: inset 0 -2px 0 #34a853, inset 0 2px 0 #4285f4;
+}
+
+html[data-preset="cyberpunk"] .gkd-about-mark {
+  font-family: var(--gkd-font-mono);
+  text-shadow: 0 0 8px rgba(0, 240, 255, 0.55);
+}
+
+.gkd-about-meta-val {
+  font-family: var(--gkd-font-mono);
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  color: var(--gkd-text-2);
+  word-break: break-all;
+  text-align: right;
+}
+
+/* ---- 「GKD 支持能力速查」抽屉与胶囊 ---- */
+.gkd-cap-sheet {
+  gap: 14px;
+}
+
+.gkd-cap-sheet .gkd-sheet-head code {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--gkd-code-bg);
+  color: var(--gkd-code-fg);
+  font-family: var(--gkd-font-mono);
+  font-size: 0.92em;
+}
+
+.gkd-cap-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.gkd-cap-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gkd-cap-heading strong {
+  font-size: calc(12.5px * var(--gkd-font-scale, 1));
+  font-weight: 700;
+  color: var(--gkd-primary);
+}
+
+.gkd-cap-heading span {
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  color: var(--gkd-muted);
+}
+
+.gkd-cap-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.gkd-cap-chip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  line-height: 1.35;
+  clip-path: var(--gkd-btn-clip, none);
+}
+
+.gkd-cap-chip.tone-primary {
+  border-color: transparent;
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+}
+
+.gkd-cap-chip.tone-success {
+  border-color: transparent;
+  background: var(--gkd-success-soft);
+  color: var(--gkd-success);
+}
+
+.gkd-cap-chip.tone-warn {
+  border-color: transparent;
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-warn);
+}
+
+.gkd-cap-chip.tone-neutral {
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+}
+
+.gkd-cap-code {
+  font-family: var(--gkd-font-mono);
+  font-weight: 700;
+}
+
+.gkd-cap-label {
+  font-weight: 600;
+}
+
+html[data-preset="cyberpunk"] .gkd-cap-sheet {
+  clip-path: var(--gkd-card-clip, none);
+}
+
+/* ---- 大号字全局平滑联动（html[data-font="large"]） ---- */
+html[data-font="large"] .android-shell {
+  font-size: calc(14px * var(--gkd-font-scale, 1.12));
+}
+
+html[data-font="large"] .android-header h1,
+html[data-font="large"] .android-manager-head h2,
+html[data-font="large"] .android-dialog-head h2 {
+  font-size: calc(16px * var(--gkd-font-scale, 1.12));
+  line-height: 1.3;
+}
+
+html[data-font="large"] .android-workspace-shell .android-header h1,
+html[data-font="large"] .android-section-title h2,
+html[data-font="large"] .android-workspace-meta strong,
+html[data-font="large"] .android-card.library-entry > span strong {
+  font-size: calc(14px * var(--gkd-font-scale, 1.12));
+  line-height: 1.35;
+}
+
+html[data-font="large"] .android-ai-candidate-head strong,
+html[data-font="large"] .android-ai-config-header strong {
+  font-size: calc(15px * var(--gkd-font-scale, 1.12));
+}
+
+html[data-font="large"] .android-target-summary strong,
+html[data-font="large"] .android-button,
+html[data-font="large"] .android-import-button,
+html[data-font="large"] .android-input,
+html[data-font="large"] .android-select,
+html[data-font="large"] .android-textarea,
+html[data-font="large"] .android-empty,
+html[data-font="large"] .android-ai-config-summary {
+  font-size: calc(13px * var(--gkd-font-scale, 1.12));
+}
+
+html[data-font="large"] .android-section-title span,
+html[data-font="large"] .android-muted,
+html[data-font="large"] .android-snapshot-check-row,
+html[data-font="large"] .android-target-summary span,
+html[data-font="large"] .android-tab,
+html[data-font="large"] .android-dialog-head span,
+html[data-font="large"] .android-manager-head span,
+html[data-font="large"] .inline-test-item strong,
+html[data-font="large"] .inline-test-group-header strong,
+html[data-font="large"] .android-candidate-item,
+html[data-font="large"] .android-candidate-more-btn,
+html[data-font="large"] .android-ai-candidate-head p,
+html[data-font="large"] .android-ai-toggle-row span {
+  font-size: calc(12px * var(--gkd-font-scale, 1.12));
+  line-height: 1.4;
+}
+
+html[data-font="large"] .android-workspace-meta span,
+html[data-font="large"] .inline-test-item small,
+html[data-font="large"] .android-candidate-item code,
+html[data-font="large"] .android-candidate-item small,
+html[data-font="large"] .android-card.library-entry > span small,
+html[data-font="large"] .android-ai-profile-chip span,
+html[data-font="large"] .android-ai-config label span {
+  font-size: calc(11px * var(--gkd-font-scale, 1.12));
+  line-height: 1.4;
+}
+
+html[data-font="large"] .android-session-row-main strong,
+html[data-font="large"] .android-ai-selector-list code,
+html[data-font="large"] .android-runtime-grid span,
+html[data-font="large"] .android-flow-step span,
+html[data-font="large"] .android-code-preview code {
+  font-size: calc(12px * var(--gkd-font-scale, 1.12));
+  line-height: 1.4;
+}
+
+/* 大号字模式下避免按钮、胶囊和列表行发生溢出或截断 */
+html[data-font="large"] .android-button,
+html[data-font="large"] .android-import-button {
+  height: auto;
+  min-height: 40px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+}
+
+html[data-font="large"] .android-snapshot-check-row,
+html[data-font="large"] .inline-test-item,
+html[data-font="large"] .android-candidate-item,
+html[data-font="large"] .android-card.library-entry {
+  min-width: 0;
+}
+
+html[data-font="large"] .android-snapshot-check-row span,
+html[data-font="large"] .inline-test-item strong,
+html[data-font="large"] .inline-test-item small,
+html[data-font="large"] .android-candidate-item code {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 380px) {
+  .gkd-settings-row {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .gkd-settings-value-wrap {
+    max-width: 42%;
+  }
+
+  .gkd-font-segment button {
+    padding: 0 8px;
+  }
+}

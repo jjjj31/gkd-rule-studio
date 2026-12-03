@@ -1,43 +1,43 @@
 .rule-library { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
-.library-entry { display: flex; width: 100%; align-items: center; gap: 12px; text-align: left; color: var(--cp-neon-cyan, var(--accent-blue)); cursor: pointer; }
+.library-entry { display: flex; width: 100%; align-items: center; gap: 12px; text-align: left; color: var(--gkd-primary); cursor: pointer; }
 .library-entry > span { flex: 1; display: grid; gap: 6px; }
 .library-entry strong { font-size: 16px; }
 .library-heading { display: flex; gap: 12px; align-items: center; }
 .library-heading > div { min-width: 0; flex: 1; }
 .library-heading h2 { margin: 0; font-size: 20px; }
-.library-heading p { margin: 5px 0 0; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.library-heading p { margin: 5px 0 0; color: var(--gkd-text-2); font-size: 12px; overflow-wrap: anywhere; }
 .library-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .library-form label, .library-link-error { grid-column: 1 / -1; }
-.library-form [aria-invalid="true"] { border-color: var(--accent-warn); }
+.library-form [aria-invalid="true"] { border-color: var(--gkd-danger); }
 .rule-library .android-input { width: 100%; min-width: 0; }
 .rule-library .android-button { min-height: 44px; justify-content: center; }
-.rule-library summary { cursor: pointer; padding: 8px 0; color: var(--text-main); }
+.rule-library summary { cursor: pointer; padding: 8px 0; color: var(--gkd-text); }
 .rule-library p { margin: 0; line-height: 1.6; }
-.rule-library small, .library-group-title > span { color: var(--text-muted); }
+.rule-library small, .library-group-title > span { color: var(--gkd-text-2); }
 .library-sources[open], .library-import-history[open] { display: grid; gap: 12px; }
-.library-source { display: grid; min-width: 0; gap: 8px; border-top: 1px solid var(--border-soft); padding-top: 12px; font-size: 12px; }
+.library-source { display: grid; min-width: 0; gap: 8px; border-top: 1px solid var(--gkd-border); padding-top: 12px; font-size: 12px; }
 .library-source strong { font-size: 14px; }
-.library-url { font-size: 12px; overflow-wrap: anywhere; color: var(--text-muted); }
+.library-url { font-size: 12px; overflow-wrap: anywhere; color: var(--gkd-text-2); }
 .library-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .library-actions .android-button { flex: 1; min-width: 78px; }
-.library-search { display: flex; gap: 8px; align-items: center; color: var(--cp-neon-cyan, var(--accent-blue)); }
+.library-search { display: flex; gap: 8px; align-items: center; color: var(--gkd-primary); }
 .library-app-list { display: grid; gap: 10px; }
-.library-app-button { width: 100%; text-align: left; color: var(--text-main); cursor: pointer; gap: 6px; }
+.library-app-button { width: 100%; text-align: left; color: var(--gkd-text); cursor: pointer; gap: 6px; }
 .library-app-button strong { font-size: 15px; }
 .library-empty { min-height: 110px; padding: 20px; text-align: center; }
 .library-source-groups { display: grid; gap: 10px; }
 .library-source-heading { display: grid; gap: 6px; padding: 8px 2px; }
-.library-source-heading h3 { margin: 0; font-size: 14px; color: var(--cp-neon-cyan, var(--accent-blue)); }
-.library-source-heading span { font-size: 11px; color: var(--text-muted); }
+.library-source-heading h3 { margin: 0; font-size: 14px; color: var(--gkd-primary); }
+.library-source-heading span { font-size: 11px; color: var(--gkd-text-2); }
 .library-group-title { display: flex; gap: 10px; justify-content: space-between; align-items: start; }
 .library-group-title h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .library-group-title > span { font-size: 11px; flex-shrink: 0; }
-.library-group-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--text-muted); }
+.library-group-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--gkd-text-2); }
 .library-description { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.rule-library .library-error { color: var(--accent-warn); font-size: 12px; overflow-wrap: anywhere; }
-.library-active-test > span { font-size: 12px; color: var(--text-muted); }
-.library-raw summary { font-size: 12px; color: var(--text-muted); }
-.library-raw pre { max-height: 300px; margin: 0; padding: 10px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-3); font-size: 11px; }
+.rule-library .library-error { color: var(--gkd-danger); font-size: 12px; overflow-wrap: anywhere; }
+.library-active-test > span { font-size: 12px; color: var(--gkd-text-2); }
+.library-raw summary { font-size: 12px; color: var(--gkd-text-2); }
+.library-raw pre { max-height: 300px; margin: 0; padding: 10px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--gkd-code-bg); font-size: 11px; }
 .library-notice {
   position: fixed;
   left: 50%;
@@ -50,16 +50,19 @@
   gap: 12px;
   overflow-y: auto;
   padding: 12px 14px;
-  background: rgba(5, 12, 20, 0.94);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(0, 240, 255, 0.08);
+  background: var(--gkd-surface);
+  color: var(--gkd-text);
+  border: 1px solid var(--gkd-danger);
+  border-radius: var(--gkd-radius-control);
+  box-shadow: var(--gkd-shadow-float);
   transform: translateX(-50%);
   overflow-wrap: anywhere;
   animation: library-notice-rise 180ms ease-out;
 }
 .library-notice > span { min-width: 0; flex: 1; }
 .library-notice > button { flex-shrink: 0; align-self: start; min-width: 28px; min-height: 28px; background: transparent; color: inherit; cursor: pointer; }
-.library-imported-button { color: var(--text-muted); cursor: default; opacity: 0.62; }
-.rule-library button:focus-visible, .rule-library input:focus-visible, .rule-library summary:focus-visible, .library-entry:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+.library-imported-button { color: var(--gkd-text-2); cursor: default; opacity: 0.62; }
+.rule-library button:focus-visible, .rule-library input:focus-visible, .rule-library summary:focus-visible, .library-entry:focus-visible { outline: 2px solid var(--gkd-primary); outline-offset: 2px; }
 
 @keyframes library-notice-rise {
   from { opacity: 0; transform: translate(-50%, 12px); }

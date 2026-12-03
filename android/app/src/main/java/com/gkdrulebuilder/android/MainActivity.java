@@ -8,8 +8,10 @@ import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -30,6 +32,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 import org.json.JSONArray;
@@ -60,8 +64,12 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
 
     private WebView webView;
+    private FrameLayout rootContainer;
     private ValueCallback<Uri[]> filePathCallback;
     private AndroidBridge androidBridge;
+    private volatile boolean jsCanHandleBack = false;
+    private boolean lastPushedSystemDark;
+    private String lastPushedDynamicColorsJson = "";
 
     @Override
     @SuppressLint("SetJavaScriptEnabled")
@@ -69,20 +77,32 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         FeedbackDiagnostics.install(this);
 
+        boolean systemDark = isSystemDarkMode(this);
+        SharedPreferences uiPrefs = getSharedPreferences(
+            ThemeBridgeHelper.PREF_FILE_NAME,
+            Context.MODE_PRIVATE
+        );
+        ThemeBridgeHelper.ColdStartAppearance coldStart = ThemeBridgeHelper.resolveColdStartAppearance(
+            safeReadPref(uiPrefs, ThemeBridgeHelper.KEY_PRESET),
+            safeReadPref(uiPrefs, ThemeBridgeHelper.KEY_MODE),
+            systemDark,
+            safeReadPref(uiPrefs, ThemeBridgeHelper.KEY_SURFACE_BG),
+            safeReadPref(uiPrefs, ThemeBridgeHelper.KEY_NAV_BG),
+            safeReadPref(uiPrefs, ThemeBridgeHelper.KEY_LIGHT_ICONS)
+        );
+
         Window window = getWindow();
         window.getDecorView().setSystemUiVisibility(
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         );
-        window.setStatusBarColor(Color.TRANSPARENT);
-        window.setNavigationBarColor(Color.rgb(14, 19, 26));
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.rgb(7, 10, 16));
+        webView.setBackgroundColor(coldStart.surfaceColor);
 
         // Android WebView 在部分设备/edge-to-edge 下 env(safe-area-inset-*) 为 0，
         // 在容器层消费系统栏、挖孔屏与输入法 insets，避免顶部状态栏压住操作栏或弹窗。
-        FrameLayout rootContainer = new FrameLayout(this);
-        rootContainer.setBackgroundColor(Color.rgb(7, 10, 16));
+        rootContainer = new FrameLayout(this);
+        rootContainer.setBackgroundColor(coldStart.surfaceColor);
         rootContainer.addView(
             webView,
             new FrameLayout.LayoutParams(
@@ -112,6 +132,12 @@ public class MainActivity extends Activity {
             });
         }
         setContentView(rootContainer);
+        applySystemBarAppearanceInternal(
+            coldStart.surfaceColor,
+            coldStart.navBarColor,
+            coldStart.lightIcons,
+            coldStart.lightIcons
+        );
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -139,9 +165,171 @@ public class MainActivity extends Activity {
         });
         androidBridge = new AndroidBridge(this, webView);
         webView.addJavascriptInterface(androidBridge, "GkdAndroidBridge");
+        lastPushedSystemDark = systemDark;
+        lastPushedDynamicColorsJson = readDynamicColorsJson(this);
         webView.loadUrl("file:///android_asset/index.html#android");
         if (getActionBar() != null) {
             getActionBar().hide();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        syncNativeThemeIfChanged(
+            getResources() != null ? getResources().getConfiguration() : null
+        );
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        syncNativeThemeIfChanged(newConfig);
+    }
+
+    private void syncNativeThemeIfChanged(Configuration config) {
+        boolean systemDark = config != null
+            ? isSystemDarkMode(config)
+            : isSystemDarkMode(this);
+        String dynamicColorsJson = readDynamicColorsJson(this);
+        if (
+            systemDark == lastPushedSystemDark
+                && dynamicColorsJson.equals(lastPushedDynamicColorsJson)
+        ) {
+            return;
+        }
+        lastPushedSystemDark = systemDark;
+        lastPushedDynamicColorsJson = dynamicColorsJson;
+        if (webView != null) {
+            String payload = ThemeBridgeHelper.buildNativeThemeChangedPayload(
+                systemDark,
+                dynamicColorsJson
+            );
+            webView.evaluateJavascript(
+                "window.__GkdNativeThemeChanged && window.__GkdNativeThemeChanged("
+                    + payload
+                    + ")",
+                null
+            );
+        }
+    }
+
+    private static String safeReadPref(SharedPreferences prefs, String key) {
+        if (prefs == null || key == null) return "";
+        try {
+            String value = prefs.getString(key, "");
+            return value == null ? "" : value;
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    static boolean isSystemDarkMode(Context context) {
+        if (context == null || context.getResources() == null) return false;
+        return isSystemDarkMode(context.getResources().getConfiguration());
+    }
+
+    static boolean isSystemDarkMode(Configuration config) {
+        if (config == null) return false;
+        return (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    static String readDynamicColorsJson(Context context) {
+        if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return "";
+        }
+        try {
+            return ThemeBridgeHelper.buildDynamicColorsJson(
+                context.getColor(android.R.color.system_accent1_100),
+                context.getColor(android.R.color.system_accent1_200),
+                context.getColor(android.R.color.system_accent1_600),
+                context.getColor(android.R.color.system_accent1_700),
+                context.getColor(android.R.color.system_accent1_800),
+                context.getColor(android.R.color.system_accent1_900),
+                context.getColor(android.R.color.system_neutral1_10),
+                context.getColor(android.R.color.system_neutral1_50),
+                context.getColor(android.R.color.system_neutral1_100),
+                context.getColor(android.R.color.system_neutral1_800),
+                context.getColor(android.R.color.system_neutral1_900)
+            );
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    void applySystemBarAppearance(
+        String surfaceBgHex,
+        String navBarBgHex,
+        boolean lightStatusIcons,
+        boolean lightNavIcons
+    ) {
+        if (isFinishing() || isDestroyed()) return;
+        boolean systemDark = isSystemDarkMode(this);
+        int surfaceColor = ThemeBridgeHelper.parseHexColorOrDefault(
+            surfaceBgHex,
+            ThemeBridgeHelper.defaultSurfaceColor(systemDark)
+        );
+        int navColor = ThemeBridgeHelper.parseHexColorOrDefault(
+            navBarBgHex,
+            ThemeBridgeHelper.defaultNavColor(systemDark)
+        );
+        applySystemBarAppearanceInternal(surfaceColor, navColor, lightStatusIcons, lightNavIcons);
+    }
+
+    private void applySystemBarAppearanceInternal(
+        int surfaceColor,
+        int navColor,
+        boolean lightStatusIcons,
+        boolean lightNavIcons
+    ) {
+        if (rootContainer != null) {
+            rootContainer.setBackgroundColor(surfaceColor);
+        }
+        if (webView != null) {
+            webView.setBackgroundColor(surfaceColor);
+        }
+        Window window = getWindow();
+        if (window == null) return;
+
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.clearFlags(
+            WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+                | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION
+        );
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(navColor);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                int appearance = ThemeBridgeHelper.computeInsetsAppearance(
+                    lightStatusIcons,
+                    lightNavIcons,
+                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                );
+                controller.setSystemBarsAppearance(appearance, mask);
+                return;
+            }
+        }
+
+        View decorView = window.getDecorView();
+        if (decorView != null) {
+            int lightNavFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                : 0;
+            int updatedFlags = ThemeBridgeHelper.computeSystemUiVisibility(
+                decorView.getSystemUiVisibility(),
+                Build.VERSION.SDK_INT,
+                lightStatusIcons,
+                lightNavIcons,
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN,
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR,
+                lightNavFlag
+            );
+            decorView.setSystemUiVisibility(updatedFlags);
         }
     }
 
@@ -159,6 +347,13 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (jsCanHandleBack && webView != null) {
+            webView.evaluateJavascript(
+                "window.__GkdAndroidBack && window.__GkdAndroidBack()",
+                null
+            );
+            return;
+        }
         if (webView != null && webView.canGoBack()) {
             webView.goBack();
             return;
@@ -238,6 +433,7 @@ public class MainActivity extends Activity {
             webView.destroy();
             webView = null;
         }
+        rootContainer = null;
         super.onDestroy();
     }
 
@@ -266,6 +462,84 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getFeedbackDiagnostics() {
             return FeedbackDiagnostics.getDiagnosticsJson(context);
+        }
+
+        @JavascriptInterface
+        public boolean isSystemDarkMode() {
+            return MainActivity.isSystemDarkMode(context);
+        }
+
+        @JavascriptInterface
+        public String getDynamicColors() {
+            return MainActivity.readDynamicColorsJson(context);
+        }
+
+        @JavascriptInterface
+        public void setSystemBarAppearance(
+            String surfaceBgHex,
+            String navBarBgHex,
+            boolean lightStatusIcons,
+            boolean lightNavIcons
+        ) {
+            if (!(context instanceof MainActivity)) return;
+            final MainActivity activity = (MainActivity) context;
+            mainHandler.post(() -> activity.applySystemBarAppearance(
+                surfaceBgHex,
+                navBarBgHex,
+                lightStatusIcons,
+                lightNavIcons
+            ));
+        }
+
+        @JavascriptInterface
+        public String getNativeUiPref(String key) {
+            if (context == null || key == null) return "";
+            String normalizedKey = key.trim();
+            if (normalizedKey.isEmpty()) return "";
+            try {
+                SharedPreferences prefs = context.getSharedPreferences(
+                    ThemeBridgeHelper.PREF_FILE_NAME,
+                    Context.MODE_PRIVATE
+                );
+                String value = prefs.getString(normalizedKey, "");
+                return value == null ? "" : value;
+            } catch (Throwable ignored) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void setNativeUiPref(String key, String value) {
+            if (context == null || key == null) return;
+            String normalizedKey = key.trim();
+            if (normalizedKey.isEmpty()) return;
+            try {
+                SharedPreferences prefs = context.getSharedPreferences(
+                    ThemeBridgeHelper.PREF_FILE_NAME,
+                    Context.MODE_PRIVATE
+                );
+                if (value == null) {
+                    prefs.edit().remove(normalizedKey).apply();
+                } else {
+                    prefs.edit().putString(normalizedKey, value).apply();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public void removeNativeUiPref(String key) {
+            if (context == null || key == null) return;
+            String normalizedKey = key.trim();
+            if (normalizedKey.isEmpty()) return;
+            try {
+                SharedPreferences prefs = context.getSharedPreferences(
+                    ThemeBridgeHelper.PREF_FILE_NAME,
+                    Context.MODE_PRIVATE
+                );
+                prefs.edit().remove(normalizedKey).apply();
+            } catch (Throwable ignored) {
+            }
         }
 
         @JavascriptInterface
@@ -312,6 +586,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setBackVisible(boolean visible) {
+            if (context instanceof MainActivity) {
+                ((MainActivity) context).jsCanHandleBack = visible;
+            }
             if (!(context instanceof Activity)) return;
             mainHandler.post(() -> {
                 Activity activity = (Activity) context;

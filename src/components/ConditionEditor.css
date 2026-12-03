@@ -3,10 +3,10 @@
   gap: 10px;
   min-width: 0;
   padding: 12px;
-  border: 1px solid rgba(134, 191, 255, 0.28);
-  border-radius: 10px;
-  background: rgba(10, 15, 21, 0.58);
-  color: var(--text-main);
+  border: 1px solid var(--gkd-border-strong);
+  border-radius: var(--gkd-radius-card);
+  background: var(--gkd-surface);
+  color: var(--gkd-text);
 }
 
 .condition-editor > header,
@@ -26,7 +26,7 @@
 }
 
 .condition-editor strong {
-  color: var(--text-strong);
+  color: var(--gkd-text);
   font-size: 13px;
 }
 
@@ -34,7 +34,7 @@
 .condition-editor p,
 .condition-editor legend,
 .condition-editor label > span {
-  color: var(--text-muted);
+  color: var(--gkd-text-2);
   font-size: 11px;
   line-height: 1.45;
 }
@@ -43,10 +43,10 @@
 .condition-editor input,
 .condition-editor select {
   min-height: 34px;
-  border: 1px solid rgba(139, 154, 172, 0.24);
-  border-radius: 7px;
-  background: rgba(25, 34, 46, 0.92);
-  color: var(--text-main);
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
   font: inherit;
   font-size: 12px;
 }
@@ -64,8 +64,8 @@
 .condition-editor button:focus-visible,
 .condition-editor input:focus-visible,
 .condition-editor select:focus-visible {
-  border-color: rgba(134, 191, 255, 0.72);
-  outline: 2px solid rgba(134, 191, 255, 0.2);
+  border-color: var(--gkd-border-strong);
+  outline: 2px solid var(--gkd-primary-soft);
 }
 
 .condition-editor input,
@@ -80,8 +80,8 @@
   min-width: 0;
   margin: 0;
   padding: 10px;
-  border: 1px solid rgba(139, 154, 172, 0.16);
-  border-radius: 8px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control);
 }
 
 .condition-editor-fields > label,
@@ -116,20 +116,20 @@
   display: grid;
   gap: 8px;
   padding: 9px;
-  border: 1px dashed rgba(139, 154, 172, 0.24);
-  border-radius: 8px;
+  border: 1px dashed var(--gkd-border);
+  border-radius: var(--gkd-radius-control);
 }
 
 .condition-editor-validation {
   display: grid;
   gap: 3px;
   padding: 8px;
-  border-radius: 7px;
-  background: rgba(45, 92, 145, 0.16);
+  border-radius: var(--gkd-radius-control);
+  background: var(--gkd-primary-soft);
 }
 
 .condition-editor-validation strong {
-  color: var(--accent-green);
+  color: var(--gkd-success);
 }
 
 .condition-editor-json,
@@ -142,9 +142,9 @@
   overflow: auto;
   margin: 0;
   padding: 9px;
-  border-radius: 7px;
-  background: rgba(0, 0, 0, 0.24);
-  color: var(--text-main);
+  border-radius: var(--gkd-radius-control);
+  background: var(--gkd-code-bg);
+  color: var(--gkd-text);
   font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
   font-size: 10px;
   white-space: pre-wrap;

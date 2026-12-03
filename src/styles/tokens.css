@@ -1,0 +1,579 @@
+/* ==========================================================================
+   GKD Rule Studio — 语义化 CSS Design Token 底座（5 套预设 × 浅/深模式 + 字号）
+   采用「扩展-收缩」原则：在现有样式旁建立完整语义 Token，不破坏现有样式。
+   ========================================================================== */
+
+:root {
+  --gkd-font-sans:
+    "Roboto", "PingFang SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "MiSans",
+    "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --gkd-font-mono:
+    "JetBrains Mono", "Cascadia Mono", "Roboto Mono", "SFMono-Regular", Consolas,
+    monospace;
+  --gkd-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --gkd-font-scale: 1;
+
+  --font-sans: var(--gkd-font-sans);
+  --font-mono: var(--gkd-font-mono);
+  --ease: var(--gkd-ease);
+  --font-scale: var(--gkd-font-scale);
+
+  /* 默认语义 Token：Material 3 晴空（浅色） */
+  --gkd-bg: #f7f9fc;
+  --gkd-surface: #ffffff;
+  --gkd-surface-2: #edf2fa;
+  --gkd-surface-3: #e1e9f5;
+  --gkd-nav-bg: #f0f4f9;
+  --gkd-nav-indicator: #c2e7ff;
+  --gkd-nav-indicator-fg: #001d35;
+  --gkd-border: rgba(116, 119, 117, 0.16);
+  --gkd-border-strong: rgba(116, 119, 117, 0.34);
+  --gkd-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --gkd-shadow-float: 0 8px 24px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08);
+  --gkd-text: #1f1f1f;
+  --gkd-text-2: #444746;
+  --gkd-muted: #747775;
+  --gkd-primary: #0b57d0;
+  --gkd-on-primary: #ffffff;
+  --gkd-primary-soft: #d3e3fd;
+  --gkd-on-primary-soft: #041e49;
+  --gkd-success: #146c2e;
+  --gkd-success-soft: #e6f4ea;
+  --gkd-warn: #b06000;
+  --gkd-warn-soft: #fef7e0;
+  --gkd-danger: #b3261e;
+  --gkd-danger-soft: #fce8e6;
+  --gkd-code-bg: #eef2f8;
+  --gkd-code-fg: #0b3c8c;
+  --gkd-input-bg: #edf2fa;
+  --gkd-input-border: transparent;
+  --gkd-radius-card: 20px;
+  --gkd-radius-control: 14px;
+  --gkd-radius-btn: 999px;
+  --gkd-radius-chip: 999px;
+  --gkd-radius-sheet: 28px;
+  --gkd-card-gap: 12px;
+  --gkd-card-pad: 16px;
+  --gkd-card-clip: none;
+  --gkd-btn-clip: none;
+  --gkd-top-stripe: none;
+  --gkd-scanline-opacity: 0;
+  --gkd-stage-bg: #1c1e22;
+  --gkd-stage-border: rgba(255, 255, 255, 0.1);
+  --gkd-status-fg: #1f1f1f;
+  --gkd-topbar-border: transparent;
+  --gkd-nav-border: transparent;
+  --gkd-nav-ind-radius: 999px;
+  --gkd-nav-ind-w: 64px;
+  --gkd-nav-ind-h: 32px;
+  --gkd-brand-bg: linear-gradient(135deg, #0b57d0, #4285f4);
+  --gkd-brand-fg: #ffffff;
+  --gkd-brand-radius: 12px;
+}
+
+/* 字号两档 */
+html[data-font="standard"] {
+  --gkd-font-scale: 1;
+  --font-scale: 1;
+}
+
+html[data-font="large"] {
+  --gkd-font-scale: 1.12;
+  --font-scale: 1.12;
+}
+
+/* ==================== 1. MATERIAL 3 晴空 ==================== */
+html[data-preset="m3-sky"][data-mode="light"] {
+  --gkd-bg: #f7f9fc;
+  --gkd-surface: #ffffff;
+  --gkd-surface-2: #edf2fa;
+  --gkd-surface-3: #e1e9f5;
+  --gkd-nav-bg: #f0f4f9;
+  --gkd-nav-indicator: #c2e7ff;
+  --gkd-nav-indicator-fg: #001d35;
+  --gkd-border: rgba(116, 119, 117, 0.16);
+  --gkd-border-strong: rgba(116, 119, 117, 0.34);
+  --gkd-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --gkd-shadow-float: 0 8px 24px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08);
+  --gkd-text: #1f1f1f;
+  --gkd-text-2: #444746;
+  --gkd-muted: #747775;
+  --gkd-primary: #0b57d0;
+  --gkd-on-primary: #ffffff;
+  --gkd-primary-soft: #d3e3fd;
+  --gkd-on-primary-soft: #041e49;
+  --gkd-success: #146c2e;
+  --gkd-success-soft: #e6f4ea;
+  --gkd-warn: #b06000;
+  --gkd-warn-soft: #fef7e0;
+  --gkd-danger: #b3261e;
+  --gkd-danger-soft: #fce8e6;
+  --gkd-code-bg: #eef2f8;
+  --gkd-code-fg: #0b3c8c;
+  --gkd-input-bg: #edf2fa;
+  --gkd-input-border: transparent;
+  --gkd-radius-card: 20px;
+  --gkd-radius-control: 14px;
+  --gkd-radius-btn: 999px;
+  --gkd-radius-chip: 999px;
+  --gkd-radius-sheet: 28px;
+  --gkd-card-gap: 12px;
+  --gkd-card-pad: 16px;
+  --gkd-card-clip: none;
+  --gkd-btn-clip: none;
+  --gkd-top-stripe: none;
+  --gkd-scanline-opacity: 0;
+  --gkd-stage-bg: #1c1e22;
+  --gkd-stage-border: rgba(255, 255, 255, 0.1);
+  --gkd-status-fg: #1f1f1f;
+  --gkd-topbar-border: transparent;
+  --gkd-nav-border: transparent;
+  --gkd-nav-ind-radius: 999px;
+  --gkd-nav-ind-w: 64px;
+  --gkd-nav-ind-h: 32px;
+  --gkd-brand-bg: linear-gradient(135deg, #0b57d0, #4285f4);
+  --gkd-brand-fg: #ffffff;
+  --gkd-brand-radius: 12px;
+}
+
+html[data-preset="m3-sky"][data-mode="dark"] {
+  --gkd-bg: #111318;
+  --gkd-surface: #1b1e24;
+  --gkd-surface-2: #242933;
+  --gkd-surface-3: #2d3340;
+  --gkd-nav-bg: #181b21;
+  --gkd-nav-indicator: #004a77;
+  --gkd-nav-indicator-fg: #c2e7ff;
+  --gkd-border: rgba(196, 199, 197, 0.1);
+  --gkd-border-strong: rgba(196, 199, 197, 0.24);
+  --gkd-shadow-card: none;
+  --gkd-shadow-float: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --gkd-text: #e3e3e3;
+  --gkd-text-2: #c4c7c5;
+  --gkd-muted: #8e918f;
+  --gkd-primary: #a8c7fa;
+  --gkd-on-primary: #062e6f;
+  --gkd-primary-soft: #0842a0;
+  --gkd-on-primary-soft: #d3e3fd;
+  --gkd-success: #81c995;
+  --gkd-success-soft: rgba(129, 201, 149, 0.16);
+  --gkd-warn: #fdd663;
+  --gkd-warn-soft: rgba(253, 214, 99, 0.15);
+  --gkd-danger: #f2b8b5;
+  --gkd-danger-soft: rgba(242, 184, 181, 0.16);
+  --gkd-code-bg: #14171d;
+  --gkd-code-fg: #a8c7fa;
+  --gkd-input-bg: #242933;
+  --gkd-input-border: transparent;
+  --gkd-radius-card: 20px;
+  --gkd-radius-control: 14px;
+  --gkd-radius-btn: 999px;
+  --gkd-radius-chip: 999px;
+  --gkd-radius-sheet: 28px;
+  --gkd-card-gap: 12px;
+  --gkd-card-pad: 16px;
+  --gkd-card-clip: none;
+  --gkd-btn-clip: none;
+  --gkd-top-stripe: none;
+  --gkd-scanline-opacity: 0;
+  --gkd-stage-bg: #1c1e22;
+  --gkd-stage-border: rgba(255, 255, 255, 0.1);
+  --gkd-status-fg: #e3e3e3;
+  --gkd-topbar-border: transparent;
+  --gkd-nav-border: transparent;
+  --gkd-nav-ind-radius: 999px;
+  --gkd-nav-ind-w: 64px;
+  --gkd-nav-ind-h: 32px;
+  --gkd-brand-bg: linear-gradient(135deg, #669df6, #a8c7fa);
+  --gkd-brand-fg: #062e6f;
+  --gkd-brand-radius: 12px;
+}
+
+/* ==================== 2. GOOGLE WORKSPACE 工具风 ==================== */
+html[data-preset="workspace"][data-mode="light"] {
+  --gkd-bg: #f8f9fa;
+  --gkd-surface: #ffffff;
+  --gkd-surface-2: #f1f3f4;
+  --gkd-surface-3: #e8eaed;
+  --gkd-nav-bg: #ffffff;
+  --gkd-nav-indicator: #e8f0fe;
+  --gkd-nav-indicator-fg: #1967d2;
+  --gkd-border: #dadce0;
+  --gkd-border-strong: #bdc1c6;
+  --gkd-shadow-card: 0 1px 2px rgba(60, 64, 67, 0.08);
+  --gkd-shadow-float: 0 6px 20px rgba(60, 64, 67, 0.18), 0 1px 3px rgba(60, 64, 67, 0.12);
+  --gkd-text: #202124;
+  --gkd-text-2: #5f6368;
+  --gkd-muted: #80868b;
+  --gkd-primary: #1a73e8;
+  --gkd-on-primary: #ffffff;
+  --gkd-primary-soft: #e8f0fe;
+  --gkd-on-primary-soft: #174ea6;
+  --gkd-success: #137333;
+  --gkd-success-soft: #e6f4ea;
+  --gkd-warn: #b06000;
+  --gkd-warn-soft: #fef7e0;
+  --gkd-danger: #c5221f;
+  --gkd-danger-soft: #fce8e6;
+  --gkd-code-bg: #f1f3f4;
+  --gkd-code-fg: #174ea6;
+  --gkd-input-bg: #ffffff;
+  --gkd-input-border: #dadce0;
+  --gkd-radius-card: 12px;
+  --gkd-radius-control: 8px;
+  --gkd-radius-btn: 8px;
+  --gkd-radius-chip: 8px;
+  --gkd-radius-sheet: 16px;
+  --gkd-card-gap: 10px;
+  --gkd-card-pad: 14px;
+  --gkd-card-clip: none;
+  --gkd-btn-clip: none;
+  --gkd-top-stripe: none;
+  --gkd-scanline-opacity: 0;
+  --gkd-stage-bg: #1c1e22;
+  --gkd-stage-border: rgba(255, 255, 255, 0.1);
+  --gkd-topbar-border: #dadce0;
+  --gkd-nav-border: #dadce0;
+  --gkd-nav-ind-radius: 10px;
+  --gkd-nav-ind-w: 58px;
+  --gkd-nav-ind-h: 30px;
+  --gkd-status-fg: #202124;
+  --gkd-brand-bg: #ffffff;
+  --gkd-brand-fg: #1a73e8;
+  --gkd-brand-radius: 9px;
+}
+
+html[data-preset="workspace"][data-mode="dark"] {
+  --gkd-bg: #17181a;
+  --gkd-surface: #202124;
+  --gkd-surface-2: #292a2d;
+  --gkd-surface-3: #35363a;
+  --gkd-nav-bg: #202124;
+  --gkd-nav-indicator: rgba(138, 180, 248, 0.18);
+  --gkd-nav-indicator-fg: #8ab4f8;
+  --gkd-border: #3c4043;
+  --gkd-border-strong: #5f6368;
+  --gkd-shadow-card: none;
+  --gkd-shadow-float: 0 10px 28px rgba(0, 0, 0, 0.5);
+  --gkd-text: #e8eaed;
+  --gkd-text-2: #bdc1c6;
+  --gkd-muted: #9aa0a6;
+  --gkd-primary: #8ab4f8;
+  --gkd-on-primary: #17253d;
+  --gkd-primary-soft: rgba(138, 180, 248, 0.16);
+  --gkd-on-primary-soft: #d2e3fc;
+  --gkd-success: #81c995;
+  --gkd-success-soft: rgba(129, 201, 149, 0.14);
+  --gkd-warn: #fdd663;
+  --gkd-warn-soft: rgba(253, 214, 99, 0.14);
+  --gkd-danger: #f28b82;
+  --gkd-danger-soft: rgba(242, 139, 130, 0.16);
+  --gkd-code-bg: #17181a;
+  --gkd-code-fg: #8ab4f8;
+  --gkd-input-bg: #17181a;
+  --gkd-input-border: #3c4043;
+  --gkd-radius-card: 12px;
+  --gkd-radius-control: 8px;
+  --gkd-radius-btn: 8px;
+  --gkd-radius-chip: 8px;
+  --gkd-radius-sheet: 16px;
+  --gkd-card-gap: 10px;
+  --gkd-card-pad: 14px;
+  --gkd-card-clip: none;
+  --gkd-btn-clip: none;
+  --gkd-top-stripe: none;
+  --gkd-scanline-opacity: 0;
+  --gkd-stage-bg: #1c1e22;
+  --gkd-stage-border: rgba(255, 255, 255, 0.1);
+  --gkd-topbar-border: #3c4043;
+  --gkd-nav-border: #3c4043;
+  --gkd-nav-ind-radius: 10px;
+  --gkd-nav-ind-w: 58px;
+  --gkd-nav-ind-h: 30px;
+  --gkd-status-fg: #e8eaed;
+  --gkd-brand-bg: #292a2d;
+  --gkd-brand-fg: #8ab4f8;
+  --gkd-brand-radius: 9px;
+}
+
+/* ==================== 3. GOOGLE AI STUDIO 极简开发者风 ==================== */
+html[data-preset="ai-studio"][data-mode="light"] {
+  --gkd-bg: #fafafa;
+  --gkd-surface: #ffffff;
+  --gkd-surface-2: #f3f4f6;
+  --gkd-surface-3: #e7e9ed;
+  --gkd-nav-bg: #ffffff;
+  --gkd-nav-indicator: #eceef1;
+  --gkd-nav-indicator-fg: #111315;
+  --gkd-border: #e4e6eb;
+  --gkd-border-strong: #c9ced6;
+  --gkd-shadow-card: none;
+  --gkd-shadow-float: 0 10px 30px rgba(17, 19, 21, 0.12);
+  --gkd-text: #111315;
+  --gkd-text-2: #4b525c;
+  --gkd-muted: #7b828e;
+  --gkd-primary: #18191b;
+  --gkd-on-primary: #ffffff;
+  --gkd-primary-soft: #eef0f4;
+  --gkd-on-primary-soft: #111315;
+  --gkd-success: #0d7a47;
+  --gkd-success-soft: #eaf6f0;
+  --gkd-warn: #9a5b00;
+  --gkd-warn-soft: #fdf4e3;
+  --gkd-danger: #c42b2b;
+  --gkd-danger-soft: #fdecec;
+  --gkd-code-bg: #f3f5f8;
+  --gkd-code-fg: #1d4ed8;
+  --gkd-input-bg: #f7f8fa;
+  --gkd-input-border: #e4e6eb;
+  --gkd-radius-card: 14px;
+  --gkd-radius-control: 10px;
+  --gkd-radius-btn: 10px;
+  --gkd-radius-chip: 999px;
+  --gkd-radius-sheet: 20px;
+  --gkd-card-gap: 11px;
+  --gkd-card-pad: 15px;
+  --gkd-card-clip: none;
+  --gkd-btn-clip: none;
+  --gkd-top-stripe: none;
+  --gkd-scanline-opacity: 0;
+  --gkd-stage-bg: #1c1e22;
+  --gkd-stage-border: rgba(255, 255, 255, 0.1);
+  --gkd-topbar-border: #eceef2;
+  --gkd-nav-border: #eceef2;
+  --gkd-nav-ind-radius: 10px;
+  --gkd-nav-ind-w: 54px;
+  --gkd-nav-ind-h: 30px;
+  --gkd-status-fg: #111315;
+  --gkd-brand-bg: #18191b;
+  --gkd-brand-fg: #ffffff;
+  --gkd-brand-radius: 10px;
+}
+
+html[data-preset="ai-studio"][data-mode="dark"] {
+  --gkd-bg: #131314;
+  --gkd-surface: #1b1c1f;
+  --gkd-surface-2: #24262a;
+  --gkd-surface-3: #2e3136;
+  --gkd-nav-bg: #17181a;
+  --gkd-nav-indicator: #2b2e34;
+  --gkd-nav-indicator-fg: #f1f3f4;
+  --gkd-border: #2c2f35;
+  --gkd-border-strong: #464b54;
+  --gkd-shadow-card: none;
+  --gkd-shadow-float: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --gkd-text: #f1f3f4;
+  --gkd-text-2: #b4b9c2;
+  --gkd-muted: #7c828d;
+  --gkd-primary: #eceff4;
+  --gkd-on-primary: #131314;
+  --gkd-primary-soft: #262930;
+  --gkd-on-primary-soft: #e8eaed;
+  --gkd-success: #6dd5a3;
+  --gkd-success-soft: rgba(109, 213, 163, 0.14);
+  --gkd-warn: #f4c869;
+  --gkd-warn-soft: rgba(244, 200, 105, 0.14);
+  --gkd-danger: #f59595;
+  --gkd-danger-soft: rgba(245, 149, 149, 0.14);
+  --gkd-code-bg: #101113;
+  --gkd-code-fg: #93c5fd;
+  --gkd-input-bg: #141518;
+  --gkd-input-border: #2c2f35;
+  --gkd-radius-card: 14px;
+  --gkd-radius-control: 10px;
+  --gkd-radius-btn: 10px;
+  --gkd-radius-chip: 999px;
+  --gkd-radius-sheet: 20px;
+  --gkd-card-gap: 11px;
+  --gkd-card-pad: 15px;
+  --gkd-card-clip: none;
+  --gkd-btn-clip: none;
+  --gkd-top-stripe: none;
+  --gkd-scanline-opacity: 0;
+  --gkd-stage-bg: #1c1e22;
+  --gkd-stage-border: rgba(255, 255, 255, 0.1);
+  --gkd-topbar-border: #25282d;
+  --gkd-nav-border: #25282d;
+  --gkd-nav-ind-radius: 10px;
+  --gkd-nav-ind-w: 54px;
+  --gkd-nav-ind-h: 30px;
+  --gkd-status-fg: #f1f3f4;
+  --gkd-brand-bg: #f1f3f4;
+  --gkd-brand-fg: #131314;
+  --gkd-brand-radius: 10px;
+}
+
+/* ==================== 4. MATERIAL YOU 动态壁纸色（默认鼠尾草绿，可由 --gkd-my-* 注入覆写） ==================== */
+html[data-preset="material-you"][data-mode="light"] {
+  --gkd-bg: var(--gkd-my-bg, #f4faf6);
+  --gkd-surface: var(--gkd-my-surface, #fbfefc);
+  --gkd-surface-2: var(--gkd-my-surface-2, #e8f3ec);
+  --gkd-surface-3: var(--gkd-my-surface-3, #dcebe2);
+  --gkd-nav-bg: var(--gkd-my-nav-bg, #edf6f0);
+  --gkd-nav-indicator: var(--gkd-my-nav-indicator, #bcecd2);
+  --gkd-nav-indicator-fg: var(--gkd-my-nav-indicator-fg, #042115);
+  --gkd-border: var(--gkd-my-border, rgba(44, 106, 78, 0.13));
+  --gkd-border-strong: var(--gkd-my-border-strong, rgba(44, 106, 78, 0.28));
+  --gkd-shadow-card: 0 1px 2px rgba(10, 42, 28, 0.04);
+  --gkd-shadow-float: 0 10px 28px rgba(10, 42, 28, 0.15);
+  --gkd-text: #161d19;
+  --gkd-text-2: #404943;
+  --gkd-muted: #6e7872;
+  --gkd-primary: var(--gkd-my-primary, #256a4d);
+  --gkd-on-primary: var(--gkd-my-on-primary, #ffffff);
+  --gkd-primary-soft: var(--gkd-my-primary-soft, #c5f0d8);
+  --gkd-on-primary-soft: var(--gkd-my-on-primary-soft, #052115);
+  --gkd-success: #1b6d38;
+  --gkd-success-soft: #d9f3e1;
+  --gkd-warn: #8c5a00;
+  --gkd-warn-soft: #faecca;
+  --gkd-danger: #ba1a1a;
+  --gkd-danger-soft: #ffdad6;
+  --gkd-code-bg: var(--gkd-my-code-bg, #e8f3ec);
+  --gkd-code-fg: var(--gkd-my-code-fg, #052115);
+  --gkd-input-bg: var(--gkd-my-input-bg, #e8f3ec);
+  --gkd-input-border: transparent;
+  --gkd-radius-card: 24px;
+  --gkd-radius-control: 16px;
+  --gkd-radius-btn: 999px;
+  --gkd-radius-chip: 999px;
+  --gkd-radius-sheet: 28px;
+  --gkd-card-gap: 12px;
+  --gkd-card-pad: 16px;
+  --gkd-card-clip: none;
+  --gkd-btn-clip: none;
+  --gkd-top-stripe: none;
+  --gkd-scanline-opacity: 0;
+  --gkd-stage-bg: #1c1e22;
+  --gkd-stage-border: rgba(255, 255, 255, 0.1);
+  --gkd-topbar-border: transparent;
+  --gkd-nav-border: transparent;
+  --gkd-nav-ind-radius: 999px;
+  --gkd-nav-ind-w: 64px;
+  --gkd-nav-ind-h: 32px;
+  --gkd-status-fg: #161d19;
+  --gkd-brand-bg: var(--gkd-my-brand-bg, #c5f0d8);
+  --gkd-brand-fg: var(--gkd-my-brand-fg, #052115);
+  --gkd-brand-radius: 14px;
+}
+
+html[data-preset="material-you"][data-mode="dark"] {
+  --gkd-bg: var(--gkd-my-bg, #0f1512);
+  --gkd-surface: var(--gkd-my-surface, #171f1b);
+  --gkd-surface-2: var(--gkd-my-surface-2, #202a25);
+  --gkd-surface-3: var(--gkd-my-surface-3, #2a3630);
+  --gkd-nav-bg: var(--gkd-my-nav-bg, #151c19);
+  --gkd-nav-indicator: var(--gkd-my-nav-indicator, #1c4e38);
+  --gkd-nav-indicator-fg: var(--gkd-my-nav-indicator-fg, #c5f0d8);
+  --gkd-border: var(--gkd-my-border, rgba(140, 214, 180, 0.12));
+  --gkd-border-strong: var(--gkd-my-border-strong, rgba(140, 214, 180, 0.25));
+  --gkd-shadow-card: none;
+  --gkd-shadow-float: 0 12px 30px rgba(0, 0, 0, 0.52);
+  --gkd-text: #dfe6e1;
+  --gkd-text-2: #bcc7c0;
+  --gkd-muted: #88948c;
+  --gkd-primary: var(--gkd-my-primary, #8cd6b4);
+  --gkd-on-primary: var(--gkd-my-on-primary, #003824);
+  --gkd-primary-soft: var(--gkd-my-primary-soft, #104f37);
+  --gkd-on-primary-soft: var(--gkd-my-on-primary-soft, #c5f0d8);
+  --gkd-success: #8cd6b4;
+  --gkd-success-soft: rgba(140, 214, 180, 0.16);
+  --gkd-warn: #f0c975;
+  --gkd-warn-soft: rgba(240, 201, 117, 0.16);
+  --gkd-danger: #ffb4ab;
+  --gkd-danger-soft: rgba(255, 180, 171, 0.16);
+  --gkd-code-bg: var(--gkd-my-code-bg, #0f1512);
+  --gkd-code-fg: var(--gkd-my-code-fg, #8cd6b4);
+  --gkd-input-bg: var(--gkd-my-input-bg, #202a25);
+  --gkd-input-border: transparent;
+  --gkd-radius-card: 24px;
+  --gkd-radius-control: 16px;
+  --gkd-radius-btn: 999px;
+  --gkd-radius-chip: 999px;
+  --gkd-radius-sheet: 28px;
+  --gkd-card-gap: 12px;
+  --gkd-card-pad: 16px;
+  --gkd-card-clip: none;
+  --gkd-btn-clip: none;
+  --gkd-top-stripe: none;
+  --gkd-scanline-opacity: 0;
+  --gkd-stage-bg: #1c1e22;
+  --gkd-stage-border: rgba(255, 255, 255, 0.1);
+  --gkd-topbar-border: transparent;
+  --gkd-nav-border: transparent;
+  --gkd-nav-ind-radius: 999px;
+  --gkd-nav-ind-w: 64px;
+  --gkd-nav-ind-h: 32px;
+  --gkd-status-fg: #dfe6e1;
+  --gkd-brand-bg: var(--gkd-my-brand-bg, #104f37);
+  --gkd-brand-fg: var(--gkd-my-brand-fg, #c5f0d8);
+  --gkd-brand-radius: 14px;
+}
+
+/* ==================== 5. 经典赛博（固定深色） ==================== */
+html[data-preset="cyberpunk"] {
+  --gkd-bg: #070a10;
+  --gkd-surface: #0d121a;
+  --gkd-surface-2: #121a24;
+  --gkd-surface-3: #172330;
+  --gkd-nav-bg: #0a0f17;
+  --gkd-nav-indicator: rgba(0, 240, 255, 0.16);
+  --gkd-nav-indicator-fg: #00f0ff;
+  --gkd-border: rgba(0, 240, 255, 0.22);
+  --gkd-border-strong: rgba(0, 240, 255, 0.5);
+  --gkd-shadow-card: 0 0 18px rgba(0, 240, 255, 0.05);
+  --gkd-shadow-float: 0 12px 34px rgba(0, 0, 0, 0.65), 0 0 16px rgba(0, 240, 255, 0.16);
+  --gkd-text: #e0f7ff;
+  --gkd-text-2: #8aa3ba;
+  --gkd-muted: #5a7086;
+  --gkd-primary: #00f0ff;
+  --gkd-on-primary: #041016;
+  --gkd-primary-soft: rgba(0, 240, 255, 0.14);
+  --gkd-on-primary-soft: #9ef8ff;
+  --gkd-success: #00ff88;
+  --gkd-success-soft: rgba(0, 255, 136, 0.14);
+  --gkd-warn: #f0e800;
+  --gkd-warn-soft: rgba(240, 232, 0, 0.14);
+  --gkd-danger: #ff4d8d;
+  --gkd-danger-soft: rgba(255, 77, 141, 0.16);
+  --gkd-code-bg: #070b11;
+  --gkd-code-fg: #00f0ff;
+  --gkd-input-bg: #090e15;
+  --gkd-input-border: rgba(0, 240, 255, 0.28);
+  --gkd-radius-card: 2px;
+  --gkd-radius-control: 2px;
+  --gkd-radius-btn: 2px;
+  --gkd-radius-chip: 2px;
+  --gkd-radius-sheet: 4px;
+  --gkd-card-gap: 11px;
+  --gkd-card-pad: 14px;
+  --gkd-card-clip: polygon(
+    10px 0,
+    100% 0,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    0 100%,
+    0 10px
+  );
+  --gkd-btn-clip: polygon(
+    7px 0,
+    100% 0,
+    100% calc(100% - 7px),
+    calc(100% - 7px) 100%,
+    0 100%,
+    0 7px
+  );
+  --gkd-top-stripe: linear-gradient(90deg, #00f0ff 0 36px, transparent 36px);
+  --gkd-scanline-opacity: 1;
+  --gkd-stage-bg: #06090e;
+  --gkd-stage-border: rgba(0, 240, 255, 0.34);
+  --gkd-topbar-border: rgba(0, 240, 255, 0.22);
+  --gkd-nav-border: rgba(0, 240, 255, 0.24);
+  --gkd-nav-ind-radius: 2px;
+  --gkd-nav-ind-w: 58px;
+  --gkd-nav-ind-h: 30px;
+  --gkd-status-fg: #e0f7ff;
+  --gkd-brand-bg: rgba(0, 240, 255, 0.12);
+  --gkd-brand-fg: #00f0ff;
+  --gkd-brand-radius: 2px;
+}

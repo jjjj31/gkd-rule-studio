@@ -9,6 +9,7 @@
 import {
   BookOpen,
   Bot,
+  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -17,18 +18,21 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileText,
   KeyRound,
+  Layers,
   ListChecks,
+  ListOrdered,
   Loader2,
   Megaphone,
-  MessageSquareWarning,
   Music2,
   Pencil,
   Plus,
-  Plug,
   RefreshCw,
-  ScrollText,
+  Settings,
+  SlidersHorizontal,
   Smartphone,
+  Sparkles,
   Star,
   Trash2,
   Wifi,
@@ -223,6 +227,16 @@ import AndroidUpdatePanel from "./AndroidUpdatePanel";
 import AnnouncementModal from "./AnnouncementModal";
 import { SubscriptionLibrary } from "./SubscriptionLibrary";
 import { UserFeedbackPanel } from "./UserFeedbackPanel";
+import { AppearanceSheet } from "./AppearanceSheet";
+import { CandidateDrawer } from "./CandidateDrawer";
+import { SnapshotSelectionBar } from "./SnapshotSelectionBar";
+import { SettingsTabView } from "./SettingsTabView";
+import {
+  getResolvedAppearance,
+  setFontScale,
+  subscribeAppearance,
+  type ResolvedAppearance,
+} from "../lib/appearance";
 import {
   type Announcement,
   fetchAnnouncement,
@@ -235,10 +249,29 @@ import { libraryContentKey } from "../lib/subscriptionLibrary";
 import type { LibrarySelection, LibraryTest } from "../types/subscriptionLibrary";
 
 const CUSTOM_SCENARIO_OPTION_ID = "__custom_scenario__";
+type AndroidMainView = "home" | "library" | "tests" | "settings" | "workspace";
 type AndroidWorkspaceTab = "scene" | "candidates" | "prompt" | "steps" | "ai";
 type AiOperation = "test" | "generate" | "feedback" | null;
 const INLINE_TESTING_STORAGE_KEY = "gkd-rule-studio-inline-testing";
 const SNAPSHOT_MEMORY_STORAGE_KEY = "gkd-rule-studio-snapshot-memory";
+
+const MAIN_NAV_ITEMS: ReadonlyArray<{
+  id: "home" | "library" | "tests" | "settings";
+  label: string;
+  Icon: typeof Camera;
+}> = [
+  { id: "home", label: "快照", Icon: Camera },
+  { id: "library", label: "规则库", Icon: BookOpen },
+  { id: "tests", label: "测试", Icon: ListChecks },
+  { id: "settings", label: "设置", Icon: Settings },
+];
+
+const VIEW_TITLES: Record<Exclude<AndroidMainView, "workspace">, string> = {
+  home: "GKD Rule Studio",
+  library: "订阅规则库",
+  tests: "测试管理",
+  settings: "设置",
+};
 
 function readBrowserPreviewOptions(): { fixtureUrl: string } {
   return {
@@ -273,13 +306,19 @@ export function AndroidLiteApp() {
       || localStorage.getItem("gkd-rule-builder-device-url")
       || "",
   );
+  const [connectEditorOpen, setConnectEditorOpen] = useState(false);
+  const [connectError, setConnectError] = useState("");
+  const connectInputRef = useRef<HTMLInputElement | null>(null);
   const [client, setClient] = useState<DeviceApiClient | null>(null);
   const clientRef = useRef<DeviceApiClient | null>(null);
   const connectionAttemptRef = useRef(0);
   const previewAutoConnectRef = useRef(false);
-  const [view, setView] = useState<"home" | "workspace" | "library">(
-    "home",
-  );
+  const [view, setView] = useState<AndroidMainView>("home");
+  const viewRef = useRef<AndroidMainView>("home");
+  viewRef.current = view;
+  const [appearance, setAppearance] = useState<ResolvedAppearance>(() => getResolvedAppearance());
+  const [appearanceSheetOpen, setAppearanceSheetOpen] = useState(false);
+  const [candidateDrawerOpen, setCandidateDrawerOpen] = useState(false);
   const [libraryTests, setLibraryTests] = useState<LibraryTest[]>([]);
   const libraryTestRef = useRef<LibraryTest | null>(null);
   const [snapshots, setSnapshots] = useState<DeviceSnapshotSummary[]>([]);
@@ -305,7 +344,8 @@ export function AndroidLiteApp() {
   const [snapshotNames, setSnapshotNames] = useState<SnapshotNameMap>(loadSnapshotNames);
   const [renamingSnapshotId, setRenamingSnapshotId] = useState<number | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
-  const [openingFlow] = useState(false);
+  const [openingFlow, setOpeningFlow] = useState(false);
+  const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
   const [copied, setCopied] = useState<
     "scene" | "rule" | "draft" | "flowDraft" | "flowPrompt" | null
   >(null);
@@ -595,6 +635,11 @@ export function AndroidLiteApp() {
     (activeAiSession.candidates.length === 0 && !activeAiSessionHasTestingItem);
 
   useEffect(() => {
+    setAppearance(getResolvedAppearance());
+    return subscribeAppearance(setAppearance);
+  }, []);
+
+  useEffect(() => {
     if (!BROWSER_PREVIEW.fixtureUrl || previewAutoConnectRef.current) return;
     previewAutoConnectRef.current = true;
     void connect();
@@ -604,11 +649,15 @@ export function AndroidLiteApp() {
     function handlePopState(event: PopStateEvent): void {
       if (!pushedWorkspaceHistoryRef.current) return;
       if (event.state?.gkdFeedbackMaskEditorBase) return;
-      if (event.state?.gkdRuleBuilderView === "library") {
+      if (event.state?.gkdRuleBuilderView === "library" && viewRef.current === "library") {
         setView("library");
         return;
       }
       pushedWorkspaceHistoryRef.current = false;
+      setCandidateDrawerOpen(false);
+      setAppearanceSheetOpen(false);
+      setCapabilitiesOpen(false);
+      setAnnouncementModalOpen(false);
       setView("home");
       setMessage(null);
     }
@@ -668,12 +717,16 @@ export function AndroidLiteApp() {
 
   useEffect(() => {
     const hasOverlay = Boolean(
-      userFeedback ||
+      capabilitiesOpen ||
+        appearanceSheetOpen ||
+        candidateDrawerOpen ||
+        userFeedback ||
         testPageOpen ||
         aiSessionManagerOpen ||
         logPageOpen ||
         aiConfigOpen ||
         updatePanelOpen ||
+        announcementModalOpen ||
         supportOpen,
     );
     window.GkdAndroidBridge?.setBackVisible?.(view !== "home" || hasOverlay);
@@ -684,12 +737,16 @@ export function AndroidLiteApp() {
     };
   }, [
     view,
+    capabilitiesOpen,
+    appearanceSheetOpen,
+    candidateDrawerOpen,
     userFeedback,
     testPageOpen,
     aiSessionManagerOpen,
     logPageOpen,
     aiConfigOpen,
     updatePanelOpen,
+    announcementModalOpen,
     supportOpen,
   ]);
 
@@ -768,13 +825,27 @@ export function AndroidLiteApp() {
   }, [aiLoading, aiRequestStartedAt]);
 
   async function connect(): Promise<void> {
+    const trimmedUrl = deviceUrl.trim();
+    if (!trimmedUrl) {
+      setConnectError("请填写 GKD HTTP 服务地址，例如 127.0.0.1:8888");
+      window.requestAnimationFrame(() => connectInputRef.current?.focus());
+      return;
+    }
+    const origins = extractDeviceOrigins(trimmedUrl);
+    if (origins.length === 0) {
+      setConnectError("地址格式无效，请输入如 127.0.0.1:8888 或完整 http:// 地址");
+      window.requestAnimationFrame(() => connectInputRef.current?.focus());
+      return;
+    }
+    const origin = origins[0];
+    setConnectError("");
+
     const attempt = ++connectionAttemptRef.current;
     beginLoading();
     setMessage(null);
     clientRef.current = null;
     setClient(null);
     try {
-      const origin = resolveConnectOrigin(deviceUrl);
       const nextClient = await createDeviceApiClient(origin);
       const nextSnapshots = await nextClient.getSnapshots();
       if (attempt !== connectionAttemptRef.current) return;
@@ -784,6 +855,8 @@ export function AndroidLiteApp() {
       setSelectedSnapshotId(nextSnapshots[0]?.id ? String(nextSnapshots[0].id) : "");
       setSelectedSnapshotIds(new Set());
       setDeviceUrl(nextClient.origin);
+      setConnectEditorOpen(false);
+      setConnectError("");
       if (!BROWSER_PREVIEW.fixtureUrl) localStorage.setItem("gkd-rule-builder-device-url", nextClient.origin);
       const connectedVersion = nextClient.serverInfo.gkdAppInfo?.versionName;
       showMainTransient(connectedVersion ? `已连接 GKD ${connectedVersion}` : "已连接 GKD");
@@ -1177,6 +1250,15 @@ export function AndroidLiteApp() {
 
     const openMode = resolveAndroidSnapshotOpenMode(selectedSnapshotIds);
     if (openMode.mode === "none") return;
+    if (openMode.mode === "flow" && openMode.ids.length >= 2) {
+      setOpeningFlow(true);
+      try {
+        await switchToFlowMode();
+      } finally {
+        setOpeningFlow(false);
+      }
+      return;
+    }
     await loadDeviceSnapshot(openMode.ids[0], client);
   }
 
@@ -1357,6 +1439,8 @@ export function AndroidLiteApp() {
 
     if (canReuseFlow) {
       setWorkspaceMode("flow");
+      setView("workspace");
+      setActiveTab("scene");
       return;
     }
 
@@ -1390,6 +1474,8 @@ export function AndroidLiteApp() {
       setSelectedCandidateId(firstStep.selectedCandidate?.id ?? null);
       setSelectedSnapshotId(String(firstStep.snapshot.id));
       setWorkspaceMode("flow");
+      setView("workspace");
+      setActiveTab("scene");
       setMessage(null);
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : "创建流程失败");
@@ -2948,7 +3034,84 @@ export function AndroidLiteApp() {
     window.setTimeout(() => setCopied(null), 1300);
   }
 
+  function navigateMainTab(
+    nextTab: "home" | "library" | "tests" | "settings",
+  ): void {
+    setAppearanceSheetOpen(false);
+    if (nextTab === "home") {
+      if (pushedWorkspaceHistoryRef.current) {
+        window.history.replaceState(
+          {
+            ...(typeof window.history.state === "object" && window.history.state
+              ? window.history.state
+              : {}),
+            gkdRuleBuilderView: "home",
+            libraryAppId: null,
+          },
+          "",
+          window.location.href,
+        );
+      }
+      setView("home");
+      setMessage(null);
+      return;
+    }
+
+    if (pushedWorkspaceHistoryRef.current) {
+      window.history.replaceState(
+        {
+          ...(typeof window.history.state === "object" && window.history.state
+            ? window.history.state
+            : {}),
+          gkdRuleBuilderView: nextTab,
+          libraryAppId: null,
+        },
+        "",
+        window.location.href,
+      );
+    }
+    setView(nextTab);
+  }
+
+  function openAnnouncementPanel(): void {
+    if (announcement) {
+      setAnnouncementModalOpen(true);
+    }
+    // 每次点击小喇叭或设置入口，异步刷新远端最新公告
+    void fetchAnnouncement().then((data) => {
+      if (data) {
+        setAnnouncement(data);
+        if (!announcement) {
+          setAnnouncementModalOpen(true);
+        }
+      } else if (!announcement) {
+        setMessage("暂无公告内容");
+      }
+    });
+  }
+
+  function renameSingleSelectedSnapshot(): void {
+    if (selectedSnapshotIds.size !== 1) return;
+    const targetId = selectedSnapshotIds.values().next().value;
+    const targetItem = snapshots.find((item) => item.id === targetId);
+    if (targetItem) {
+      startRenameSnapshot(targetItem);
+    }
+  }
+
   function backHome(): void {
+    if (capabilitiesOpen) {
+      setCapabilitiesOpen(false);
+      return;
+    }
+    if (appearanceSheetOpen) {
+      setAppearanceSheetOpen(false);
+      return;
+    }
+    if (candidateDrawerOpen) {
+      setCandidateDrawerOpen(false);
+      return;
+    }
     if (userFeedback) {
       closeUserFeedback();
       return;
@@ -2971,6 +3134,10 @@ export function AndroidLiteApp() {
     }
     if (updatePanelOpen) {
       setUpdatePanelOpen(false);
+      return;
+    }
+    if (announcementModalOpen) {
+      setAnnouncementModalOpen(false);
       return;
     }
     if (supportOpen) {
@@ -3065,112 +3232,84 @@ export function AndroidLiteApp() {
     setUserFeedback({ snapshot: feedbackSnapshot,
       snapshotId: targetSnapshotId,
       snapshotLoading: false, snapshotError: "", ruleText: currentRule,
-      errors: item ? `测试状态：${inlineStatusLabel(item.status)}\n${item.note ?? ""}\n${recentErrors}` : recentErrors,
-      page: item ? "测试结果" : view === "workspace" ? (workspaceMode === "flow" ? "工作区（多步骤，仅当前快照）" : "规则工作区") : "首页" });
+      errors: item
+        ? `测试状态：${inlineStatusLabel(item.status)}\n${item.note ?? ""}\n${recentErrors}`
+        : recentErrors,
+      page: item
+        ? "测试结果"
+        : view === "workspace"
+          ? (workspaceMode === "flow" ? "工作区（多步骤，仅当前快照）" : "规则工作区")
+          : view === "settings"
+            ? "设置"
+            : view === "tests"
+              ? "当前测试管理"
+              : view === "library"
+                ? "订阅规则库"
+                : "首页" });
     if (!feedbackSnapshot && targetSnapshotId !== null) {
       void selectFeedbackSnapshot(targetSnapshotId);
     }
   }
 
+  const showMainShellNav = view !== "workspace";
+  const topBarTitle = view === "workspace" ? "" : VIEW_TITLES[view];
+  const homeHasSelectionBar =
+    view === "home" && Boolean(client) && selectedSnapshotIds.size > 0;
+  const homeOpenMode = resolveAndroidSnapshotOpenMode(selectedSnapshotIds);
+  const gkdVersionName = client?.serverInfo.gkdAppInfo?.versionName;
+
   return (
     <main
       className={[
         "android-shell",
-        view === "workspace" ? "android-workspace-shell" : "",
+        view === "workspace" ? "android-workspace-shell" : "gkd-shell-has-nav",
+        homeHasSelectionBar ? "gkd-has-selection-bar" : "",
       ]
         .filter(Boolean)
         .join(" ")}
     >
-      <header className="android-header">
-        <div className="android-title-row">
-          {view === "home" && (
-            <div className="android-brand-mark" aria-label="GKD Rule Studio">
+      {showMainShellNav && (
+        <header className="android-header">
+          <div className="android-title-row">
+            <div className="android-brand-mark" aria-hidden="true">
               <span>G</span>
             </div>
-          )}
-        </div>
-        {view === "home" && (
+            <h1 className="gkd-topbar-title">{topBarTitle}</h1>
+          </div>
           <div className="android-header-actions">
             <button
-              aria-label="模型配置"
-              className={[
-                "android-icon-button",
-                activeAiProfile?.config.apiKey ? "android-ai-ready" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              type="button"
-              onClick={() => setAiConfigOpen(true)}
-            >
-              <Plug size={16} />
-            </button>
-            <button
-              aria-label="日志"
-              className="android-icon-button"
+              aria-label={client ? `GKD 已连接${gkdVersionName ? ` ${gkdVersionName}` : ""}` : "GKD 未连接"}
+              className={`gkd-conn-pill ${client ? "connected" : "disconnected"}`}
+              title={client ? `${client.origin}${gkdVersionName ? ` · GKD ${gkdVersionName}` : ""}` : "点击前往首页连接 GKD"}
               type="button"
               onClick={() => {
-                setLogPageOpen(true);
-                void flushToAdbHelper();
+                if (view !== "home") {
+                  navigateMainTab("home");
+                }
+                if (!client) {
+                  window.requestAnimationFrame(() => connectInputRef.current?.focus());
+                } else {
+                  setConnectEditorOpen((open) => !open);
+                }
               }}
             >
-              <ScrollText size={16} />
-            </button>
-            <button
-              aria-label="检查更新"
-              className="android-icon-button"
-              type="button"
-              onClick={() => setUpdatePanelOpen(true)}
-            >
-              <Download size={16} />
+              <span className="gkd-conn-dot" aria-hidden="true" />
+              {client ? <Wifi size={13} /> : <WifiOff size={13} />}
+              <span>{client ? (gkdVersionName ? `GKD ${gkdVersionName}` : "已连接") : "未连接"}</span>
             </button>
             <button
               aria-label="软件公告"
               className="android-icon-button announcement-header-button"
               type="button"
               title="软件公告"
-              onClick={() => {
-                if (announcement) {
-                  setAnnouncementModalOpen(true);
-                }
-                // 每次点击小喇叭，异步刷新远端最新公告
-                void fetchAnnouncement().then((data) => {
-                  if (data) {
-                    setAnnouncement(data);
-                    if (!announcement) {
-                      setAnnouncementModalOpen(true);
-                    }
-                  } else if (!announcement) {
-                    setMessage("暂无公告内容");
-                  }
-                });
-              }}
+              onClick={openAnnouncementPanel}
             >
-              <Megaphone size={16} />
+              <Megaphone size={17} />
               {hasUnreadAnnouncementDot && <span className="announcement-unread-dot" />}
             </button>
-            <span
-              className={`ai-status-dot ai-status-${aiConnectionStatus.status}`}
-              title={
-                aiConnectionStatus.status === "connected"
-                  ? "模型连接正常"
-                  : aiConnectionStatus.status === "failed"
-                    ? `${aiConnectionStatus.category}：${aiConnectionStatus.error}`
-                    : aiConnectionStatus.status === "testing"
-                      ? "测试连接中..."
-                      : "模型未测试连接"
-              }
-            />
-            <span
-              aria-label={client ? "GKD 已连接" : "GKD 未连接"}
-              className={`android-connection-indicator ${client ? "connected" : "disconnected"}`}
-              role="status"
-              title={client ? "GKD 已连接" : "GKD 未连接"}
-            >
-              {client ? <Wifi size={16} /> : <WifiOff size={16} />}
-            </span>
           </div>
-        )}
-      </header>
+        </header>
+      )}
 
       {message && (
         <div aria-live="polite" className="android-message android-main-toast" role="status">
@@ -3194,59 +3333,123 @@ export function AndroidLiteApp() {
       )}
       {view === "home" && (
         <section className="android-home">
-          <button className="android-card library-entry" type="button" onClick={() => setView("library")}>
-            <BookOpen size={22} strokeWidth={1.5} />
-            <span>
-              <strong>订阅规则库</strong>
-              <small>浏览、搜索并导入现成的 GKD 规则</small>
-            </span>
-            <ChevronRight size={18} />
-          </button>
-          {inlineTesting.items.length > 0 && (
-            <button
-              className="android-card library-entry"
-              type="button"
-              onClick={() => setTestPageOpen(true)}
+          {client ? (
+            <div className="gkd-connect-strip-card">
+              <div className="gkd-connect-strip">
+                <div className="gkd-connect-meta">
+                  <span className="gkd-connect-badge" aria-hidden="true">
+                    <Smartphone size={17} />
+                  </span>
+                  <div className="gkd-connect-text">
+                    <strong className="gkd-connect-url">{client.origin}</strong>
+                    <span className="gkd-connect-sub">
+                      {gkdVersionName ? `官方 GKD ${gkdVersionName}` : "GKD HTTP 服务"} · {snapshots.length} 条快照
+                    </span>
+                  </div>
+                </div>
+                <button
+                  aria-expanded={connectEditorOpen}
+                  className="android-button gkd-connect-toggle"
+                  disabled={loading}
+                  type="button"
+                  onClick={() => {
+                    setConnectEditorOpen((open) => !open);
+                    setConnectError("");
+                  }}
+                >
+                  {connectEditorOpen ? "收起" : "重连/切换"}
+                </button>
+              </div>
+              {connectEditorOpen && (
+                <form
+                  className="gkd-connect-edit-form"
+                  noValidate
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void connect();
+                  }}
+                >
+                  <label className="gkd-field-label" htmlFor="gkd-device-url-input">
+                    设备 HTTP 地址（必填）
+                  </label>
+                  <div className="android-device-form">
+                    <input
+                      id="gkd-device-url-input"
+                      ref={connectInputRef}
+                      aria-describedby={connectError ? "gkd-device-url-error" : undefined}
+                      aria-invalid={Boolean(connectError)}
+                      className="android-input"
+                      placeholder="例如 127.0.0.1:8888 或 192.168.1.23:8888"
+                      required
+                      value={deviceUrl}
+                      onChange={(event) => {
+                        setDeviceUrl(event.target.value);
+                        if (connectError) setConnectError("");
+                      }}
+                    />
+                    <button
+                      className="android-button android-button-primary"
+                      disabled={loading}
+                      type="submit"
+                    >
+                      <RefreshCw size={15} />
+                      重连
+                    </button>
+                  </div>
+                  {connectError && (
+                    <span id="gkd-device-url-error" className="gkd-field-error" role="alert">
+                      {connectError}
+                    </span>
+                  )}
+                </form>
+              )}
+            </div>
+          ) : (
+            <form
+              className="android-card android-connect-card"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                void connect();
+              }}
             >
-              <ListChecks size={22} strokeWidth={1.5} />
-              <span>
-                <strong>
-                  当前测试管理
-                  {activeTestingCount > 0 ? `（测试中 ${activeTestingCount} 条）` : ""}
-                </strong>
-                <small>
-                  共 {inlineTesting.items.length} 条测试记录，可随时标记有效/无效、导入或结束测试
-                </small>
-              </span>
-              <ChevronRight size={18} />
-            </button>
+              <div className="android-section-title">
+                <h2>连接 GKD 服务</h2>
+              </div>
+              <label className="gkd-field-label" htmlFor="gkd-device-url-input">
+                设备 HTTP 地址（必填）
+              </label>
+              <div className="android-device-form">
+                <input
+                  id="gkd-device-url-input"
+                  ref={connectInputRef}
+                  aria-describedby={connectError ? "gkd-device-url-error" : undefined}
+                  aria-invalid={Boolean(connectError)}
+                  className="android-input"
+                  placeholder="例如 127.0.0.1:8888 或 192.168.1.23:8888"
+                  required
+                  value={deviceUrl}
+                  onChange={(event) => {
+                    setDeviceUrl(event.target.value);
+                    if (connectError) setConnectError("");
+                  }}
+                />
+                <button
+                  className="android-button android-button-primary"
+                  disabled={loading}
+                  type="submit"
+                >
+                  <Smartphone size={16} />
+                  {loading ? "连接中…" : "连接"}
+                </button>
+              </div>
+              {connectError && (
+                <span id="gkd-device-url-error" className="gkd-field-error" role="alert">
+                  {connectError}
+                </span>
+              )}
+            </form>
           )}
-          <div className="android-card android-connect-card">
-            <div className="android-section-title">
-              <h2>HTTP 服务</h2>
-              <span>连接 GKD 本机或局域网服务</span>
-            </div>
-            <div className="android-device-form">
-              <input
-                className="android-input"
-                placeholder="例如 127.0.0.1:8888 或 192.168.1.23:8888"
-                value={deviceUrl}
-                onChange={(event) => setDeviceUrl(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") void connect();
-                }}
-              />
-              <button
-                className="android-button android-button-primary"
-                disabled={loading}
-                type="button"
-                onClick={() => void connect()}
-              >
-                <Smartphone size={16} />
-                {client ? "重连" : "连接"}
-              </button>
-            </div>
-          </div>
           {client && (
             <AndroidSnapshotChooser
               loading={loading}
@@ -3261,74 +3464,141 @@ export function AndroidLiteApp() {
               onCancelRename={cancelRenameSnapshot}
               onCommitRename={commitRenameSnapshot}
               onExport={(item) => void exportSnapshotFromHome(item)}
-              onOpenSelected={() => void openSelectedSnapshots()}
               onRefresh={() => void refreshSnapshots()}
               onRenameDraftChange={setRenameDraft}
               onStartRename={startRenameSnapshot}
               onToggle={toggleSnapshotSelection}
             />
           )}
-          <button className="android-support-entry" type="button" onClick={() => setSupportOpen(true)}>
-            <Star size={15} />支持作者<ChevronRight size={15} />
-          </button>
-          <button className="android-support-entry" type="button" onClick={() => openUserFeedback()}>
-            <MessageSquareWarning size={15} />反馈<ChevronRight size={15} />
-          </button>
         </section>
       )}
 
-      <SubscriptionLibrary active={view === "library"}
-        client={client} loading={loading}
-        tests={libraryTests} onClose={backHome} onClearMainToast={dismissMainMessage}
-        onTest={startLibraryTest} onTestResult={finishLibraryTest}
+      <SubscriptionLibrary
+        active={view === "library"}
+        client={client}
+        hideRootBackButton
+        loading={loading}
+        tests={libraryTests}
+        onClose={backHome}
+        onClearMainToast={dismissMainMessage}
+        onTest={startLibraryTest}
+        onTestResult={finishLibraryTest}
         onSync={() => syncInlineTestsToGkd(inlineTestingRef.current)}
       />
+
+      {view === "tests" && (
+        <AndroidTestPage
+          aiSessions={inlineTesting.aiSessions}
+          embedded
+          importingItemIds={importingItemIds}
+          items={inlineTesting.items}
+          loading={loading}
+          syncError={inlineSyncError}
+          testSubscription={testSubscription}
+          onClearFinished={clearFinishedInlineTests}
+          onClose={backHome}
+          onDelete={deleteInlineTestRecord}
+          onEnd={endInlineTest}
+          onEndAll={endAllActiveInlineTests}
+          onImport={(item) => void importInlineItem(item)}
+          onMark={markInlineTestResult}
+          onRestart={restartInlineTest}
+          onRetrySync={() => void syncInlineTestsToGkd(inlineTestingRef.current, "已重新同步当前测试集合到 GKD")}
+          onFeedback={openUserFeedback}
+        />
+      )}
+
+      {view === "settings" && (
+        <SettingsTabView
+          activeAiProfileName={activeAiProfile?.name ?? null}
+          aiConnectionStatus={aiConnectionStatus}
+          aiProfileCount={aiProfileStore.profiles.length}
+          appearance={appearance}
+          client={client}
+          deviceUrl={deviceUrl}
+          hasUnreadAnnouncementDot={hasUnreadAnnouncementDot}
+          onGoHomeConnect={() => {
+            navigateMainTab("home");
+            if (client) {
+              setConnectEditorOpen(true);
+            }
+            window.requestAnimationFrame(() => connectInputRef.current?.focus());
+          }}
+          onOpenAiConfig={() => setAiConfigOpen(true)}
+          onOpenAnnouncement={openAnnouncementPanel}
+          onOpenAppearance={() => setAppearanceSheetOpen(true)}
+          onOpenFeedback={() => openUserFeedback()}
+          onOpenLogs={() => {
+            setLogPageOpen(true);
+            void flushToAdbHelper();
+          }}
+          onOpenSupport={() => setSupportOpen(true)}
+          capabilitiesOpen={capabilitiesOpen}
+          onOpenCapabilities={() => setCapabilitiesOpen(true)}
+          onCloseCapabilities={() => setCapabilitiesOpen(false)}
+          onOpenUpdate={() => setUpdatePanelOpen(true)}
+          onToggleFontScale={() => {
+            setFontScale(appearance.state.fontScale === "large" ? "standard" : "large");
+          }}
+        />
+      )}
 
       {view === "workspace" && (
       <>
       <section className="android-workspace-stage">
         <div className="android-workspace-meta">
+          <button
+            aria-label="返回快照列表"
+            className="android-icon-button gkd-ws-back-btn"
+            title="返回快照列表"
+            type="button"
+            onClick={backHome}
+          >
+            <ChevronLeft size={20} />
+          </button>
           <div className="android-workspace-title">
             <strong>{snapshot?.appInfo?.name ?? snapshot?.appId ?? "未加载快照"}</strong>
           </div>
-          <button
-            aria-label="当前测试"
-            className={[
-              "android-button",
-              "android-test-manager-button",
-              activeTestingCount > 0 ? "android-button-primary" : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            type="button"
-            onClick={() => setTestPageOpen(true)}
-          >
-            <ListChecks size={15} />
-            <span>
-              {activeTestingCount > 0
-                ? `测试中 ${activeTestingCount}`
-                : inlineTesting.items.length > 0
-                  ? `测试 (${inlineTesting.items.length})`
-                  : "当前测试"}
-            </span>
-          </button>
-          <div className="mode-switch android-workspace-mode-switch">
+          <div className="gkd-ws-meta-actions">
             <button
-              className={workspaceMode === "single" ? "mode-switch-active" : ""}
-              disabled={aiLoading}
+              aria-label="当前测试"
+              className={[
+                "android-button",
+                "android-test-manager-button",
+                activeTestingCount > 0 ? "android-button-primary" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
               type="button"
-              onClick={() => setWorkspaceMode("single")}
+              onClick={() => setTestPageOpen(true)}
             >
-              单步
+              <ListChecks size={15} />
+              <span>
+                {activeTestingCount > 0
+                  ? `测试中 ${activeTestingCount}`
+                  : inlineTesting.items.length > 0
+                    ? `测试 (${inlineTesting.items.length})`
+                    : "当前测试"}
+              </span>
             </button>
-            <button
-              className={workspaceMode === "flow" ? "mode-switch-active" : ""}
-              disabled={flowPreparing || aiLoading}
-              type="button"
-              onClick={() => void switchToFlowMode()}
-            >
-              {flowPreparing ? "载入" : "多步"}
-            </button>
+            <div className="mode-switch android-workspace-mode-switch">
+              <button
+                className={workspaceMode === "single" ? "mode-switch-active" : ""}
+                disabled={aiLoading}
+                type="button"
+                onClick={() => setWorkspaceMode("single")}
+              >
+                单步
+              </button>
+              <button
+                className={workspaceMode === "flow" ? "mode-switch-active" : ""}
+                disabled={flowPreparing || aiLoading}
+                type="button"
+                onClick={() => void switchToFlowMode()}
+              >
+                {flowPreparing ? "载入" : "多步"}
+              </button>
+            </div>
           </div>
         </div>
         {snapshot ? (
@@ -3351,15 +3621,31 @@ export function AndroidLiteApp() {
                 onNext={() => void selectAdjacentSingleSnapshot(1)}
               />
             )}
-            <ScreenshotCanvas
-              interactionMode="dragMagnifier"
-              pickResult={pickResult}
-              selectedCandidate={selectedCandidate && activeRuleValidation
-                ? { ...selectedCandidate, validation: activeRuleValidation } : null}
-              aiValidation={activeRuleValidation ?? aiValidation}
-              snapshot={snapshot}
-              onPointSelected={handlePointSelected}
-            />
+            <div className="gkd-ws-canvas-wrap">
+              <ScreenshotCanvas
+                interactionMode="dragMagnifier"
+                pickResult={pickResult}
+                selectedCandidate={selectedCandidate && activeRuleValidation
+                  ? { ...selectedCandidate, validation: activeRuleValidation } : null}
+                aiValidation={activeRuleValidation ?? aiValidation}
+                snapshot={snapshot}
+                onPointSelected={handlePointSelected}
+              />
+              <div aria-hidden="true" className="gkd-stage-legend">
+                <span className="gkd-legend-pill">
+                  <span className="gkd-legend-dot is-picked" />
+                  选点
+                </span>
+                <span className="gkd-legend-pill">
+                  <span className="gkd-legend-dot is-hit" />
+                  命中
+                </span>
+                <span className="gkd-legend-pill">
+                  <span className="gkd-legend-dot is-support" />
+                  支持
+                </span>
+              </div>
+            </div>
             {ARCHIVED_RELEASE_UI.nodeSelectionPanel && <NodeSelectionPanel
               snapshot={snapshot}
               pickResult={pickResult}
@@ -3420,8 +3706,20 @@ export function AndroidLiteApp() {
         )}
         {activeTab === "candidates" && (
           <div className="android-tab-content">
-            <div className="android-section-title">
-              <h2>候选 selector</h2>
+            <div className="gkd-candidates-head">
+              <div className="android-section-title">
+                <h2>候选 selector</h2>
+              </div>
+              {candidates.length > 0 && (
+                <button
+                  className="android-button gkd-all-candidates-btn"
+                  type="button"
+                  onClick={() => setCandidateDrawerOpen(true)}
+                >
+                  <Layers size={14} />
+                  <span>查看全部候选 ({candidates.length})</span>
+                </button>
+              )}
             </div>
             {ARCHIVED_RELEASE_UI.locatorEditor &&
               snapshot &&
@@ -3562,7 +3860,71 @@ export function AndroidLiteApp() {
       </section>
       </>
       )}
-      {view === "home" && aiConfigOpen && (
+      {homeHasSelectionBar && (
+        <SnapshotSelectionBar
+          canRename={selectedSnapshotIds.size === 1 && renamingSnapshotId === null}
+          openMode={homeOpenMode.mode}
+          opening={openingId !== null || openingFlow}
+          selectedCount={selectedSnapshotIds.size}
+          onClearSelection={() => setSelectedSnapshotIds(new Set())}
+          onOpenWorkspace={() => void openSelectedSnapshots()}
+          onRename={renameSingleSelectedSnapshot}
+        />
+      )}
+      {showMainShellNav && (
+        <nav aria-label="主导航" className="gkd-bottom-nav">
+          {MAIN_NAV_ITEMS.map(({ id, label, Icon }) => {
+            const active = view === id;
+            const showBadge = id === "tests" && activeTestingCount > 0;
+            return (
+              <button
+                key={id}
+                aria-current={active ? "page" : undefined}
+                className={`gkd-nav-item${active ? " active" : ""}`}
+                type="button"
+                onClick={() => navigateMainTab(id)}
+              >
+                <span className="gkd-nav-pill">
+                  <Icon size={19} />
+                  {showBadge && (
+                    <span className="gkd-nav-badge" aria-label={`测试中 ${activeTestingCount} 条`}>
+                      {activeTestingCount > 99 ? "99+" : activeTestingCount}
+                    </span>
+                  )}
+                </span>
+                <span className="gkd-nav-label">{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
+      <AppearanceSheet
+        appearance={appearance}
+        open={appearanceSheetOpen}
+        onClose={() => setAppearanceSheetOpen(false)}
+      />
+      {view === "workspace" && (
+        <CandidateDrawer
+          candidates={candidates}
+          open={candidateDrawerOpen}
+          selectedId={selectedCandidate?.id ?? null}
+          onClose={() => setCandidateDrawerOpen(false)}
+          onPreview={(candidate) => {
+            handleCandidateSelect(candidate);
+            setCandidateDrawerOpen(false);
+            window.requestAnimationFrame(() => {
+              document
+                .querySelector(".screenshot-stage")
+                ?.scrollIntoView({ behavior: "smooth", block: "center" });
+            });
+          }}
+          onSelect={(candidate) => {
+            handleCandidateSelect(candidate);
+            setCandidateDrawerOpen(false);
+          }}
+        />
+      )}
+      {aiConfigOpen && (
         <AndroidAiConfigDialog
           activeProfileId={aiProfileStore.activeId}
           loading={aiLoading}
@@ -3670,7 +4032,7 @@ export function AndroidLiteApp() {
         onSnapshotSelect={(id) => void selectFeedbackSnapshot(id)}
         secrets={[aiConfig.apiKey, ...aiProfileStore.profiles.map((profile) => profile.config.apiKey)].filter(Boolean)}
         onClose={closeUserFeedback} />}
-      {view === "home" && supportOpen && (
+      {supportOpen && (
         <div className="android-dialog-backdrop" role="presentation" onClick={() => setSupportOpen(false)}>
           <section aria-label="支持作者" aria-modal="true" className="android-dialog android-support-dialog" role="dialog" onClick={(event) => event.stopPropagation()}>
             <div className="android-dialog-head">
@@ -4118,6 +4480,7 @@ function AndroidLogPage({
 
 function AndroidTestPage({
   aiSessions,
+  embedded = false,
   importingItemIds,
   items,
   loading,
@@ -4135,6 +4498,7 @@ function AndroidTestPage({
   onFeedback,
 }: {
   aiSessions: InlineAiSession[];
+  embedded?: boolean;
   importingItemIds: Set<string>;
   items: InlineRuleTestItem[];
   loading: boolean;
@@ -4167,25 +4531,27 @@ function AndroidTestPage({
   return (
     <section
       aria-label="当前测试"
-      aria-modal="true"
-      className="android-manager-page"
-      role="dialog"
+      aria-modal={embedded ? undefined : "true"}
+      className={embedded ? "gkd-tests-embedded" : "android-manager-page"}
+      role={embedded ? undefined : "dialog"}
     >
-      <div className="android-manager-head">
+      <div className={embedded ? "gkd-tests-embedded-head" : "android-manager-head"}>
         <div>
           <h2>当前测试</h2>
           <span>
             正在测试 {activeItems.length} 条 / 已完成 {finishedCount} 条 / 可导入 {importableCount} 条
           </span>
         </div>
-        <button
-          aria-label="关闭当前测试"
-          className="android-icon-button"
-          type="button"
-          onClick={onClose}
-        >
-          ×
-        </button>
+        {!embedded && (
+          <button
+            aria-label="关闭当前测试"
+            className="android-icon-button"
+            type="button"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        )}
       </div>
       <div className="android-manager-body android-test-manager-body">
         {syncError && (
@@ -4380,7 +4746,11 @@ function AndroidTestPage({
           })}
           </div>
         ) : (
-          <p className="android-muted">暂无测试记录</p>
+          <div className="android-empty gkd-tests-empty">
+            <ListChecks size={22} strokeWidth={1.6} />
+            <strong>暂无测试记录</strong>
+            <span>在规则库或工作区将规则加入测试后，可在此标记有效/无效并导入到 GKD</span>
+          </div>
         )}
       </div>
     </section>
@@ -4396,24 +4766,32 @@ function AndroidWorkspaceTabs({
   flowMode: boolean;
   onChange: (tab: AndroidWorkspaceTab) => void;
 }) {
-  const tabs: Array<{ id: AndroidWorkspaceTab; label: string }> = [
-    { id: "scene" as const, label: "场景" },
-    { id: "candidates" as const, label: "候选" },
-    { id: "prompt" as const, label: "Prompt" },
-    ...(flowMode ? [{ id: "steps" as const, label: "步骤" }] : []),
-    { id: "ai" as const, label: "AI" },
+  const tabs: Array<{
+    id: AndroidWorkspaceTab;
+    label: string;
+    Icon: typeof SlidersHorizontal;
+  }> = [
+    { id: "scene" as const, label: "场景", Icon: SlidersHorizontal },
+    { id: "candidates" as const, label: "候选", Icon: Layers },
+    { id: "prompt" as const, label: "Prompt", Icon: FileText },
+    ...(flowMode
+      ? [{ id: "steps" as const, label: "步骤", Icon: ListOrdered }]
+      : []),
+    { id: "ai" as const, label: "AI", Icon: Sparkles },
   ];
 
   return (
     <nav className="android-workspace-tabs" aria-label="工作区标签">
-      {tabs.map((tab) => (
+      {tabs.map(({ id, label, Icon }) => (
         <button
-          key={tab.id}
-          className={activeTab === tab.id ? "android-tab-active" : ""}
+          key={id}
+          aria-pressed={activeTab === id}
+          className={activeTab === id ? "android-tab-active" : ""}
           type="button"
-          onClick={() => onChange(tab.id)}
+          onClick={() => onChange(id)}
         >
-          {tab.label}
+          <Icon aria-hidden="true" size={16} />
+          <span>{label}</span>
         </button>
       ))}
     </nav>
@@ -6112,7 +6490,6 @@ function AndroidSnapshotChooser({
   renamingId,
   onToggle,
   onRefresh,
-  onOpenSelected,
   onExport,
   onStartRename,
   onCommitRename,
@@ -6130,29 +6507,41 @@ function AndroidSnapshotChooser({
   renamingId: number | null;
   onToggle: (id: number) => void;
   onRefresh: () => void;
-  onOpenSelected: () => void;
   onExport: (item: DeviceSnapshotSummary) => void;
   onStartRename: (item: DeviceSnapshotSummary) => void;
   onCommitRename: (id: number) => void;
   onCancelRename: () => void;
   onRenameDraftChange: (value: string) => void;
 }) {
-  const openMode = resolveAndroidSnapshotOpenMode(selectedIds);
   const isOpening = openingId !== null || openingFlow;
 
   return (
     <div className="android-snapshot-chooser">
-      <div className="android-section-title">
-        <h2>选择快照</h2>
-        <span>勾选一张进入单步，勾选多张进入多步</span>
+      <div className="gkd-chooser-head">
+        <div className="android-section-title">
+          <h2>设备快照</h2>
+        </div>
+        <button
+          className="android-button gkd-refresh-btn"
+          disabled={loading}
+          type="button"
+          onClick={onRefresh}
+        >
+          <RefreshCw size={14} className={loading ? "spin" : ""} />
+          <span>刷新</span>
+        </button>
       </div>
       {snapshots.length > 0 ? (
         <div className="android-snapshot-check-list">
           {snapshots.map((item) => {
             const customName = names[String(item.id)] ?? null;
             const label = snapshotOptionLabel(item, customName);
+            const checked = selectedIds.has(item.id);
             return (
-              <div key={item.id} className="android-snapshot-check-row">
+              <div
+                key={item.id}
+                className={`android-snapshot-check-row${checked ? " selected" : ""}`}
+              >
                 {renamingId === item.id ? (
                   <div className="android-snapshot-rename-row">
                     <input
@@ -6187,7 +6576,7 @@ function AndroidSnapshotChooser({
                   <>
                     <label className="android-snapshot-check-toggle">
                       <input
-                        checked={selectedIds.has(item.id)}
+                        checked={checked}
                         disabled={isOpening}
                         type="checkbox"
                         onChange={() => onToggle(item.id)}
@@ -6229,30 +6618,6 @@ function AndroidSnapshotChooser({
       ) : (
         <div className="android-empty">暂无快照</div>
       )}
-      <div className="android-action-row">
-        <button
-          className="android-button"
-          disabled={loading}
-          type="button"
-          onClick={onRefresh}
-        >
-          <RefreshCw size={16} />
-          刷新快照
-        </button>
-      </div>
-      <button
-        className="android-button android-button-primary"
-        disabled={openMode.mode === "none" || isOpening}
-        type="button"
-        onClick={onOpenSelected}
-      >
-        <ListChecks size={16} />
-        {isOpening
-          ? "打开中"
-          : openMode.mode === "flow"
-            ? `进入工作区 (${selectedIds.size})`
-            : "进入工作区"}
-      </button>
     </div>
   );
 }
@@ -6996,8 +7361,4 @@ function shortActivity(activityId: string | null | undefined): string {
   return activityId?.split(".").slice(-2).join(".") ?? "未知页面";
 }
 
-function resolveConnectOrigin(input: string): string {
-  const origins = extractDeviceOrigins(input);
-  return origins[0] ?? input;
-}
 

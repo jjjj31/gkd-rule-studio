@@ -1,0 +1,994 @@
+/* ==========================================================================
+   GKD Rule Studio — 工作区暗灰画布、双层高对比节点框、图标+中文子标签与全部候选抽屉
+   消费 tokens.css 中的 --gkd-* 语义 Token；仅 data-preset="cyberpunk" 保留经典斜切角/霓虹风格。
+   所有覆写均加高权重前缀，确保在任何 CSS 打包顺序下都能覆盖 styles.css 旧规则。
+   ========================================================================== */
+
+/* ---- 工作区卡片容器与顶部操作栏 ---- */
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-workspace-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-card, 20px);
+  background: var(--gkd-surface);
+  color: var(--gkd-text);
+  box-shadow: var(--gkd-shadow-card);
+  clip-path: none;
+}
+
+html[data-preset="cyberpunk"] .android-workspace-shell .android-workspace-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.android-workspace-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.gkd-ws-back-btn,
+.gkd-ws-theme-btn {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-workspace-title {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-workspace-meta strong {
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(15px * var(--gkd-font-scale, 1));
+  font-weight: 650;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-preset="cyberpunk"] .android-workspace-shell .android-workspace-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.gkd-ws-meta-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-test-manager-button {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  white-space: nowrap;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-test-manager-button span,
+.android-workspace-shell .android-test-manager-button.android-button-primary span {
+  color: inherit;
+  font-family: var(--gkd-font-sans);
+  font-size: inherit;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-workspace-mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 92px;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-btn, 999px);
+  background: var(--gkd-surface-2);
+  clip-path: none;
+  overflow: visible;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-workspace-mode-switch button {
+  min-height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--gkd-radius-btn, 999px);
+  background: transparent;
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0;
+  clip-path: none;
+  cursor: pointer;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-workspace-mode-switch button.mode-switch-active {
+  background: var(--gkd-surface) !important;
+  color: var(--gkd-text) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14) !important;
+}
+
+@media (max-width: 374px) {
+  .android-workspace-meta {
+    flex-wrap: wrap;
+  }
+}
+
+/* ---- 独立柔和暗灰截图舞台（浅/深双模式一致，白底广告图边缘清晰可辨） ---- */
+.gkd-ws-canvas-wrap {
+  position: relative;
+  width: min(100%, 440px);
+  margin: 0 auto;
+}
+
+html:not([data-preset="cyberpunk"]) .android-shell .screenshot-stage {
+  width: 100%;
+  height: min(58vh, 690px);
+  min-height: 390px;
+  margin: 0 auto;
+  touch-action: none;
+  border: 1px solid var(--gkd-stage-border, rgba(255, 255, 255, 0.1));
+  border-radius: var(--gkd-radius-control, 14px);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.045), transparent 70%),
+    var(--gkd-stage-bg, #1c1e22);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 6px 20px rgba(0, 0, 0, 0.18);
+  clip-path: none;
+}
+
+html[data-preset="cyberpunk"] .android-shell .screenshot-stage {
+  width: 100%;
+  background:
+    linear-gradient(90deg, rgba(0, 240, 255, 0.024) 1px, transparent 1px),
+    linear-gradient(rgba(0, 240, 255, 0.024) 1px, transparent 1px),
+    var(--gkd-stage-bg, #06090e);
+  background-size: 20px 20px;
+  border-color: var(--gkd-stage-border, rgba(0, 240, 255, 0.34));
+}
+
+/* ---- 高对比双层描边节点框（外圈亮白/暗光晕 + 内圈主色框） ---- */
+html:not([data-preset="cyberpunk"]) .android-shell .node-rect {
+  border-width: 2px;
+  border-radius: 6px;
+}
+
+html:not([data-preset="cyberpunk"]) .android-shell .node-rect-picked {
+  border: 2px solid #2563eb;
+  background: rgba(37, 99, 235, 0.14);
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.95),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.42),
+    0 2px 10px rgba(37, 99, 235, 0.42);
+}
+
+html:not([data-preset="cyberpunk"]) .android-shell .node-rect-hit {
+  border: 2px solid #16a34a;
+  background: rgba(22, 163, 74, 0.15);
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.95),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.38),
+    0 2px 8px rgba(22, 163, 74, 0.35);
+}
+
+html:not([data-preset="cyberpunk"]) .android-shell .node-rect-support {
+  border: 2px dashed #f59e0b;
+  background: rgba(245, 158, 11, 0.1);
+  box-shadow:
+    0 0 0 1.5px rgba(255, 255, 255, 0.92),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.4);
+}
+
+html[data-preset="cyberpunk"] .android-shell .node-rect-picked {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9), 0 0 10px rgba(0, 240, 255, 0.45);
+}
+
+html[data-preset="cyberpunk"] .android-shell .node-rect-hit {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.88), 0 0 10px rgba(0, 255, 136, 0.4);
+}
+
+html[data-preset="cyberpunk"] .android-shell .node-rect-support {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.84), 0 0 8px rgba(240, 232, 0, 0.32);
+}
+
+/* ---- 2.6x 拖动放大镜双层外环、准星与内部节点框 ---- */
+html:not([data-preset="cyberpunk"]) .android-shell .screenshot-magnifier {
+  border: 2.5px solid #ffffff;
+  box-shadow:
+    0 0 0 2px #2563eb,
+    0 12px 28px rgba(0, 0, 0, 0.52);
+}
+
+html:not([data-preset="cyberpunk"]) .android-shell .screenshot-magnifier::before,
+html:not([data-preset="cyberpunk"]) .android-shell .screenshot-magnifier::after {
+  background: rgba(96, 165, 250, 0.92);
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.72);
+}
+
+html:not([data-preset="cyberpunk"]) .android-shell .magnifier-coordinate {
+  background: rgba(17, 20, 26, 0.86);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-family: var(--gkd-font-mono);
+  font-weight: 600;
+}
+
+html:not([data-preset="cyberpunk"]) .android-shell .magnifier-node-rect {
+  border-width: 2px;
+  border-radius: 4px;
+}
+
+html:not([data-preset="cyberpunk"]) .android-shell .magnifier-node-rect-picked {
+  border-color: #3b82f6;
+  background: rgba(59, 130, 246, 0.16);
+  box-shadow:
+    0 0 0 1.5px rgba(255, 255, 255, 0.95),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.42);
+}
+
+html:not([data-preset="cyberpunk"]) .android-shell .magnifier-node-rect-hit {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.17);
+  box-shadow:
+    0 0 0 1.5px rgba(255, 255, 255, 0.95),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.42);
+}
+
+html:not([data-preset="cyberpunk"]) .android-shell .magnifier-node-rect-support {
+  border-color: #f59e0b;
+  border-style: dashed;
+  background: rgba(245, 158, 11, 0.12);
+  box-shadow:
+    0 0 0 1.5px rgba(255, 255, 255, 0.92),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.42);
+}
+
+/* ---- 舞台左下角图例（pointer-events: none 不遮挡选点与拖动） ---- */
+.gkd-stage-legend {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.gkd-legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: rgba(17, 20, 26, 0.84);
+  color: #f1f5f9;
+  font-family: var(--gkd-font-sans);
+  font-size: calc(10.5px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.gkd-legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+.gkd-legend-dot.is-picked {
+  background: #3b82f6;
+}
+
+.gkd-legend-dot.is-hit {
+  background: #22c55e;
+}
+
+.gkd-legend-dot.is-support {
+  background: #f59e0b;
+}
+
+/* ---- 工作区子标签栏（图标 + 中文文字，4/5 栏自适应，触控高度 >= 48px） ---- */
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-workspace-tabs {
+  display: grid;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-card, 20px);
+  background: var(--gkd-surface);
+  box-shadow: var(--gkd-shadow-card);
+  backdrop-filter: none;
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-workspace-tabs button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 48px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: var(--gkd-radius-control, 14px);
+  background: transparent;
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0;
+  clip-path: none;
+  cursor: pointer;
+  transition: background-color 140ms var(--gkd-ease), color 140ms var(--gkd-ease);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-workspace-tabs button:hover {
+  background: var(--gkd-surface-2) !important;
+  color: var(--gkd-text) !important;
+  box-shadow: none !important;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-workspace-tabs button.android-tab-active {
+  background: var(--gkd-primary-soft) !important;
+  color: var(--gkd-on-primary-soft) !important;
+  box-shadow: none !important;
+}
+
+html[data-preset="cyberpunk"] .android-workspace-shell .android-workspace-tabs {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+html[data-preset="cyberpunk"] .android-workspace-shell .android-workspace-tabs button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 48px;
+  padding: 6px 4px;
+}
+
+/* ---- 工作区内容面板、场景参数卡、候选卡片（Google 预设统一收口到 --gkd-*） ---- */
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-tab-panel {
+  padding: var(--gkd-card-pad, 16px);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-runtime-grid span {
+  padding: 9px 10px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-mono);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-custom-scenario-box,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-target-summary,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-editor {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface-2);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-target-summary strong {
+  color: var(--gkd-text);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-target-summary span {
+  color: var(--gkd-muted);
+}
+
+.gkd-candidates-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gkd-all-candidates-btn {
+  min-height: 34px !important;
+  padding: 0 12px !important;
+  font-size: calc(12px * var(--gkd-font-scale, 1)) !important;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .gkd-all-candidates-btn {
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+  border-color: var(--gkd-border);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-item {
+  padding: 12px;
+  border: 1.5px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+  clip-path: none;
+  transition: border-color 140ms var(--gkd-ease), background-color 140ms var(--gkd-ease);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-item:hover {
+  border-color: var(--gkd-border-strong);
+  background: var(--gkd-surface-3);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-item.android-candidate-active {
+  border-color: var(--gkd-primary) !important;
+  background: var(--gkd-primary-soft) !important;
+  box-shadow: none !important;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-compact .android-candidate-strategy {
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(13.5px * var(--gkd-font-scale, 1));
+  font-weight: 650;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-item span {
+  min-width: 0;
+  color: var(--gkd-text-2);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-item small {
+  color: var(--gkd-muted);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-item code {
+  color: var(--gkd-code-fg);
+  font-family: var(--gkd-font-mono);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-add {
+  border: 0;
+  border-radius: var(--gkd-radius-btn, 999px);
+  background: var(--gkd-primary);
+  color: var(--gkd-on-primary) !important;
+  padding: 5px 11px;
+  font-family: var(--gkd-font-sans);
+  font-weight: 600;
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-detail {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-btn, 999px);
+  background: var(--gkd-surface);
+  color: var(--gkd-text-2) !important;
+  padding: 5px 11px;
+  font-family: var(--gkd-font-sans);
+  font-weight: 600;
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-details {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-json-preview,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-code-preview {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-code-bg);
+  color: var(--gkd-code-fg);
+  font-family: var(--gkd-font-mono);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-json-preview code,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-code-preview code {
+  color: var(--gkd-code-fg);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .candidate-index-badge {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2) !important;
+  font-family: var(--gkd-font-mono);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-heading strong {
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .status-badge {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-sans);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .status-badge.success,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .status-badge.low {
+  border-color: transparent;
+  background: var(--gkd-success-soft);
+  color: var(--gkd-success);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .status-badge.medium {
+  border-color: transparent;
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-warn);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .status-badge.high {
+  border-color: transparent;
+  background: var(--gkd-danger-soft);
+  color: var(--gkd-danger);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .status-badge.neutral {
+  border-color: transparent;
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .inline-test-status {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-sans);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .inline-test-status.status-testing {
+  border-color: transparent;
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+  box-shadow: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .inline-test-status.status-valid {
+  border-color: transparent;
+  background: var(--gkd-success-soft);
+  color: var(--gkd-success);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .inline-test-status.status-tested {
+  border-color: transparent;
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-warn);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .inline-test-status.status-invalid,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .inline-test-status.status-mistouch {
+  border-color: transparent;
+  background: var(--gkd-danger-soft);
+  color: var(--gkd-danger);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-candidate-risk-list em {
+  border: 1px solid transparent;
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-warn);
+}
+
+/* ---- 工作区多步轨、Prompt 与 AI 面板同步语义 Token ---- */
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-rail {
+  border: 0;
+  background: transparent;
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-canvas-nav button,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-chip-add {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-btn, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-canvas-nav span {
+  color: var(--gkd-muted);
+  font-family: var(--gkd-font-sans);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-chip {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-sans);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-chip strong,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-chip em,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-step strong,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-step em {
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+  font-family: var(--gkd-font-sans);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-chip-active,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-step-active,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-step:hover {
+  border-color: var(--gkd-primary) !important;
+  background: var(--gkd-primary-soft) !important;
+  color: var(--gkd-on-primary-soft) !important;
+  box-shadow: none !important;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-step {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-step span {
+  color: var(--gkd-text);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-step small {
+  color: var(--gkd-muted);
+  font-family: var(--gkd-font-sans);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-flow-step code {
+  color: var(--gkd-code-fg);
+  font-family: var(--gkd-font-mono);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-config,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-candidate-card,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-feedback-summary {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface-2);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-candidate-card.selected {
+  border-color: var(--gkd-primary) !important;
+  background: var(--gkd-primary-soft) !important;
+  box-shadow: none !important;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-candidate-head strong {
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-candidate-head span,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-risk {
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-sans);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-candidate-head em {
+  border-color: transparent;
+  background: var(--gkd-success-soft);
+  color: var(--gkd-success);
+  font-family: var(--gkd-font-sans);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-selector-list code {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-code-bg);
+  color: var(--gkd-code-fg);
+  font-family: var(--gkd-font-mono);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-message {
+  border: 1px solid transparent;
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-success-soft);
+  color: var(--gkd-success);
+  font-family: var(--gkd-font-sans);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-warning {
+  border: 1px solid transparent;
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-warn);
+  font-family: var(--gkd-font-sans);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-busy {
+  border: 1px solid transparent;
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+  font-family: var(--gkd-font-sans);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-feedback-row {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-feedback-check {
+  color: var(--gkd-text);
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-feedback-row select,
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-note {
+  border: 1.5px solid var(--gkd-input-border, var(--gkd-border)) !important;
+  border-radius: var(--gkd-radius-control, 14px) !important;
+  background: var(--gkd-input-bg) !important;
+  color: var(--gkd-text) !important;
+  font-family: var(--gkd-font-sans) !important;
+  clip-path: none !important;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-paste-box {
+  border: 0;
+  background: transparent;
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-workspace-shell .android-ai-session-trigger {
+  border-color: var(--gkd-border) !important;
+  background: var(--gkd-primary-soft) !important;
+  color: var(--gkd-on-primary-soft) !important;
+}
+
+/* ---- 「查看全部候选」底部抽屉（5 套预设全适配） ---- */
+.gkd-sheet-panel.gkd-candidate-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 84vh;
+  overflow: hidden;
+  padding-bottom: 16px;
+}
+
+html[data-preset="cyberpunk"] .gkd-sheet-panel.gkd-candidate-drawer {
+  border-color: var(--gkd-border-strong);
+  clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%, 0 14px);
+}
+
+.gkd-filter-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  flex: 0 0 auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.gkd-filter-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.gkd-filter-pill {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  clip-path: var(--gkd-btn-clip, none);
+  transition: background-color 140ms var(--gkd-ease), color 140ms var(--gkd-ease), border-color 140ms var(--gkd-ease);
+}
+
+.gkd-filter-pill:hover {
+  border-color: var(--gkd-border-strong);
+  color: var(--gkd-text);
+}
+
+.gkd-filter-pill.active {
+  border-color: transparent;
+  background: var(--gkd-primary);
+  color: var(--gkd-on-primary);
+}
+
+.gkd-drawer-cand-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  padding-right: 2px;
+}
+
+.gkd-drawer-cand-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 12px;
+  border: 1.5px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+  clip-path: var(--gkd-card-clip, none);
+  transition: border-color 140ms var(--gkd-ease), background-color 140ms var(--gkd-ease);
+}
+
+.gkd-drawer-cand-item.active {
+  border-color: var(--gkd-primary);
+  background: var(--gkd-primary-soft);
+}
+
+.gkd-drawer-cand-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gkd-drawer-cand-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gkd-drawer-cand-idx {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 0 7px;
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface);
+  border: 1px solid var(--gkd-border);
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-mono);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  font-weight: 700;
+}
+
+.gkd-drawer-cand-title strong {
+  font-size: calc(13.5px * var(--gkd-font-scale, 1));
+  font-weight: 650;
+  color: var(--gkd-text);
+}
+
+.gkd-drawer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gkd-drawer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface);
+  border: 1px solid var(--gkd-border);
+  color: var(--gkd-text-2);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  clip-path: var(--gkd-btn-clip, none);
+}
+
+.gkd-drawer-chip.tone-good {
+  border-color: transparent;
+  background: var(--gkd-success-soft);
+  color: var(--gkd-success);
+}
+
+.gkd-drawer-chip.tone-primary {
+  border-color: transparent;
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+}
+
+.gkd-drawer-chip.tone-warn {
+  border-color: transparent;
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-warn);
+}
+
+.gkd-drawer-chip.tone-bad {
+  border-color: transparent;
+  background: var(--gkd-danger-soft);
+  color: var(--gkd-danger);
+}
+
+.gkd-drawer-selector-box {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  padding: 9px 11px;
+  border-radius: var(--gkd-radius-control, 14px);
+  border: 1px solid var(--gkd-border);
+  background: var(--gkd-code-bg);
+  color: var(--gkd-code-fg);
+  font-family: var(--gkd-font-mono);
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+.gkd-drawer-cand-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.gkd-drawer-cand-actions .android-button {
+  min-height: 32px !important;
+  padding: 0 12px !important;
+  font-size: calc(12px * var(--gkd-font-scale, 1)) !important;
+}
+
+.gkd-drawer-empty {
+  padding: 28px 16px;
+  text-align: center;
+  border: 1px dashed var(--gkd-border-strong);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-muted);
+  font-size: calc(13px * var(--gkd-font-scale, 1));
+}
+
+@media (max-width: 380px) {
+  .gkd-filter-tabs {
+    gap: 5px;
+  }
+
+  .gkd-filter-pill {
+    padding: 0 9px;
+    font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  }
+}

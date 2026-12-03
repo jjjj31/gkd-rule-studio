@@ -1,0 +1,189 @@
+/* ==========================================================================
+   GKD Rule Studio — 子模块收口：弹窗、管理页、内联测试、状态徽标、调试日志、更新面板
+   仅消费 tokens.css 的 --gkd-* 语义 Token；所有 Google 预设（浅/深）统一圆角与对比度，
+   经典赛博（data-preset="cyberpunk"）保持原有斜切角样式，不在此覆盖。
+   并收编原 ui-polish.css 中内联测试可读性规则（同步错误、标题行、选择器预览、过期条目、操作按钮 ≥34px）。
+   ========================================================================== */
+
+/* ---- 内联测试可读性规则（所有预设通用，布局与触控高度） ---- */
+.inline-test-sync-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inline-test-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 6px;
+}
+
+.inline-test-selector-preview {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 3px 6px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control);
+  background: var(--gkd-code-bg);
+  color: var(--gkd-code-fg);
+  font-family: var(--gkd-font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inline-test-item-outdated {
+  opacity: 0.78;
+}
+
+.inline-test-actions button {
+  min-height: 34px;
+  padding: 0 10px;
+}
+
+/* ---- Google 预设：统一表面、圆角、文字 ---- */
+html:not([data-preset="cyberpunk"]) .android-dialog-backdrop {
+  background: rgba(15, 23, 42, 0.46);
+}
+
+html:not([data-preset="cyberpunk"])[data-mode="dark"] .android-dialog-backdrop {
+  background: rgba(0, 0, 0, 0.66);
+}
+
+html:not([data-preset="cyberpunk"]) .android-dialog,
+html:not([data-preset="cyberpunk"]) .android-manager-page,
+html:not([data-preset="cyberpunk"]) .inline-test-panel,
+html:not([data-preset="cyberpunk"]) .inline-test-item,
+html:not([data-preset="cyberpunk"]) .debug-report-view,
+html:not([data-preset="cyberpunk"]) .android-update-panel,
+html:not([data-preset="cyberpunk"]) .android-update-notes {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-card);
+  background: var(--gkd-surface);
+  color: var(--gkd-text);
+  clip-path: none;
+  box-shadow: var(--gkd-shadow-card);
+}
+
+html:not([data-preset="cyberpunk"]) .android-dialog {
+  border-radius: var(--gkd-radius-sheet);
+  box-shadow: var(--gkd-shadow-float);
+}
+
+html:not([data-preset="cyberpunk"]) .android-dialog-head h2,
+html:not([data-preset="cyberpunk"]) .inline-test-item strong,
+html:not([data-preset="cyberpunk"]) .inline-test-panel-head strong {
+  color: var(--gkd-text);
+}
+
+html:not([data-preset="cyberpunk"]) .android-dialog-head span,
+html:not([data-preset="cyberpunk"]) .inline-test-item small,
+html:not([data-preset="cyberpunk"]) .inline-test-panel-head span,
+html:not([data-preset="cyberpunk"]) .android-update-meta,
+html:not([data-preset="cyberpunk"]) .android-update-body p {
+  color: var(--gkd-text-2);
+  font-family: inherit;
+}
+
+html:not([data-preset="cyberpunk"]) .inline-test-item.manager .inline-test-actions {
+  border-top-color: var(--gkd-border);
+}
+
+html:not([data-preset="cyberpunk"]) .inline-test-actions button {
+  border: 1px solid var(--gkd-border-strong);
+  border-radius: var(--gkd-radius-btn);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+  font-family: inherit;
+  font-size: 12px;
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .inline-test-actions button:hover:not(:disabled) {
+  border-color: var(--gkd-primary);
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+}
+
+html:not([data-preset="cyberpunk"]) .inline-test-actions button.primary {
+  border-color: var(--gkd-success);
+  background: var(--gkd-success-soft);
+  color: var(--gkd-text);
+}
+
+html:not([data-preset="cyberpunk"]) .inline-test-actions button.danger {
+  border-color: var(--gkd-danger);
+  background: var(--gkd-danger-soft);
+  color: var(--gkd-text);
+}
+
+html:not([data-preset="cyberpunk"]) .inline-test-selector-preview {
+  font-family: var(--gkd-font-mono, ui-monospace, monospace);
+}
+
+/* ---- 内联测试状态与通用状态徽标：文字 + 语义色，不只靠颜色 ---- */
+html:not([data-preset="cyberpunk"]) .inline-test-status,
+html:not([data-preset="cyberpunk"]) .status-badge {
+  border: 1px solid var(--gkd-border-strong);
+  border-radius: var(--gkd-radius-chip);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+  clip-path: none;
+  font-family: inherit;
+}
+
+html:not([data-preset="cyberpunk"]) .inline-test-status.status-valid,
+html:not([data-preset="cyberpunk"]) .inline-test-status.status-tested,
+html:not([data-preset="cyberpunk"]) .status-badge.success,
+html:not([data-preset="cyberpunk"]) .status-badge.high {
+  border-color: var(--gkd-success);
+  background: var(--gkd-success-soft);
+  color: var(--gkd-text);
+}
+
+html:not([data-preset="cyberpunk"]) .inline-test-status.status-testing,
+html:not([data-preset="cyberpunk"]) .inline-test-status.status-other,
+html:not([data-preset="cyberpunk"]) .status-badge.medium {
+  border-color: var(--gkd-warn);
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-text);
+}
+
+html:not([data-preset="cyberpunk"]) .inline-test-status.status-invalid,
+html:not([data-preset="cyberpunk"]) .inline-test-status.status-mistouch,
+html:not([data-preset="cyberpunk"]) .status-badge.low {
+  border-color: var(--gkd-danger);
+  background: var(--gkd-danger-soft);
+  color: var(--gkd-text);
+}
+
+html:not([data-preset="cyberpunk"]) .status-badge.muted,
+html:not([data-preset="cyberpunk"]) .status-badge.neutral {
+  border-color: var(--gkd-border);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+}
+
+/* ---- 调试日志与更新面板的代码/错误区域 ---- */
+html:not([data-preset="cyberpunk"]) .debug-report-view {
+  background: var(--gkd-code-bg);
+  color: var(--gkd-code-fg);
+  font-family: var(--gkd-font-mono, ui-monospace, monospace);
+}
+
+html:not([data-preset="cyberpunk"]) .android-update-error {
+  color: var(--gkd-danger);
+  font-weight: 500;
+}
+
+html:not([data-preset="cyberpunk"]) .android-update-notes {
+  background: var(--gkd-surface-2);
+}

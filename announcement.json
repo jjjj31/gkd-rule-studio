@@ -1,11 +1,11 @@
 {
-  "id": "ann-20261124-026",
+  "id": "ann-20261203-027",
   "enabled": true,
-  "title": "🎉 GKD Rule Studio v0.2.6 已发布",
-  "content": "v0.2.6 现已发布！\n\n本次重点修复了 Android 13 等旧版系统 WebView 启动黑屏问题（不支持 Wasm 正则时自动降级为 JS RegExp），并升级了当前测试管理、AI Session 多轮反馈交互、页面卡片排版及状态栏安全区适配，欢迎更新体验。",
+  "title": "🎉 GKD Rule Studio v0.2.7 已发布",
+  "content": "v0.2.7 现已发布！\n\n本次对 Android 端进行了全面 Google 风格界面升级：\n• 新增 5 套可热切视觉预设（默认 Material 3 晴空，保留 Workspace / AI Studio / Material You 动态壁纸色 / 经典赛博），支持浅色、深色与跟随系统，原生同步状态栏/导航栏并避免冷启动闪屏\n• 升级为 4 项底栏导航（快照 / 规则库 / 测试 / 设置），首页去重并新增快照多选悬浮操作栏\n• 工作区采用独立暗灰截图舞台与双层描边节点框，新增「查看全部候选」4 维筛选抽屉\n• 重构分组设置页，新增标准/大号字号切换与「GKD 支持能力速查」\n\n特别感谢社区贡献者 @1414230610（Issue #14）提前踩出部分机型 WebView 暗色不跟随系统的坑并分享了原生检测、分组设置与全部候选抽屉等宝贵思路！",
   "type": "notice",
   "forced": false,
-  "actionUrl": "https://github.com/jjjj31/gkd-rule-studio/releases/tag/v0.2.6",
-  "actionText": "查看 v0.2.6 更新",
-  "updatedAt": "2026-11-24 13:20:00"
+  "actionUrl": "https://github.com/jjjj31/gkd-rule-studio/releases/tag/v0.2.7",
+  "actionText": "查看 v0.2.7 更新",
+  "updatedAt": "2026-12-03 14:00:00"
 }

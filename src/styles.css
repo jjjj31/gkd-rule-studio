@@ -496,7 +496,9 @@ svg {
 
 .android-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
+  max-width: 100%;
   gap: 12px;
   padding: 13px;
   border: 1px solid rgba(139, 154, 172, 0.13);
@@ -1237,18 +1239,25 @@ svg {
 
 .android-tab-content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
+  max-width: 100%;
   gap: 12px;
 }
 
 .android-candidate-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
   gap: 9px;
 }
 
 .android-candidate-item {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
+  max-width: 100%;
   gap: 7px;
   width: 100%;
   padding: 10px;
@@ -1274,8 +1283,10 @@ svg {
 
 .android-candidate-compact {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .android-candidate-compact .android-candidate-strategy {
@@ -1313,9 +1324,12 @@ svg {
 }
 
 .android-candidate-item span {
+  min-width: 0;
   color: #a8b5c4;
   font-size: 12px;
   line-height: 1.35;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .android-candidate-item code {
@@ -1365,6 +1379,9 @@ svg {
 
 .android-candidate-details {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
   gap: 5px;
   padding: 8px;
   border: 1px solid rgba(139, 154, 172, 0.12);

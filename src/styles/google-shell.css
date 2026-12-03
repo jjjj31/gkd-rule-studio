@@ -1,0 +1,1131 @@
+/* ==========================================================================
+   GKD Rule Studio — Google 风格多预设主壳、单源 Insets、4 项底栏与抽屉样式
+   依赖 tokens.css 中的 --gkd-* 语义 Token；仅在 data-preset="cyberpunk" 保留经典斜切角与扫描线。
+   ========================================================================== */
+
+/* ---- 全局底色、字体与单源背景覆盖 ---- */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+  background: var(--gkd-bg);
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+}
+
+html:not([data-preset="cyberpunk"]) body {
+  background: var(--gkd-bg);
+  color: var(--gkd-text);
+}
+
+/* ---- 主壳与单源顶部 Insets（绝不叠加 env(safe-area-inset-top)） ---- */
+.android-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 680px);
+  max-width: 100%;
+  overflow-x: clip;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 2px 14px 20px;
+  gap: var(--gkd-card-gap, 12px);
+  background: var(--gkd-bg);
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(14px * var(--gkd-font-scale, 1));
+  transition: background-color 180ms var(--gkd-ease), color 180ms var(--gkd-ease);
+}
+
+.android-shell.gkd-shell-has-nav {
+  padding-bottom: 92px;
+}
+
+.android-shell.gkd-shell-has-nav.gkd-has-selection-bar {
+  padding-bottom: 178px;
+}
+
+.android-shell.android-workspace-shell {
+  padding-top: 2px;
+  padding-bottom: 20px;
+}
+
+/* Google 预设下关闭旧版扫描线，仅 classic cyberpunk 保留 */
+html:not([data-preset="cyberpunk"]) .android-shell::before {
+  display: none;
+  content: none;
+  opacity: 0;
+}
+
+html[data-preset="cyberpunk"] .android-shell {
+  font-family: var(--gkd-font-mono);
+}
+
+html[data-preset="cyberpunk"] .android-shell::before {
+  display: block;
+  opacity: var(--gkd-scanline-opacity, 1);
+}
+
+/* Google 预设下把旧版局部变量映射到 --gkd-*，保证规则库/测试/弹窗同步换肤 */
+html:not([data-preset="cyberpunk"]) .android-shell {
+  --app-bg: var(--gkd-bg);
+  --surface-1: var(--gkd-surface);
+  --surface-2: var(--gkd-surface-2);
+  --surface-3: var(--gkd-surface-3);
+  --border-soft: var(--gkd-border);
+  --border-strong: var(--gkd-border-strong);
+  --text-strong: var(--gkd-text);
+  --text-main: var(--gkd-text);
+  --text-muted: var(--gkd-muted);
+  --accent-blue: var(--gkd-primary);
+  --accent-green: var(--gkd-success);
+  --accent-warn: var(--gkd-warn);
+  --accent-danger: var(--gkd-danger);
+}
+
+/* ---- 统一 Top App Bar（4 个一级页面共用，零双重留白） ---- */
+.android-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 54px;
+  margin: 0 -14px;
+  padding: 6px 14px;
+  background: var(--gkd-bg);
+  border-bottom: 1px solid var(--gkd-topbar-border, transparent);
+}
+
+html:not([data-preset="cyberpunk"]) .android-header::after {
+  display: none;
+  content: none;
+}
+
+.android-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.android-brand-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border-radius: var(--gkd-brand-radius, 12px);
+  border: 1px solid var(--gkd-border);
+  background: var(--gkd-brand-bg);
+  color: var(--gkd-brand-fg);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(15px * var(--gkd-font-scale, 1));
+  font-weight: 800;
+  box-shadow: none;
+  clip-path: var(--gkd-btn-clip, none);
+}
+
+html[data-preset="workspace"] .android-brand-mark {
+  border-width: 1.5px;
+  box-shadow: inset 0 -2px 0 #34a853, inset 0 2px 0 #4285f4;
+}
+
+html[data-preset="cyberpunk"] .android-brand-mark {
+  font-family: var(--gkd-font-mono);
+  text-shadow: 0 0 8px rgba(0, 240, 255, 0.55);
+}
+
+.android-header h1.gkd-topbar-title,
+.gkd-topbar-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--gkd-text);
+  font-size: calc(16px * var(--gkd-font-scale, 1));
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+html[data-preset="cyberpunk"] .android-header h1.gkd-topbar-title,
+html[data-preset="cyberpunk"] .gkd-topbar-title {
+  font-family: var(--gkd-font-mono);
+  letter-spacing: 0.03em;
+}
+
+.android-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.gkd-conn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  max-width: 118px;
+  padding: 0 8px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-muted);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  clip-path: var(--gkd-btn-clip, none);
+  transition: background-color 140ms var(--gkd-ease), color 140ms var(--gkd-ease);
+}
+
+.gkd-conn-pill span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gkd-conn-pill.connected {
+  border-color: transparent;
+  background: var(--gkd-success-soft);
+  color: var(--gkd-success);
+}
+
+.gkd-conn-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+
+/* ---- 通用图标按钮与按钮（Google 预设彻底清除赛博斜切角） ---- */
+html:not([data-preset="cyberpunk"]) .android-icon-button {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-btn, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+  clip-path: none;
+  box-shadow: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-icon-button:hover:not(:disabled) {
+  border-color: var(--gkd-border-strong);
+  background: var(--gkd-surface-3);
+  color: var(--gkd-text);
+  box-shadow: none;
+}
+
+.android-icon-button.gkd-theme-trigger {
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+  border-color: var(--gkd-border);
+}
+
+.android-icon-button.gkd-theme-trigger:hover:not(:disabled) {
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+  border-color: var(--gkd-primary);
+}
+
+.announcement-header-button {
+  position: relative;
+}
+
+.announcement-unread-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--gkd-danger);
+  box-shadow: 0 0 0 2px var(--gkd-bg);
+}
+
+html:not([data-preset="cyberpunk"]) .android-button,
+html:not([data-preset="cyberpunk"]) .android-import-button {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-btn, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(12.5px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0;
+  clip-path: none;
+  box-shadow: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-button::before,
+html:not([data-preset="cyberpunk"]) .android-import-button::before {
+  display: none;
+  content: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-button:hover:not(:disabled),
+html:not([data-preset="cyberpunk"]) .android-import-button:hover:not(:disabled) {
+  border-color: var(--gkd-border-strong);
+  background: var(--gkd-surface-3);
+  color: var(--gkd-text);
+  box-shadow: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-button-primary {
+  border-color: transparent !important;
+  background: var(--gkd-primary) !important;
+  color: var(--gkd-on-primary) !important;
+  box-shadow: none !important;
+}
+
+html:not([data-preset="cyberpunk"]) .android-button-primary:hover:not(:disabled) {
+  opacity: 0.94;
+  background: var(--gkd-primary) !important;
+  color: var(--gkd-on-primary) !important;
+  box-shadow: none !important;
+}
+
+html:not([data-preset="cyberpunk"]) .android-button-danger {
+  border-color: transparent !important;
+  background: var(--gkd-danger-soft) !important;
+  color: var(--gkd-danger) !important;
+  box-shadow: none !important;
+}
+
+/* ---- 卡片、空状态、输入框、排版 ---- */
+html:not([data-preset="cyberpunk"]) .android-card,
+html:not([data-preset="cyberpunk"]) .android-snapshot-chooser {
+  position: relative;
+  padding: var(--gkd-card-pad, 16px);
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-card, 20px);
+  background: var(--gkd-surface);
+  color: var(--gkd-text);
+  box-shadow: var(--gkd-shadow-card);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-card::before,
+html:not([data-preset="cyberpunk"]) .android-snapshot-chooser::before {
+  display: none;
+  content: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-section-title h2 {
+  font-family: var(--gkd-font-sans);
+  font-size: calc(15px * var(--gkd-font-scale, 1));
+  font-weight: 650;
+  color: var(--gkd-text);
+  letter-spacing: 0;
+  text-shadow: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-section-title span,
+html:not([data-preset="cyberpunk"]) .android-muted {
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  color: var(--gkd-muted);
+}
+
+html:not([data-preset="cyberpunk"]) .android-empty {
+  min-height: 150px;
+  padding: 20px 16px;
+  border: 1px dashed var(--gkd-border-strong);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-muted);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(13px * var(--gkd-font-scale, 1));
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-input,
+html:not([data-preset="cyberpunk"]) .android-select,
+html:not([data-preset="cyberpunk"]) .android-textarea {
+  border: 1.5px solid var(--gkd-input-border, var(--gkd-border));
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-input-bg);
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(13.5px * var(--gkd-font-scale, 1));
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-input:focus,
+html:not([data-preset="cyberpunk"]) .android-select:focus,
+html:not([data-preset="cyberpunk"]) .android-textarea:focus {
+  border-color: var(--gkd-primary);
+  box-shadow: 0 0 0 3px var(--gkd-primary-soft);
+}
+
+html:not([data-preset="cyberpunk"]) .android-input::placeholder,
+html:not([data-preset="cyberpunk"]) .android-textarea::placeholder {
+  color: var(--gkd-muted);
+}
+
+html:not([data-preset="cyberpunk"]) .android-message {
+  border: 1px solid var(--gkd-border-strong);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(12.5px * var(--gkd-font-scale, 1));
+  clip-path: none;
+}
+
+/* ---- 首页：紧凑已连接状态条 + 校验表单 + 快照列表 ---- */
+.android-home {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gkd-card-gap, 12px);
+}
+
+.gkd-connect-strip-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-card, 20px);
+  background: var(--gkd-surface);
+  box-shadow: var(--gkd-shadow-card);
+  clip-path: var(--gkd-card-clip, none);
+}
+
+.gkd-connect-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gkd-connect-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.gkd-connect-badge {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+  clip-path: var(--gkd-btn-clip, none);
+}
+
+.gkd-connect-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.gkd-connect-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-mono);
+  font-size: calc(12.5px * var(--gkd-font-scale, 1));
+  font-weight: 650;
+}
+
+.gkd-connect-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--gkd-muted);
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+}
+
+.gkd-connect-toggle {
+  min-height: 32px !important;
+  padding: 0 12px !important;
+  font-size: calc(12px * var(--gkd-font-scale, 1)) !important;
+}
+
+.gkd-connect-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--gkd-border);
+}
+
+.gkd-field-label {
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  color: var(--gkd-text-2);
+}
+
+.gkd-field-error {
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  color: var(--gkd-danger);
+  line-height: 1.4;
+}
+
+.android-input[aria-invalid="true"] {
+  border-color: var(--gkd-danger) !important;
+}
+
+.gkd-chooser-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gkd-refresh-btn {
+  min-height: 32px !important;
+  padding: 0 12px !important;
+  font-size: calc(12px * var(--gkd-font-scale, 1)) !important;
+}
+
+.android-snapshot-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: none;
+  overflow: visible;
+}
+
+html:not([data-preset="cyberpunk"]) .android-snapshot-check-row {
+  padding: 11px 12px;
+  border: 1.5px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+  font-size: calc(13px * var(--gkd-font-scale, 1));
+  clip-path: none;
+  transition: border-color 140ms var(--gkd-ease), background-color 140ms var(--gkd-ease);
+}
+
+html[data-preset="workspace"] .android-snapshot-check-row,
+html[data-preset="ai-studio"] .android-snapshot-check-row {
+  background: var(--gkd-surface);
+}
+
+html:not([data-preset="cyberpunk"]) .android-snapshot-check-row.selected {
+  border-color: var(--gkd-primary) !important;
+  background: var(--gkd-primary-soft) !important;
+  color: var(--gkd-on-primary-soft);
+  box-shadow: none !important;
+}
+
+/* 渐进增强：旧 WebView 不支持 :has() 时仅丢弃本条，不影响 .selected 主规则 */
+html:not([data-preset="cyberpunk"]) .android-snapshot-check-row:has(input:checked) {
+  border-color: var(--gkd-primary) !important;
+  background: var(--gkd-primary-soft) !important;
+  color: var(--gkd-on-primary-soft);
+  box-shadow: none !important;
+}
+
+html[data-preset="cyberpunk"] .android-snapshot-check-row.selected {
+  border-color: var(--cp-neon-cyan) !important;
+  background: rgba(0, 240, 255, 0.08) !important;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.08);
+}
+
+html:not([data-preset="cyberpunk"]) .android-snapshot-check-toggle input {
+  accent-color: var(--gkd-primary);
+}
+
+/* ---- 快照多选底部悬浮操作条（脱离文档流、位于底栏上方） ---- */
+.gkd-selection-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 80px;
+  transform: translateX(-50%);
+  z-index: 25;
+  width: min(calc(100% - 24px), 656px);
+  padding: 10px 12px;
+  border: 1px solid var(--gkd-border-strong);
+  border-radius: var(--gkd-radius-card, 20px);
+  background: var(--gkd-surface);
+  color: var(--gkd-text);
+  box-shadow: var(--gkd-shadow-float);
+  clip-path: var(--gkd-card-clip, none);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gkd-selection-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+}
+
+.gkd-selection-mode-tag {
+  padding: 2px 8px;
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-muted);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+}
+
+.gkd-selection-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gkd-selection-open-btn {
+  flex: 1 1 150px;
+}
+
+.gkd-selection-clear-btn {
+  margin-left: auto;
+}
+
+/* ---- 4 项底部导航栏 ---- */
+.gkd-bottom-nav {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: min(100%, 680px);
+  height: 70px;
+  padding: 6px 8px 10px;
+  background: var(--gkd-nav-bg);
+  border-top: 1px solid var(--gkd-nav-border, transparent);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+}
+
+.gkd-nav-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--gkd-text-2);
+  cursor: pointer;
+}
+
+.gkd-nav-pill {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--gkd-nav-ind-w, 64px);
+  height: var(--gkd-nav-ind-h, 32px);
+  border-radius: var(--gkd-nav-ind-radius, 999px);
+  clip-path: var(--gkd-btn-clip, none);
+  transition: background-color 160ms var(--gkd-ease), color 160ms var(--gkd-ease);
+}
+
+.gkd-nav-item.active .gkd-nav-pill {
+  background: var(--gkd-nav-indicator);
+  color: var(--gkd-nav-indicator-fg);
+}
+
+.gkd-nav-item.active {
+  color: var(--gkd-text);
+}
+
+.gkd-nav-label {
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+}
+
+.gkd-nav-badge {
+  position: absolute;
+  top: 1px;
+  right: 10px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--gkd-danger);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---- 测试管理内嵌态与弹窗适配 ---- */
+.gkd-tests-embedded {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gkd-card-gap, 12px);
+  min-width: 0;
+}
+
+.gkd-tests-embedded .android-test-manager-body {
+  overflow: visible;
+  min-height: auto;
+}
+
+.gkd-tests-embedded .android-test-manager-body > .inline-test-list.manager {
+  flex: none;
+  min-height: auto;
+  overflow: visible;
+  padding-bottom: 12px;
+}
+
+.gkd-tests-embedded-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 2px 4px;
+}
+
+.gkd-tests-embedded-head h2 {
+  margin: 0;
+  font-size: calc(15px * var(--gkd-font-scale, 1));
+  font-weight: 650;
+  color: var(--gkd-text);
+}
+
+.gkd-tests-embedded-head span {
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  color: var(--gkd-muted);
+}
+
+.gkd-tests-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  min-height: 180px;
+  padding: 24px 16px;
+}
+
+.gkd-tests-empty strong {
+  color: var(--gkd-text);
+  font-size: calc(14px * var(--gkd-font-scale, 1));
+}
+
+.gkd-tests-empty span {
+  max-width: 300px;
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  line-height: 1.5;
+}
+
+html:not([data-preset="cyberpunk"]) .android-manager-page {
+  padding: 12px;
+  background: var(--gkd-bg);
+  color: var(--gkd-text);
+}
+
+html:not([data-preset="cyberpunk"]) .android-manager-head h2 {
+  color: var(--gkd-text);
+}
+
+html:not([data-preset="cyberpunk"]) .android-manager-head span {
+  color: var(--gkd-muted);
+}
+
+html:not([data-preset="cyberpunk"]) .android-manager-actions {
+  border-bottom-color: var(--gkd-border);
+}
+
+html:not([data-preset="cyberpunk"]) .android-dialog-backdrop {
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.48);
+}
+
+html:not([data-preset="cyberpunk"]) .android-dialog {
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-card, 20px);
+  background: var(--gkd-surface);
+  color: var(--gkd-text);
+  box-shadow: var(--gkd-shadow-float);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-dialog-head h2 {
+  color: var(--gkd-text);
+}
+
+html:not([data-preset="cyberpunk"]) .android-dialog-head span {
+  color: var(--gkd-muted);
+}
+
+/* ---- 设置分组视图（T05 预留独立文件接缝） ---- */
+.gkd-settings-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gkd-settings-group-label {
+  padding: 6px 4px 0;
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  font-weight: 700;
+  color: var(--gkd-primary);
+  letter-spacing: 0.02em;
+}
+
+.android-card.gkd-settings-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.gkd-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 13px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--gkd-border);
+  background: transparent;
+  color: var(--gkd-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--gkd-ease);
+}
+
+.gkd-settings-row:last-child {
+  border-bottom: 0;
+}
+
+.gkd-settings-row:hover {
+  background: var(--gkd-surface-2);
+}
+
+.gkd-settings-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+  clip-path: var(--gkd-btn-clip, none);
+}
+
+.gkd-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.gkd-settings-body strong {
+  font-size: calc(14px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  color: var(--gkd-text);
+}
+
+.gkd-settings-body small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  color: var(--gkd-muted);
+}
+
+.gkd-settings-value {
+  max-width: 44%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  color: var(--gkd-text-2);
+}
+
+.gkd-settings-pill {
+  padding: 3px 9px;
+  border-radius: var(--gkd-radius-chip, 999px);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+}
+
+.gkd-settings-pill.tone-good {
+  background: var(--gkd-success-soft);
+  color: var(--gkd-success);
+}
+
+.gkd-settings-pill.tone-bad {
+  background: var(--gkd-danger-soft);
+  color: var(--gkd-danger);
+}
+
+.gkd-settings-pill.tone-warn {
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-warn);
+}
+
+.gkd-settings-unread {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--gkd-danger);
+  flex: 0 0 auto;
+}
+
+.gkd-settings-arrow {
+  color: var(--gkd-muted);
+  flex: 0 0 auto;
+}
+
+/* ---- 外观快捷底部抽屉（AppearanceSheet） ---- */
+.gkd-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  max-width: 100%;
+  overflow-x: hidden;
+  background: rgba(0, 0, 0, 0.48);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.gkd-sheet-panel {
+  width: min(100%, 680px);
+  max-width: 100%;
+  min-width: 0;
+  max-height: 82vh;
+  overflow-y: auto;
+  padding: 10px 16px 22px;
+  border-top: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-sheet, 28px) var(--gkd-radius-sheet, 28px) 0 0;
+  background: var(--gkd-surface);
+  color: var(--gkd-text);
+  box-shadow: var(--gkd-shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.gkd-sheet-handle {
+  width: 36px;
+  height: 4px;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: var(--gkd-border-strong);
+}
+
+.gkd-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gkd-sheet-head h2 {
+  margin: 0;
+  font-size: calc(16px * var(--gkd-font-scale, 1));
+  font-weight: 700;
+  color: var(--gkd-text);
+}
+
+.gkd-sheet-head p {
+  margin: 3px 0 0;
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  color: var(--gkd-muted);
+}
+
+.gkd-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.gkd-preset-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border: 1.5px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+  text-align: left;
+  cursor: pointer;
+  clip-path: var(--gkd-card-clip, none);
+  transition: border-color 140ms var(--gkd-ease), background-color 140ms var(--gkd-ease);
+}
+
+.gkd-preset-tile.active {
+  border-color: var(--gkd-primary);
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+}
+
+.gkd-preset-swatch {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  color: #ffffff;
+}
+
+.gkd-preset-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gkd-preset-meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(12.5px * var(--gkd-font-scale, 1));
+  font-weight: 700;
+}
+
+.gkd-preset-meta small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(10.5px * var(--gkd-font-scale, 1));
+  opacity: 0.78;
+}
+
+.gkd-mode-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--gkd-border);
+}
+
+.gkd-mode-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gkd-mode-copy strong {
+  font-size: calc(13px * var(--gkd-font-scale, 1));
+  color: var(--gkd-text);
+}
+
+.gkd-mode-copy span {
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  color: var(--gkd-muted);
+}
+
+.gkd-mode-segment {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-btn, 999px);
+  background: var(--gkd-surface-2);
+  clip-path: var(--gkd-btn-clip, none);
+}
+
+.gkd-mode-segment button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--gkd-radius-btn, 999px);
+  background: transparent;
+  color: var(--gkd-text-2);
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gkd-mode-segment button.active {
+  background: var(--gkd-surface);
+  color: var(--gkd-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+/* ---- 浮动气泡提示（android-main-toast）位置与多预设适配（不占布局空间） ---- */
+.android-shell.gkd-shell-has-nav .android-main-toast,
+.android-shell.gkd-shell-has-nav .library-notice {
+  bottom: 82px;
+}
+
+.android-shell.gkd-shell-has-nav.gkd-has-selection-bar .android-main-toast {
+  bottom: 168px;
+}
+
+html:not([data-preset="cyberpunk"]) .android-main-toast {
+  border: 1px solid var(--gkd-border-strong);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface);
+  color: var(--gkd-text);
+  box-shadow: var(--gkd-shadow-float);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-main-toast-close {
+  color: var(--gkd-muted);
+}
+
+html:not([data-preset="cyberpunk"]) .android-main-toast-close:hover {
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+}
+
+/* ---- 规则库在 Google 预设下的局部圆角与阴影同步 ---- */
+html:not([data-preset="cyberpunk"]) .rule-library .library-raw pre {
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-code-bg);
+  color: var(--gkd-code-fg);
+}
+
+@media (max-width: 360px) {
+  .gkd-preset-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .gkd-conn-pill {
+    max-width: 96px;
+    padding: 0 8px;
+  }
+}

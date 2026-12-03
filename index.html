@@ -4,7 +4,77 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GKD Rule Studio</title>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var bridge = window.GkdAndroidBridge;
+          function readPref(key) {
+            try {
+              var v = window.localStorage ? window.localStorage.getItem(key) : null;
+              if (v) return v;
+            } catch (_) {}
+            try {
+              if (bridge && typeof bridge.getNativeUiPref === "function") {
+                var nv = bridge.getNativeUiPref(key);
+                if (nv) return nv;
+              }
+            } catch (_) {}
+            return null;
+          }
+          var bgTable = {
+            "m3-sky": { light: "#f7f9fc", dark: "#111318" },
+            workspace: { light: "#f8f9fa", dark: "#17181a" },
+            "ai-studio": { light: "#fafafa", dark: "#131314" },
+            "material-you": { light: "#f4faf6", dark: "#0f1512" },
+            cyberpunk: { light: "#070a10", dark: "#070a10" },
+          };
+          var rawPreset = readPref("gkd_appearance_preset");
+          var preset = bgTable[rawPreset] ? rawPreset : "m3-sky";
+          var rawMode = readPref("gkd_appearance_mode");
+          var mode =
+            rawMode === "light" || rawMode === "dark" || rawMode === "system"
+              ? rawMode
+              : "system";
+          var rawFont = readPref("gkd_appearance_font");
+          var font = rawFont === "large" ? "large" : "standard";
+          var isSystemDark = false;
+          if (bridge && typeof bridge.isSystemDarkMode === "function") {
+            isSystemDark = Boolean(bridge.isSystemDarkMode());
+          } else if (window.matchMedia) {
+            isSystemDark = Boolean(
+              window.matchMedia("(prefers-color-scheme: dark)").matches,
+            );
+          }
+          var resolvedMode =
+            preset === "cyberpunk"
+              ? "dark"
+              : mode === "system"
+                ? isSystemDark
+                  ? "dark"
+                  : "light"
+                : mode;
+          var bg = bgTable[preset][resolvedMode];
+          if (preset === "material-you") {
+            var savedBg = readPref("gkd_appearance_surface_bg");
+            var savedIcons = readPref("gkd_appearance_light_icons");
+            var expectedIcons = resolvedMode === "light" ? "1" : "0";
+            if (
+              savedBg &&
+              /^#[0-9a-fA-F]{6}$/.test(savedBg) &&
+              (!savedIcons || savedIcons === expectedIcons)
+            ) {
+              bg = savedBg;
+            }
+          }
+          var root = document.documentElement;
+          root.dataset.preset = preset;
+          root.dataset.mode = resolvedMode;
+          root.dataset.font = font;
+          root.style.colorScheme = resolvedMode;
+          root.style.background = bg;
+        } catch (_) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

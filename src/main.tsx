@@ -4,8 +4,12 @@ import App from "./App";
 import { debugLog } from "./lib/debugLog";
 import { loadAiConfig, loadAiProfileStore } from "./lib/aiModel";
 import { UserFeedbackPanel } from "./components/UserFeedbackPanel";
+import { initAppearance, subscribeAppearance } from "./lib/appearance";
+import "./styles/tokens.css";
 import "./styles.css";
 import "./ui-motion.css";
+import "./styles/google-shell.css";
+import "./styles/submodules-google.css";
 
 /**
  * 渲染层兜底：React 渲染抛出未捕获异常时会卸载整棵组件树，页面变成空白/黑屏（
@@ -47,9 +51,9 @@ class RenderErrorBoundary extends Component<
             justifyContent: "center",
             gap: 12,
             boxSizing: "border-box",
-            background: "#0e131a",
-            color: "#e5e7eb",
-            fontFamily: "system-ui, -apple-system, sans-serif",
+            background: "var(--gkd-bg, #0e131a)",
+            color: "var(--gkd-text, #e5e7eb)",
+            fontFamily: "var(--gkd-font-sans, system-ui, -apple-system, sans-serif)",
             padding: 24,
             textAlign: "center",
           }}
@@ -105,6 +109,10 @@ window.addEventListener("unhandledrejection", (event) => {
   const message = event.reason instanceof Error ? event.reason.message : String(event.reason ?? "未知异步异常");
   debugLog("error", "promise:unhandled", message.slice(0, 2000));
 });
+
+initAppearance();
+
+export { subscribeAppearance };
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

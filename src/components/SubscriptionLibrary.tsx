@@ -17,6 +17,7 @@ interface Props {
   client: DeviceApiClient | null;
   loading: boolean;
   tests: LibraryTest[];
+  hideRootBackButton?: boolean;
   onClose: () => void;
   onClearMainToast: () => void;
   onTest: (selection: LibrarySelection) => Promise<void>;
@@ -35,6 +36,12 @@ export function SubscriptionLibrary(props: Props) {
   const [query, setQuery] = useState("");
   const [groupQuery, setGroupQuery] = useState("");
   const [appId, setAppId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!props.active) {
+      setAppId(null);
+      setGroupQuery("");
+    }
+  }, [props.active]);
   const [notice, setNotice] = useState<string | null>(cached.error ?? savedImports.error ?? null);
   const [noticePersistent, setNoticePersistent] = useState(Boolean(cached.error ?? savedImports.error));
   const [task, setTask] = useState<string | null>(null);
@@ -201,10 +208,12 @@ export function SubscriptionLibrary(props: Props) {
         </div>
       )}
       <section className="rule-library" aria-label="订阅规则库">
-      <div className="library-heading">
-        <button className="android-icon-button" aria-label={appId ? "返回应用列表" : "返回首页"} type="button" onClick={() => appId ? window.history.back() : props.onClose()}><ChevronLeft size={18} /></button>
-        <div><h2>{selectedApp?.name ?? "订阅规则库"}</h2>{selectedApp && <p>{selectedApp.id}</p>}</div>
-      </div>
+      {(selectedApp || !props.hideRootBackButton) && (
+        <div className="library-heading">
+          <button className="android-icon-button" aria-label={appId ? "返回应用列表" : "返回首页"} type="button" onClick={() => appId ? window.history.back() : props.onClose()}><ChevronLeft size={18} /></button>
+          <div><h2>{selectedApp?.name ?? "订阅规则库"}</h2>{selectedApp && <p>{selectedApp.id}</p>}</div>
+        </div>
+      )}
 
       {activeTest && <section className="android-card library-active-test" aria-label="规则库当前测试">
         <strong>{activeTest.app.name} · {activeTest.app.groups[0].name}</strong>

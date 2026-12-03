@@ -40,16 +40,14 @@
   gap: 8px;
   overflow: auto;
   padding: 10px 10px 10px 14px;
-  border: 1px solid rgba(0, 240, 255, 0.36);
-  border-radius: 0;
-  background: rgba(7, 12, 18, 0.97);
-  box-shadow:
-    0 18px 52px rgba(0, 0, 0, 0.44),
-    0 0 16px rgba(0, 240, 255, 0.08);
-  color: var(--cp-text-primary);
+  border: 1px solid var(--gkd-border-strong);
+  border-radius: var(--gkd-radius-control);
+  background: var(--gkd-surface);
+  box-shadow: var(--gkd-shadow-float);
+  color: var(--gkd-text);
   text-align: left;
   transform: translateX(-50%);
-  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  clip-path: var(--gkd-card-clip, none);
   animation: ui-toast-in 180ms var(--ui-ease) both;
 }
 
@@ -76,14 +74,26 @@
   justify-content: center;
   border: 0;
   background: transparent;
-  color: var(--cp-text-dim);
+  border-radius: var(--gkd-radius-control);
+  color: var(--gkd-text-2);
   cursor: pointer;
 }
 
-.android-main-toast-close:hover {
-  background: rgba(0, 240, 255, 0.08);
-  color: var(--cp-neon-cyan);
+.android-main-toast-close:hover,
+.android-main-toast-close:focus-visible {
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
 }
+
+html[data-preset="cyberpunk"] .android-main-toast {
+  border-color: rgba(0, 240, 255, 0.36);
+  border-radius: 0;
+  background: rgba(7, 12, 18, 0.97);
+  box-shadow: 0 18px 52px rgba(0, 0, 0, 0.44), 0 0 16px rgba(0, 240, 255, 0.08);
+  color: var(--cp-text-primary);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
 
 /* Keep the newer AI header/button layout without overriding the old skin. */
 .android-ai-heading {
