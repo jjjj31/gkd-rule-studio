@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, MessageSquareWarning, Trash2, Undo2, X } from "lucide-react";
+import { useRedactionCanvas } from "./useRedactionCanvas";
 import { version as webVersion } from "../../package.json";
 import { getAppVersionInfo } from "../lib/androidUpdater";
+import { getResolvedAppearance } from "../lib/appearance";
+import { getDebugEntries } from "../lib/debugLog";
 import type { GkdTargetChannel } from "../lib/gkdTarget";
 import {
-  createFeedbackId, deleteFeedbackDraft, loadFeedbackDraft,
-  redactFeedbackNodes, renderRedactedScreenshot, sanitizeFeedbackText,
-  saveFeedbackDraft, submitUserFeedback,
+  collectDomLayoutAudit, collectFeedbackEnvDiagnostics,
+  createFeedbackId, deleteFeedbackDraft, detectCssSupports, loadFeedbackDraft,
+  mergeFeedbackSystemVersion, redactFeedbackNodes, renderRedactedScreenshot,
+  sanitizeFeedbackText, saveFeedbackDraft, submitUserFeedback,
   type FeedbackAttachment, type FeedbackCategory, type FeedbackDraft,
-  type FeedbackPayload, type FeedbackRect,
+  type FeedbackPayload, type FeedbackRect, type NativeFeedbackDiagnostics,
 } from "../lib/userFeedback";
 import type { ParsedGkdSnapshot } from "../types/gkdSnapshot";
 import "./UserFeedbackPanel.css";
@@ -89,7 +93,9 @@ export function UserFeedbackPanel({
   const rulesFileInput = useRef<HTMLInputElement>(null);
   const [errorText, setErrorText] = useState(errors.slice(-4000));
   const [appVersion, setAppVersion] = useState(webVersion);
-  const [systemVersion, setSystemVersion] = useState(navigator.userAgent.slice(0, 500));
+  const initialUserAgentRef = useRef(navigator.userAgent.slice(0, 500));
+  const [systemVersion, setSystemVersion] = useState(initialUserAgentRef.current);
+  const [nativeDiagnostics, setNativeDiagnostics] = useState<NativeFeedbackDiagnostics | null>(null);
   const [gkdVersion, setGkdVersion] = useState(initialGkdVersion);
   const [gkdChannel, setGkdChannel] = useState<GkdTargetChannel | "">(initialGkdChannel);
   const [includeRules, setIncludeRules] = useState(false);
@@ -148,8 +154,9 @@ export function UserFeedbackPanel({
     try {
       const raw = window.GkdAndroidBridge?.getFeedbackDiagnostics?.();
       if (raw) {
-        const diagnostics: { systemVersion?: string; lastCrash?: string } = JSON.parse(raw);
-        if (diagnostics.systemVersion) setSystemVersion(diagnostics.systemVersion.slice(0, 500));
+        const diagnostics = JSON.parse(raw) as NativeFeedbackDiagnostics;
+        setNativeDiagnostics(diagnostics);
+        setSystemVersion(mergeFeedbackSystemVersion(initialUserAgentRef.current, diagnostics));
         if (diagnostics.lastCrash) setErrorText((value) => `${value.slice(-900)}\n最近一次应用异常：\n${diagnostics.lastCrash?.slice(0, 3000)}`.slice(0, 4000));
       }
     } catch { /* 诊断信息不可用时仍允许反馈。 */ }
@@ -359,6 +366,48 @@ export function UserFeedbackPanel({
         if (!imageSize.width) throw new Error("截图尚未加载成功，请重试或取消附带截图。");
         attachments.push({ name: "screenshot.png", mimeType: "image/png", data: await renderRedactedScreenshot(snapshot.screenshotUrl, allRects) });
       }
+      const resolvedAppearance = (() => {
+        try {
+          const current = getResolvedAppearance();
+          return {
+            preset: current.state.preset,
+            colorMode: current.state.colorMode,
+            resolvedMode: current.resolvedMode,
+            font: current.state.fontScale,
+          };
+        } catch {
+          return undefined;
+        }
+      })();
+      const recentErrors = (() => {
+        try {
+          return getDebugEntries()
+            .filter(
+              (entry) =>
+                entry.category === "error" &&
+                (entry.action === "window:unhandled" ||
+                  entry.action === "promise:unhandled" ||
+                  entry.action === "render:unhandled"),
+            )
+            .slice(-5)
+            .map((entry) => (entry.detail ? `${entry.action}: ${entry.detail}` : entry.action));
+        } catch {
+          return [];
+        }
+      })();
+      const env = collectFeedbackEnvDiagnostics({
+        nativeDiagnostics,
+        userAgent: initialUserAgentRef.current,
+        viewportWidth: typeof window !== "undefined" ? window.innerWidth : undefined,
+        viewportHeight: typeof window !== "undefined" ? window.innerHeight : undefined,
+        devicePixelRatio: typeof window !== "undefined" ? window.devicePixelRatio : undefined,
+        appearance: resolvedAppearance,
+        cssSupports: detectCssSupports(),
+        recentErrors,
+        layoutAudit: collectDomLayoutAudit(typeof document !== "undefined" ? document : null),
+        secrets,
+        sensitiveTexts: allSensitive,
+      });
       const payload: FeedbackPayload = {
         version: 1, clientId: createFeedbackId(), category,
         description: sanitize(description.trim()), contact: sanitizeFeedbackText(contact.trim(), secrets),
@@ -369,6 +418,7 @@ export function UserFeedbackPanel({
           gkdChannel: sanitize(gkdChannelLabel(gkdChannel)),
           page: sanitize(page),
           error: sanitize(errorText),
+          ...(Object.keys(env).length > 0 ? { env } : {}),
         },
         attachments,
       };
@@ -462,6 +512,7 @@ export function UserFeedbackPanel({
               {preview.context.page && <><dt>来源</dt><dd>{preview.context.page}</dd></>}
             </dl>
             {preview.context.error && <details><summary>相关错误</summary><pre>{preview.context.error}</pre></details>}
+            {preview.context.env && <details><summary>环境诊断（不含页面文本）</summary><pre>{JSON.stringify(preview.context.env, null, 2)}</pre></details>}
           </details>
           {preview.attachments.map((attachment, index) => <details className="user-feedback-section" key={index} open>
             <summary>{attachment.name}</summary>
@@ -591,84 +642,32 @@ function MaskEditor({ sourceUrl, initialRects, fixedRects, onCancel, onComplete 
   onComplete: (value: FeedbackRect[]) => void;
 }) {
   const editor = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const image = useRef<HTMLImageElement | null>(null);
-  const pointer = useRef<{
-    id: number; screenX: number; screenY: number; imageX: number; imageY: number;
-  } | null>(null);
-  const [draft, setDraft] = useState<{ rects: FeedbackRect[]; past: FeedbackRect[][] }>(() => ({
-    rects: initialRects,
-    past: initialRects.map((_, index) => initialRects.slice(0, index)),
-  }));
-  const [current, setCurrent] = useState<FeedbackRect | null>(null);
-  const [imageError, setImageError] = useState("");
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    setLoaded(false);
-    setImageError("");
-    const img = new Image();
-    img.onload = () => {
-      if (!active) return;
-      if (!img.naturalWidth || img.naturalWidth * img.naturalHeight > 24000000) {
-        setImageError("截图尺寸过大，无法安全编辑。"); return;
-      }
-      image.current = img;
-      setLoaded(true);
-    };
-    img.onerror = () => { if (active) setImageError("截图加载失败，请返回后重新打开快照。"); };
-    img.src = sourceUrl;
-    return () => { active = false; image.current = null; };
-  }, [sourceUrl]);
-
-  useEffect(() => {
-    const el = canvas.current, img = image.current;
-    if (!el || !img || !loaded) return;
-    el.width = img.naturalWidth; el.height = img.naturalHeight;
-    const context = el.getContext("2d");
-    if (!context) return;
-    context.drawImage(img, 0, 0);
-    context.fillStyle = "#000";
-    for (const rect of [...draft.rects, ...fixedRects, ...(current ? [current] : [])]) {
-      context.fillRect(Math.floor(rect.x), Math.floor(rect.y), Math.ceil(rect.x + rect.width) - Math.floor(rect.x), Math.ceil(rect.y + rect.height) - Math.floor(rect.y));
-    }
-  }, [draft.rects, fixedRects, current, loaded]);
+  const {
+    canvasRef: canvas,
+    imageRef: image,
+    imageReady: loaded,
+    loadError: imageError,
+    rects,
+    canUndo,
+    commitRects,
+    undo,
+    pointerHandlers,
+  } = useRedactionCanvas({
+    sourceUrl,
+    initialRects,
+    fixedRects,
+    maxPixels: 24000000,
+    minScreenDragPx: MASK_MIN_DRAG_SCREEN_PX,
+    loadErrorMessage: "截图加载失败，请返回后重新打开快照。",
+    oversizeErrorMessage: "截图尺寸过大，无法安全编辑。",
+    onEscape: onCancel,
+    escapeCapture: true,
+  });
 
   useEffect(() => {
     editor.current?.focus();
-    function handleEscape(event: KeyboardEvent): void {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      onCancel();
-    }
-    window.addEventListener("keydown", handleEscape, true);
-    return () => window.removeEventListener("keydown", handleEscape, true);
-  }, [onCancel]);
+  }, []);
 
-  function point(event: PointerEvent<HTMLCanvasElement>) {
-    const el = event.currentTarget, bounds = el.getBoundingClientRect();
-    return { x: Math.max(0, Math.min(el.width, (event.clientX - bounds.left) * el.width / bounds.width)),
-      y: Math.max(0, Math.min(el.height, (event.clientY - bounds.top) * el.height / bounds.height)) };
-  }
-  function rectangle(event: PointerEvent<HTMLCanvasElement>): FeedbackRect | null {
-    const start = pointer.current;
-    if (!start || Math.abs(event.clientX - start.screenX) < MASK_MIN_DRAG_SCREEN_PX
-      || Math.abs(event.clientY - start.screenY) < MASK_MIN_DRAG_SCREEN_PX) return null;
-    const end = point(event);
-    return { x: Math.min(start.imageX, end.x), y: Math.min(start.imageY, end.y),
-      width: Math.abs(end.x - start.imageX), height: Math.abs(end.y - start.imageY) };
-  }
-  function commitRects(value: FeedbackRect[]): void {
-    setDraft((state) => ({ rects: value, past: [...state.past, state.rects] }));
-  }
-  function undo(): void {
-    setDraft((state) => {
-      if (!state.past.length) return state;
-      return { rects: state.past[state.past.length - 1], past: state.past.slice(0, -1) };
-    });
-  }
   function handleTab(event: React.KeyboardEvent<HTMLDivElement>): void {
     if (event.key !== "Tab") return;
     const focusable = Array.from(editor.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
@@ -688,51 +687,17 @@ function MaskEditor({ sourceUrl, initialRects, fixedRects, onCancel, onComplete 
     </header>
     <div className="user-feedback-mask-stage">
       {imageError && <p className="user-feedback-notice" role="alert">{imageError}</p>}
-      <canvas ref={canvas} role="img" aria-label="拖动框选截图打码区域" hidden={!loaded}
-        onPointerDown={(event) => {
-          if (!event.isPrimary || event.button !== 0 || pointer.current) return;
-          event.preventDefault();
-          const imagePoint = point(event);
-          pointer.current = {
-            id: event.pointerId, screenX: event.clientX, screenY: event.clientY,
-            imageX: imagePoint.x, imageY: imagePoint.y,
-          };
-          try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* 合成事件没有活动指针。 */ }
-          setCurrent(null);
-        }}
-        onPointerMove={(event) => {
-          if (!pointer.current || event.pointerId !== pointer.current.id) return;
-          event.preventDefault();
-          setCurrent(rectangle(event));
-        }}
-        onPointerUp={(event) => {
-          if (!pointer.current || event.pointerId !== pointer.current.id) return;
-          event.preventDefault();
-          const rect = rectangle(event);
-          pointer.current = null;
-          setCurrent(null);
-          if (rect && rect.width > 0 && rect.height > 0) commitRects([...draft.rects, rect]);
-        }}
-        onPointerCancel={(event) => {
-          if (pointer.current?.id !== event.pointerId) return;
-          pointer.current = null;
-          setCurrent(null);
-        }}
-        onLostPointerCapture={(event) => {
-          if (pointer.current?.id !== event.pointerId) return;
-          pointer.current = null;
-          setCurrent(null);
-        }} />
+      <canvas ref={canvas} role="img" aria-label="拖动框选截图打码区域" hidden={!loaded} {...pointerHandlers} />
     </div>
     <footer className="user-feedback-mask-toolbar">
-      <button className="android-button" type="button" disabled={!draft.past.length} onClick={undo}><Undo2 size={15} />撤销</button>
+      <button className="android-button" type="button" disabled={!canUndo} onClick={undo}><Undo2 size={15} />撤销</button>
       <button className="android-button" type="button" disabled={!loaded} onClick={() => {
         const img = image.current;
         if (img) commitRects([{ x: 0, y: 0, width: img.naturalWidth, height: img.naturalHeight }]);
       }}>遮住整张截图</button>
-      <span>手动框选 {draft.rects.length} 处 · 自动遮挡 {fixedRects.length} 处</span>
+      <span>手动框选 {rects.length} 处 · 自动遮挡 {fixedRects.length} 处</span>
       <button className="android-button android-button-primary" type="button" disabled={!loaded}
-        onClick={() => onComplete(draft.rects)}><Check size={15} />完成</button>
+        onClick={() => onComplete(rects)}><Check size={15} />完成</button>
     </footer>
   </div>;
 }

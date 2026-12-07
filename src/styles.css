@@ -33,7 +33,7 @@ html {
 
 body {
   margin: 0;
-  min-width: 320px;
+  min-width: 0;
   min-height: 100vh;
   background:
     radial-gradient(circle at 18% -10%, rgba(72, 107, 149, 0.16), transparent 31rem),
@@ -763,9 +763,11 @@ svg {
   cursor: default;
 }
 
-.android-snapshot-check-row:has(input:checked) {
-  border-color: rgba(88, 166, 255, 0.38);
-  background: rgba(45, 92, 145, 0.16);
+@supports selector(:has(*)) {
+  .android-snapshot-check-row:has(input:checked) {
+    border-color: rgba(88, 166, 255, 0.38);
+    background: rgba(45, 92, 145, 0.16);
+  }
 }
 
 /* 只作用于勾选框，不能写成 .android-snapshot-check-row input，
@@ -1511,7 +1513,7 @@ svg {
 
 .android-ai-config-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 0.9fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
 }
 
@@ -1525,6 +1527,24 @@ svg {
   color: #bfe4d1;
   font-size: 12px;
   line-height: 1.45;
+}
+
+.android-ai-message-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: start;
+}
+
+.android-ai-message-row .android-ai-message {
+  margin: 0;
+}
+
+.android-ai-config-hint {
+  margin: 0;
+  color: #9fb0c4;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .android-ai-busy {
@@ -2351,7 +2371,7 @@ body {
   color: var(--cp-neon-cyan);
   box-shadow: 0 0 12px rgba(0, 240, 255, 0.15);
 }
-.android-ai-ready {
+html[data-preset="cyberpunk"] .android-ai-ready {
   border-color: var(--cp-neon-green) !important;
   background: rgba(0, 255, 136, 0.08) !important;
   color: var(--cp-neon-green) !important;
@@ -2624,10 +2644,12 @@ body {
   border-color: rgba(0, 240, 255, 0.2);
   background: rgba(0, 240, 255, 0.04);
 }
-.android-snapshot-check-row:has(input:checked) {
-  border-color: var(--cp-neon-cyan) !important;
-  background: rgba(0, 240, 255, 0.08) !important;
-  box-shadow: 0 0 10px rgba(0, 240, 255, 0.08);
+@supports selector(:has(*)) {
+  .android-snapshot-check-row:has(input:checked) {
+    border-color: var(--cp-neon-cyan) !important;
+    background: rgba(0, 240, 255, 0.08) !important;
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.08);
+  }
 }
 .android-snapshot-check-toggle input {
   accent-color: var(--cp-neon-cyan);
@@ -2928,9 +2950,27 @@ body {
   font-size: 12px;
 }
 .android-ai-config-toast {
-  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  top: 14px;
+  bottom: auto;
   z-index: 85;
   width: min(calc(100vw - 32px), 560px);
+}
+.android-model-picker-trigger {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid rgba(88, 166, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(88, 166, 255, 0.1);
+  color: #8cc4ff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.android-model-picker-search {
+  padding: 0 16px 10px;
 }
 .android-ai-warning {
   color: var(--cp-neon-yellow);
@@ -2988,7 +3028,7 @@ body {
   background: rgba(0, 240, 255, 0.05);
   color: var(--cp-neon-cyan);
 }
-.android-session-row-active .android-session-row-open {
+html[data-preset="cyberpunk"] .android-session-row-active .android-session-row-open {
   border-color: var(--cp-neon-cyan) !important;
   background: rgba(0, 240, 255, 0.06) !important;
   box-shadow: 0 0 10px rgba(0, 240, 255, 0.08) !important;
@@ -3085,7 +3125,7 @@ body {
 .android-ai-profile-list {
   gap: 8px;
 }
-.android-ai-profile-chip {
+html[data-preset="cyberpunk"] .android-ai-profile-chip {
   border: 1px solid var(--cp-border);
   border-radius: 0;
   background: var(--cp-bg-tertiary);
@@ -3094,21 +3134,21 @@ body {
   clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
   transition: all 0.2s;
 }
-.android-ai-profile-chip:hover {
+html[data-preset="cyberpunk"] .android-ai-profile-chip:hover {
   border-color: var(--cp-neon-cyan);
   background: rgba(0, 240, 255, 0.04);
 }
-.android-ai-profile-active {
+html[data-preset="cyberpunk"] .android-ai-profile-active {
   border-color: var(--cp-neon-cyan) !important;
   background: rgba(0, 240, 255, 0.08) !important;
   color: var(--cp-neon-cyan) !important;
   box-shadow: 0 0 10px rgba(0, 240, 255, 0.1) !important;
 }
-.android-ai-profile-chip strong {
+html[data-preset="cyberpunk"] .android-ai-profile-chip strong {
   color: var(--cp-text-primary);
   font-family: var(--cp-font-display);
 }
-.android-ai-profile-chip span {
+html[data-preset="cyberpunk"] .android-ai-profile-chip span {
   color: var(--cp-text-dim);
   font-family: var(--cp-font-mono);
 }
@@ -3228,7 +3268,7 @@ body {
   background: rgba(0, 240, 255, 0.06) !important;
   box-shadow: 0 0 10px rgba(0, 240, 255, 0.1) !important;
 }
-.android-flow-chip-dragging {
+html[data-preset="cyberpunk"] .android-flow-chip-dragging {
   border-color: var(--cp-neon-purple) !important;
   background: rgba(184, 41, 221, 0.08) !important;
   box-shadow: 0 0 16px rgba(184, 41, 221, 0.15) !important;

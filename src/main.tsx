@@ -1,15 +1,16 @@
-import { Component, StrictMode, type ReactNode } from "react";
+import { Component, StrictMode, useEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App";
-import { debugLog } from "./lib/debugLog";
-import { loadAiConfig, loadAiProfileStore } from "./lib/aiModel";
-import { UserFeedbackPanel } from "./components/UserFeedbackPanel";
-import { initAppearance, subscribeAppearance } from "./lib/appearance";
 import "./styles/tokens.css";
 import "./styles.css";
 import "./ui-motion.css";
 import "./styles/google-shell.css";
 import "./styles/submodules-google.css";
+import App from "./App";
+import { debugLog } from "./lib/debugLog";
+import { loadAiConfig, loadAiProfileStore } from "./lib/aiModel";
+import { UserFeedbackPanel } from "./components/UserFeedbackPanel";
+import { initAppearance, subscribeAppearance } from "./lib/appearance";
+import { hydrateMirroredPrefs } from "./lib/nativePrefs";
 
 /**
  * 渲染层兜底：React 渲染抛出未捕获异常时会卸载整棵组件树，页面变成空白/黑屏（
@@ -110,12 +111,24 @@ window.addEventListener("unhandledrejection", (event) => {
   debugLog("error", "promise:unhandled", message.slice(0, 2000));
 });
 
+hydrateMirroredPrefs();
 initAppearance();
 
 export { subscribeAppearance };
 
-createRoot(document.getElementById("root")!).render(
+const rootElement = document.getElementById("root")!;
+
+function MarkAppMounted() {
+  useEffect(() => {
+    window.__GkdAppMounted = true;
+    rootElement.setAttribute("data-gkd-mounted", "1");
+  }, []);
+  return null;
+}
+
+createRoot(rootElement).render(
   <StrictMode>
+    <MarkAppMounted />
     <RenderErrorBoundary>
       <App />
     </RenderErrorBoundary>
