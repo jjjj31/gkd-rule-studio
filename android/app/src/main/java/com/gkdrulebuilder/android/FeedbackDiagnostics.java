@@ -1,9 +1,12 @@
 package com.gkdrulebuilder.android;
 
 import android.content.Context;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.os.Build;
 import android.os.Process;
 import android.util.AtomicFile;
+import android.util.DisplayMetrics;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -13,6 +16,7 @@ import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 /** Read-only diagnostics for the optional user-feedback flow. */
@@ -53,7 +57,7 @@ public final class FeedbackDiagnostics {
         }
     }
 
-    /** Returns only the limited device description and the recent crash text. */
+    /** Returns read-only device, WebView, display metrics, and recent crash diagnostics. */
     public static String getDiagnosticsJson(Context context) {
         String systemVersion = formatSystemVersion(
             Build.MANUFACTURER,
@@ -62,6 +66,10 @@ public final class FeedbackDiagnostics {
             Build.VERSION.SDK_INT
         );
         String lastCrash = "";
+        WebViewCompatHelper.WebViewVersionInfo webViewInfo = null;
+        float fontScale = 0f;
+        int densityDpi = 0;
+        int smallestScreenWidthDp = 0;
         if (context != null) {
             try {
                 Context appContext = context.getApplicationContext();
@@ -70,8 +78,39 @@ public final class FeedbackDiagnostics {
             } catch (Throwable ignored) {
                 // A damaged diagnostics file must not break the bridge.
             }
+            try {
+                webViewInfo = MainActivity.detectWebViewVersion(context);
+            } catch (Throwable ignored) {
+                // WebView metadata lookup failure must not break feedback.
+            }
+            try {
+                Resources resources = context.getResources();
+                if (resources != null) {
+                    Configuration config = resources.getConfiguration();
+                    if (config != null) {
+                        fontScale = config.fontScale;
+                        densityDpi = config.densityDpi;
+                        smallestScreenWidthDp = config.smallestScreenWidthDp;
+                    }
+                    if (densityDpi <= 0) {
+                        DisplayMetrics metrics = resources.getDisplayMetrics();
+                        if (metrics != null) {
+                            densityDpi = metrics.densityDpi;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+                // Display metrics failure must not break feedback.
+            }
         }
-        return diagnosticsJson(systemVersion, lastCrash);
+        return diagnosticsJson(
+            systemVersion,
+            lastCrash,
+            webViewInfo,
+            fontScale,
+            densityDpi,
+            smallestScreenWidthDp
+        );
     }
 
     static String formatSystemVersion(
@@ -96,6 +135,52 @@ public final class FeedbackDiagnostics {
             + ",\"lastCrash\":"
             + jsonQuote(lastCrash)
             + "}";
+    }
+
+    static String diagnosticsJson(
+        String systemVersion,
+        String lastCrash,
+        WebViewCompatHelper.WebViewVersionInfo webViewInfo,
+        float fontScale,
+        int densityDpi,
+        int smallestScreenWidthDp
+    ) {
+        String webViewPackage = webViewInfo != null ? webViewInfo.packageName : "";
+        String webViewVersion = webViewInfo != null ? webViewInfo.versionName : "";
+        int webViewMajor = webViewInfo != null ? webViewInfo.chromiumMajor : -1;
+        String safeFontScale = formatFiniteFloat(fontScale);
+        int safeDensityDpi = Math.max(0, densityDpi);
+        int safeSmallestWidthDp = Math.max(0, smallestScreenWidthDp);
+        return "{\"systemVersion\":"
+            + jsonQuote(systemVersion)
+            + ",\"lastCrash\":"
+            + jsonQuote(lastCrash)
+            + ",\"webViewPackage\":"
+            + jsonQuote(webViewPackage)
+            + ",\"webViewVersion\":"
+            + jsonQuote(webViewVersion)
+            + ",\"webViewMajor\":"
+            + webViewMajor
+            + ",\"fontScale\":"
+            + safeFontScale
+            + ",\"densityDpi\":"
+            + safeDensityDpi
+            + ",\"smallestScreenWidthDp\":"
+            + safeSmallestWidthDp
+            + "}";
+    }
+
+    static String formatFiniteFloat(float value) {
+        if (Float.isNaN(value) || Float.isInfinite(value) || value < 0f) {
+            return "0";
+        }
+        double rounded = Math.round(value * 1000.0d) / 1000.0d;
+        if (rounded == (long) rounded) {
+            return Long.toString((long) rounded);
+        }
+        return String.format(Locale.US, "%.3f", rounded)
+            .replaceAll("0+$", "")
+            .replaceAll("\\.$", "");
     }
 
     static boolean isExpired(long modifiedAtMillis, long nowMillis) {
