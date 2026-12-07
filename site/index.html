@@ -32,7 +32,7 @@
         </a>
 
         <nav class="nav-links" aria-label="主导航">
-          <a href="#overview">概览</a>
+          <a href="#video">实机演示</a>
           <a href="#demo">在线体验</a>
           <a href="#features">功能</a>
           <a href="#workflow">上手</a>
@@ -48,13 +48,7 @@
             rel="noopener noreferrer"
             >GitHub</a
           >
-          <a
-            class="btn btn-primary btn-sm"
-            href="https://github.com/jjjj31/gkd-rule-studio/releases"
-            target="_blank"
-            rel="noopener noreferrer"
-            >下载</a
-          >
+          <a class="btn btn-primary btn-sm" href="./download.html">下载 v0.2.6</a>
           <button
             class="nav-toggle"
             id="navToggle"
@@ -69,12 +63,13 @@
       </div>
 
       <div class="nav-drawer" id="navDrawer" hidden>
-        <a href="#overview">概览</a>
+        <a href="#video">实机演示</a>
         <a href="#demo">在线体验</a>
         <a href="#features">功能</a>
         <a href="#workflow">上手</a>
         <a href="#benchmark">数据</a>
         <a href="#faq">常见问题</a>
+        <a href="./download.html">下载 v0.2.6</a>
         <a href="https://github.com/jjjj31/gkd-rule-studio" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>
     </header>
@@ -90,15 +85,9 @@
         <div class="hero-grid-bg" aria-hidden="true"></div>
 
         <div class="container hero-copy">
-          <a
-            class="hero-tag hero-in"
-            style="--d: 0ms"
-            href="https://github.com/jjjj31/gkd-rule-studio/releases"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
+          <a class="hero-tag hero-in" style="--d: 0ms" href="./download.html">
             <span class="tag-new">NEW</span>
-            <span>v0.2.5 已发布 · 统一适配 GKD 1.13+ · 双路 AI 闭环</span>
+            <span>v0.2.6 已发布 · 统一适配 GKD 1.13+ · 离线与双路 AI 闭环</span>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" /></svg>
           </a>
 
@@ -112,16 +101,17 @@
           </p>
 
           <div class="hero-cta hero-in" style="--d: 180ms">
-            <a
-              class="btn btn-primary btn-lg"
-              href="https://github.com/jjjj31/gkd-rule-studio/releases"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <a class="btn btn-primary btn-lg" href="./download.html">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16" />
               </svg>
               免费下载 Android 版
+            </a>
+            <a class="btn btn-glass btn-lg" href="#video">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <polygon points="8,5 19,12 8,19" fill="currentColor" stroke="none" />
+              </svg>
+              看 61s 实机演示
             </a>
             <a class="btn-link" href="#demo">
               在线体验
@@ -129,7 +119,7 @@
             </a>
           </div>
 
-          <p class="hero-meta hero-in" style="--d: 240ms">免费开源 · 无需 Root · 无需 API Key · Android 6.0 及以上</p>
+          <p class="hero-meta hero-in" style="--d: 240ms">免费开源 · 无需 Root · 无需 API Key · Android 6.0+ · GKD 1.13+</p>
         </div>
 
         <div class="hero-stage" id="heroStage">
@@ -137,28 +127,28 @@
 
           <figure class="device device-left">
             <div class="device-screen">
-              <img src="./assets/home.png" alt="首页：连接 GKD HTTP 服务" />
+              <img src="./assets/home.png" alt="首页：直连 GKD 1.13+ HTTP 服务并勾选快照" />
             </div>
           </figure>
 
           <figure class="device device-main">
             <div class="device-screen">
-              <img src="./assets/workspace.png" alt="工作区：在截图上选中「跳过」按钮并生成候选规则" />
+              <img src="./assets/magnifier.png" alt="工作区：在截图上拖动放大镜精准锁定「跳过 4」按钮" />
               <span class="device-target-ring" aria-hidden="true"></span>
             </div>
           </figure>
 
           <figure class="device device-right">
             <div class="device-screen">
-              <img src="./assets/library.png" alt="订阅规则库：按应用搜索现成规则组" />
+              <img src="./assets/ai-verify.png" alt="AI 规则候选与本地唯一命中 #142 静态校验" />
             </div>
           </figure>
 
           <div class="float-chip chip-a" aria-hidden="true">
-            <span class="chip-dot green"></span>已锁定可点击节点
+            <span class="chip-dot green"></span>已锁定节点 #142「跳过 4」
           </div>
           <div class="float-chip chip-b" aria-hidden="true">
-            <span class="chip-dot blue"></span>候选规则 · 唯一命中 1/1
+            <span class="chip-dot blue"></span>本地验证 · 唯一命中 1/1
           </div>
         </div>
       </section>
@@ -185,6 +175,72 @@
           <div class="stat reveal">
             <span class="stat-num">0</span>
             <span class="stat-label">API Key<br />与账号注册</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 61 秒实机演示影院 ============ -->
+      <section class="section cinema" id="video" aria-label="61 秒实机全流程演示">
+        <div class="container">
+          <header class="section-head reveal">
+            <p class="eyebrow">实机演示</p>
+            <h2>61 秒，看清真机全流程。</h2>
+            <p class="section-sub">
+              从 5 秒开屏广告实测，到拍快照、拖动放大镜、离线直出与双路 AI 校验，<br class="br-md" />
+              三次切回网易云音乐全部实机秒跳通关。
+            </p>
+          </header>
+
+          <div class="cinema-shell reveal">
+            <div class="cinema-stage">
+              <video
+                id="keynoteVideo"
+                class="cinema-video"
+                playsinline
+                preload="metadata"
+                poster="./assets/demo-poster.jpg"
+              >
+                <source src="./assets/demo-keynote.mp4" type="video/mp4" />
+                你的浏览器暂不支持 HTML5 视频播放。
+              </video>
+              <button
+                class="cinema-play"
+                id="cinemaPlayBtn"
+                type="button"
+                aria-label="播放 61 秒 Keynote 实机演示视频"
+              >
+                <span class="cinema-play-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><polygon points="8,5 19,12 8,19" /></svg>
+                </span>
+                <span class="cinema-play-text">
+                  <strong>播放完整实机演示</strong>
+                  <span>01:01 · 离线直出 + 内置 AI + 外部 Gemini 三通道实测</span>
+                </span>
+              </button>
+            </div>
+
+            <div class="cinema-chapters" id="cinemaChapters" role="group" aria-label="视频章节快速跳转">
+              <button class="chap-btn active" type="button" data-seek="4.5" data-end="11.5">
+                <span class="chap-time">00:04</span>
+                <strong>痛点实测</strong>
+              </button>
+              <button class="chap-btn" type="button" data-seek="11.5" data-end="21.5">
+                <span class="chap-time">00:11</span>
+                <strong>拍快照与放大镜</strong>
+              </button>
+              <button class="chap-btn" type="button" data-seek="21.5" data-end="33.5">
+                <span class="chap-time">00:21</span>
+                <strong>离线直出秒跳</strong>
+              </button>
+              <button class="chap-btn" type="button" data-seek="33.5" data-end="43.5">
+                <span class="chap-time">00:33</span>
+                <strong>内置 AI 唯一校验</strong>
+              </button>
+              <button class="chap-btn" type="button" data-seek="43.5" data-end="61.5">
+                <span class="chap-time">00:43</span>
+                <strong>外部 Gemini 零成本</strong>
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -465,10 +521,10 @@
             <article class="tile tile-test reveal">
               <p class="tile-kicker">一键实测</p>
               <h3>推送即测试。</h3>
-              <p>多条候选一次推入 GKD 内存订阅，触发一次对比效果，不污染正式规则。</p>
+              <p>多条候选一次推入 GKD 内存订阅，触发一次对比效果；验证通过后一键追加写入本地规则。</p>
               <div class="channel-switch" aria-hidden="true">
-                <span class="on">正式版 1.12.x</span>
-                <span>Beta 1.13.0</span>
+                <span class="on">统一适配 GKD 1.13+</span>
+                <span>一键写入本地规则</span>
               </div>
             </article>
 
@@ -526,7 +582,7 @@
             <li class="step reveal">
               <span class="step-no">04</span>
               <h3>实测保存</h3>
-              <p>推入内存订阅实测，生效后复制到 GKD，Beta 可直接写入。</p>
+              <p>推入内存订阅实测，生效后一键写入 GKD 本地规则，也可随时复制完整 JSON5。</p>
             </li>
           </ol>
         </div>
@@ -624,22 +680,22 @@
 
           <div class="gallery">
             <figure class="g-item reveal">
-              <button class="g-device" type="button" data-lightbox="./assets/home.png" data-caption="首页：直连 GKD HTTP 服务，支持正式版 / Beta 渠道校验">
-                <img src="./assets/home.png" alt="首页截图" loading="lazy" />
+              <button class="g-device" type="button" data-lightbox="./assets/home.png" data-caption="首页：直连本机 GKD 1.13+ HTTP 服务，自动拉取快照列表">
+                <img src="./assets/home.png" alt="首页实机截图" loading="lazy" />
               </button>
-              <figcaption><strong>连接</strong><span>直连本机 GKD，自动拉取快照</span></figcaption>
+              <figcaption><strong>连接</strong><span>直连本机 GKD 1.13+，自动拉取快照</span></figcaption>
             </figure>
             <figure class="g-item g-mid reveal">
-              <button class="g-device" type="button" data-lightbox="./assets/workspace.png" data-caption="工作区：截图选点、候选规则与命中框高亮">
-                <img src="./assets/workspace.png" alt="工作区截图" loading="lazy" />
+              <button class="g-device" type="button" data-lightbox="./assets/workspace.png" data-caption="工作区：拖动放大镜选点，离线秒出「稳定资源 + 跳过语义」并一键测试">
+                <img src="./assets/workspace.png" alt="工作区离线候选实机截图" loading="lazy" />
               </button>
-              <figcaption><strong>选点</strong><span>高亮选中框与实际命中框</span></figcaption>
+              <figcaption><strong>选点与候选</strong><span>离线秒出稳定规则，一键推入测试</span></figcaption>
             </figure>
             <figure class="g-item reveal">
-              <button class="g-device" type="button" data-lightbox="./assets/library.png" data-caption="订阅规则库：多源离线缓存，先实测再导入">
-                <img src="./assets/library.png" alt="订阅规则库截图" loading="lazy" />
+              <button class="g-device" type="button" data-lightbox="./assets/ai-verify.png" data-caption="AI 规则候选：内置与外部 AI 均经过本地快照静态校验，唯一命中 #142 防误触">
+                <img src="./assets/ai-verify.png" alt="AI 规则唯一命中校验实机截图" loading="lazy" />
               </button>
-              <figcaption><strong>规则库</strong><span>先实测，再复制或导入</span></figcaption>
+              <figcaption><strong>AI 本地校验</strong><span>唯一命中 #142，防止误触其他控件</span></figcaption>
             </figure>
           </div>
         </div>
@@ -665,7 +721,7 @@
             <details>
               <summary>支持哪些 GKD 版本？</summary>
               <p>
-                官方正式版 1.12.x（默认）与 1.13.0 Beta。连接时按包名与版本号共同校验，防止渠道误操作。正式版需复制规则后手动添加；Beta 支持通过 <code>/api/appendRules</code> 直接追加（追加而非覆盖，请勿重复点击）。
+                统一支持官方 GKD <strong>1.13.0 及以上版本</strong>（正式版与测试版均无需手动切换，包名 <code>li.songe.gkd</code>）。连接时自动核对包名与版本号，测试生效后可直接通过 <code>/api/appendRules</code> 一键追加到本地规则（追加而非覆盖，请勿重复点击），也保留复制 JSON5 手动留存。<code>1.12.x</code> 请先升级 GKD。
               </p>
             </details>
             <details>
@@ -719,11 +775,11 @@
             </a>
             <a
               class="btn btn-glass btn-lg"
-              href="https://github.com/jjjj31/gkd-rule-studio/releases/tag/v0.2.5"
+              href="https://github.com/jjjj31/gkd-rule-studio/releases/tag/v0.2.6"
               target="_blank"
               rel="noopener noreferrer"
             >
-              GitHub Release v0.2.5
+              GitHub Release v0.2.6
             </a>
           </div>
           <p class="final-meta reveal">
@@ -748,6 +804,7 @@
           <div class="footer-cols">
             <div>
               <p>产品</p>
+              <a href="#video">实机演示</a>
               <a href="#features">功能</a>
               <a href="#demo">在线体验</a>
               <a href="#benchmark">数据</a>
