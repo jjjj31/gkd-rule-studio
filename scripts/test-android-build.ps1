@@ -40,6 +40,11 @@ try {
     $unicodeRoot = Join-Path $fixtureRoot ([string][char]0x4e2d)
     New-Item -ItemType Directory -Path $unicodeRoot | Out-Null
     Assert-Check 'Unicode build directory is rejected' @('-BuildRoot', $unicodeRoot) 1 'ASCII path'
+    $buildScriptText = [IO.File]::ReadAllText($scriptPath, [Text.UTF8Encoding]::new($false))
+    if ($buildScriptText -notmatch 'gradlew\.bat[^\r\n]+--no-daemon') {
+        throw 'build-android.ps1 must pass --no-daemon to gradlew.bat so Gradle daemons do not hold stdout open.'
+    }
+    Write-Host 'PASS: gradlew uses --no-daemon'
 } finally {
     $fixtureItem = Get-Item -Force -LiteralPath $fixtureRoot
     if (($fixtureItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or

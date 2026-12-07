@@ -177,6 +177,21 @@ SNAPSHOTS = {
     3002: make_snapshot(3002, "com.fixture.video.DetailActivity"),
 }
 
+PREVIEW_AI_MODELS = [
+    "claude-sonnet-4-5",
+    "deepseek-chat",
+    "deepseek-reasoner",
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gpt-4o",
+    "gpt-4o-mini",
+    "gpt-5-mini",
+    "o3-mini",
+    "qwen-plus",
+    "qwen-vl-max",
+    "qwen3-coder-plus",
+]
+
 
 def make_screenshot() -> bytes:
     image = Image.new("RGB", (1080, 2400), "#172235")
@@ -222,7 +237,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
         self.send_header("content-type", "application/json; charset=utf-8")
         self.send_header("access-control-allow-origin", "*")
         self.send_header("access-control-allow-methods", "GET, POST, OPTIONS")
-        self.send_header("access-control-allow-headers", "content-type")
+        self.send_header("access-control-allow-headers", "*")
         self.send_header("content-length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -231,7 +246,11 @@ class FixtureHandler(BaseHTTPRequestHandler):
         self.reply({})
 
     def do_GET(self) -> None:
-        if self.path.split("?", 1)[0] != "/snapshot.png":
+        req_path = self.path.split("?", 1)[0].rstrip("/")
+        if req_path.endswith("/v1/models"):
+            self.reply({"object": "list", "data": [{"id": m, "object": "model"} for m in PREVIEW_AI_MODELS]})
+            return
+        if req_path != "/snapshot.png":
             self.reply({}, 404)
             return
         self.send_response(200)
@@ -245,6 +264,17 @@ class FixtureHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("content-length", "0"))
         body = json.loads(self.rfile.read(length) or b"null")
         path = self.path.split("?", 1)[0].rstrip("/")
+        if path.endswith("/v1/chat/completions"):
+            model_name = (body or {}).get("model") or PREVIEW_AI_MODELS[0]
+            self.reply(
+                {
+                    "id": "chatcmpl-preview",
+                    "object": "chat.completion",
+                    "model": model_name,
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+                }
+            )
+            return
         if path.endswith("/getServerInfo"):
             self.reply(
                 {
@@ -317,6 +347,7 @@ def main() -> int:
     vite_process = start_vite()
     url = f"{APP_ORIGIN}/#android"
     print(f"Browser UI preview: {url}", flush=True)
+    print(f"Synthetic OpenAI API: {FIXTURE_ORIGIN}/v1 (any non-empty API key)", flush=True)
     print("Close this process or press Ctrl+C to stop the fixture.", flush=True)
     if not args.no_browser:
         webbrowser.open(url)

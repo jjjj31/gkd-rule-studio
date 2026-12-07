@@ -17,7 +17,7 @@ jobs:
   windows:
     name: Windows web and Android
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -30,6 +30,10 @@ jobs:
           # Vite 8 and the lockfile require ^20.19.0 || >=22.12.0.
           node-version: 24
           cache: pnpm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - uses: actions/setup-java@v4
         with:
@@ -49,14 +53,35 @@ jobs:
       - name: Test Android build wrapper
         run: pnpm run check:android-wrapper
 
+      - name: UI static guardrails
+        run: pnpm run check:ui
+
       - name: Typecheck
         run: pnpm typecheck
 
       - name: Test
         run: pnpm test
 
+      - name: Build web assets for layout regression
+        run: pnpm run build
+
+      - name: Bundle Chromium 74 compatibility check
+        run: pnpm run check:compat -- --dir dist
+
+      - name: Install layout regression dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install playwright pillow
+          python -m playwright install chromium
+
+      - name: Mobile layout regression (280-480dp)
+        run: pnpm run check:layout -- --dir dist
+
       - name: Build and test Android through Windows entrypoint
         run: pnpm run package:full
+
+      - name: Android assets Chromium 74 compatibility check
+        run: pnpm run check:compat -- --dir android/app/src/main/assets
 
   feedback:
     name: Feedback backend
@@ -67,6 +92,10 @@ jobs:
         working-directory: server/feedback
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
 
       - uses: actions/setup-python@v5
         with:
@@ -80,8 +109,12 @@ jobs:
           python -m pip install "ruff==0.15.14"
 
       - name: Static checks
-        run: python -m ruff check --select F --target-version py312 app tests
+        run: |
+          python -m ruff check --select F --target-version py312 app tests
+          node --check app/web/admin.js
 
       - name: Unit tests
-        run: python -m unittest discover -s tests -v
+        run: |
+          python -m unittest discover -s tests -v
+          node tests/test_admin_render.mjs
 

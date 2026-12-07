@@ -1,0 +1,9 @@
+#!/bin/sh
+# 仓库受管的 pre-commit 钩子（通过 pnpm run hooks:install 启用 core.hooksPath=.githooks）。
+if command -v code-review-graph >/dev/null 2>&1; then
+    PYTHONUTF8=1 PYTHONIOENCODING=utf-8 code-review-graph update || true
+    PYTHONUTF8=1 PYTHONIOENCODING=utf-8 code-review-graph detect-changes --brief --base HEAD || true
+fi
+if [ -f scripts/check-ui-guardrails.mjs ] && command -v node >/dev/null 2>&1; then
+    node scripts/check-ui-guardrails.mjs --staged || exit 1
+fi

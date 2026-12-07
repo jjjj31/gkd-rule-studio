@@ -127,7 +127,7 @@ flowchart TD
 
 ### 3. 双路 AI 兜底 + 失败三选一闭环
 - **外部 AI 免费路线**：一键复制结构化求助 Prompt（自带精简节点树、相似规则参考与严格 GKD 语法规范），发给任意聊天 AI 后粘回 App 自动提取并测试。
-- **内置 AI 路线**：支持配置多个 OpenAI 兼容接口自由切换，支持截图多模态输入（不支持图片的模型会自动回退纯文本）。
+- **内置 AI 路线**：支持配置多个 OpenAI 兼容接口自由切换，自动清洗 Base URL 并补齐常见厂商路径；支持截图多模态输入（不支持图片的模型会自动回退纯文本）、按模型家族翻译思考档位、一键拉取 `/models` 模型列表；输出上限遇到截断会尝试翻倍，被服务端拒收时自动回退并记住。
 - **测试失败快速返修**：不必自己写长文排查，在结果里选择 **未触发 / 触发但未关闭 / 误触** 并按需补充备注，自动结合静态校验结果生成下一轮修复 Prompt。
 
 ### 4. 一键内存测试，直接写入 GKD 1.13+ 本地规则
@@ -225,12 +225,16 @@ flowchart TD
 ```powershell
 .\scripts\windows-pnpm.ps1 install --frozen-lockfile
 .\scripts\windows-pnpm.ps1 dev
-.\scripts\windows-pnpm.ps1 test
+.\scripts\windows-pnpm.ps1 run check:ui
 .\scripts\windows-pnpm.ps1 run typecheck
+.\scripts\windows-pnpm.ps1 test
 .\scripts\windows-pnpm.ps1 run build
+.\scripts\windows-pnpm.ps1 run check:compat
+.\scripts\windows-pnpm.ps1 run check:layout
+.\scripts\windows-pnpm.ps1 run check:webview-device -- --preflight
 ```
 
-> 请统一通过 `scripts/windows-pnpm.ps1` 运行前端依赖、检查与临时 pnpm 工具（例如 `.\scripts\windows-pnpm.ps1 exec vitest --version`），不要在 WSL 中复用 Windows 依赖目录。`dev` 默认监听 `http://127.0.0.1:5174`。
+> 请统一通过 `scripts/windows-pnpm.ps1` 运行前端依赖、检查与临时 pnpm 工具（例如 `.\scripts\windows-pnpm.ps1 exec vitest --version`），不要在 WSL 中复用 Windows 依赖目录。`dev` 默认监听 `http://127.0.0.1:5174`。`check:layout` 支持 `-- --only settings` 聚焦单页（默认读 `dist/`）；新克隆仓库可执行 `.\scripts\windows-pnpm.ps1 run hooks:install` 启用仓库受管的 `pre-commit` 检查。
 
 ### 构建 Android APK
 

@@ -14,7 +14,7 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: pwsh
@@ -30,17 +30,37 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install dependencies
         run: ./scripts/windows-pnpm.ps1 install --frozen-lockfile
 
-      - name: Typecheck and test
+      - name: Typecheck, guardrails and test
         run: |
+          ./scripts/windows-pnpm.ps1 run check:ui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./scripts/windows-pnpm.ps1 typecheck
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./scripts/windows-pnpm.ps1 test
 
       - name: Build web assets into Android
         run: ./scripts/windows-pnpm.ps1 run build:android-assets
+
+      - name: Bundle Chromium 74 compatibility check
+        run: ./scripts/windows-pnpm.ps1 run check:compat -- --dir android/app/src/main/assets
+
+      - name: Install layout regression dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install playwright pillow
+          python -m playwright install chromium
+
+      - name: Mobile layout regression (280-480dp)
+        run: ./scripts/windows-pnpm.ps1 run check:layout -- --dir android/app/src/main/assets
+        env:
+          PYTHONIOENCODING: utf-8
 
       - uses: actions/setup-java@v4
         with:
@@ -56,11 +76,11 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
-      - name: Build debug APK
+      - name: Test and build debug APK
         working-directory: android
         # 覆盖本机 Gradle 配置，使用 CI 安装的 JDK。
         run: |
-          ./gradlew.bat assembleDebug "-Dorg.gradle.java.home=$env:JAVA_HOME"
+          ./gradlew.bat testDebugUnitTest assembleDebug "-Dorg.gradle.java.home=$env:JAVA_HOME"
 
       - name: Generate update.json
         # --apk-name 必须与上传的资产名一致，否则清单里的下载直链会 404。
