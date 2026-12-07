@@ -178,6 +178,10 @@ function formatCondition(condition: SelectorCondition): string {
       return `[${condition.attr}$="${escapeSelectorString(String(condition.value))}"]`;
     case "notEndsWith":
       return `[${condition.attr}!$="${escapeSelectorString(String(condition.value))}"]`;
+    case "matches":
+      return `[${condition.attr}~="${escapeSelectorString(String(condition.value))}"]`;
+    case "notMatches":
+      return `[${condition.attr}!~="${escapeSelectorString(String(condition.value))}"]`;
     case "lt":
       return `[${condition.attr}<${condition.value}]`;
     case "lte":
@@ -198,7 +202,8 @@ function formatCondition(condition: SelectorCondition): string {
   }
 }
 
-function escapeSelectorString(value: string): string {
+/** 把值转义成可放进选择器 string 字面量（含 JSON 二次转义前的单层转义）。 */
+export function escapeSelectorString(value: string): string {
   return (
     value
       // 反斜杠必须最先转义，否则会把后面插入的转义序列再转义一遍。

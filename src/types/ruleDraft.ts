@@ -48,6 +48,8 @@ export type SelectorOperator =
   | "endsWith"
   | "notStartsWith"
   | "notEndsWith"
+  | "matches"
+  | "notMatches"
   | "lt"
   | "lte"
   | "gt"

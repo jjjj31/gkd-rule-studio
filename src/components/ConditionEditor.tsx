@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ParsedGkdSnapshot, NormalizedSnapshotNode } from "../types/gkdSnapshot";
 import type { SelectorCandidate } from "../types/ruleDraft";
 import { copyTextToClipboard } from "../lib/clipboard";
+import { createJsRegexToMatches } from "../lib/regexFallback";
+import { analyzeTextTemplate } from "../lib/textVariableSelector";
 import {
   applyConditionEditorDraft,
   createConditionEditorModel,
+  createConditionRowId,
   selectorFromSnapshotNode,
   type ConditionEditorCondition,
   type ConditionEditorDraft,
@@ -32,6 +35,7 @@ const OP_LABELS = {
   contains: "包含",
   startsWith: "开头是",
   endsWith: "结尾是",
+  matches: "正则 (~=)",
 } as const;
 const EXECUTION_LABELS: Record<string, string> = {
   activityIds: "适用页面", fastQuery: "快速查询", action: "动作",
@@ -264,6 +268,13 @@ export function ConditionEditor({
           <span>规则较宽，会在这些节点中分别尝试；不会一次点击全部节点。</span>
         )}
         {result.normalizations?.map((note) => <span key={note}>{note}</span>)}
+        {result.previewCandidate &&
+          !result.previewCandidate.rule.fastQuery &&
+          result.previewCandidate.rule.matches.some((selector) => selector.includes("~=")) && (
+            <span className="condition-editor-fastquery-hint">
+              提示：纯正则（~=）无法走 fastQuery（快速查询），优先推荐「稳定 vid/id + 开头/结尾」匹配。
+            </span>
+          )}
         {result.preservedRuleFields && result.preservedRuleFields.length > 0 && (
           <span>已保留执行字段：{result.preservedRuleFields.join("、")}</span>
         )}
@@ -318,6 +329,38 @@ export function ConditionEditor({
   );
 }
 
+function conditionMatchesVariableForm(
+  condition: ConditionEditorCondition,
+  template: ReturnType<typeof analyzeTextTemplate>,
+): boolean {
+  switch (condition.op) {
+    case "matches":
+      return condition.value === template.regex;
+    case "startsWith":
+      return condition.value === template.prefix;
+    case "endsWith":
+      return condition.value === template.suffix;
+    default:
+      return false;
+  }
+}
+
+export function remapVariableSourcesAfterRemove(
+  current: Record<number, string>,
+  removedIndex: number,
+): Record<number, string> {
+  const next: Record<number, string> = {};
+  for (const [key, source] of Object.entries(current)) {
+    const idx = Number(key);
+    if (idx < removedIndex) {
+      next[idx] = source;
+    } else if (idx > removedIndex) {
+      next[idx - 1] = source;
+    }
+  }
+  return next;
+}
+
 function ConditionFields({
   label,
   value,
@@ -327,13 +370,134 @@ function ConditionFields({
   value: ConditionEditorSelector;
   onChange: (value: ConditionEditorSelector) => void;
 }) {
+  const [variableSources, setVariableSources] = useState<Record<number, string>>({});
+  const lastEmittedValueRef = useRef<ConditionEditorSelector>(value);
+
+  useEffect(() => {
+    if (lastEmittedValueRef.current !== value) {
+      lastEmittedValueRef.current = value;
+      setVariableSources({});
+    }
+  }, [value]);
+
+  const emitValue = (nextValue: ConditionEditorSelector) => {
+    lastEmittedValueRef.current = nextValue;
+    onChange(nextValue);
+  };
+
   const update = (index: number, patch: Partial<ConditionEditorCondition>) => {
-    onChange({
-      ...value,
-      conditions: value.conditions.map((condition, current) =>
-        current === index ? { ...condition, ...patch } : condition,
-      ),
+    const nextConditions = value.conditions.map((condition, current) =>
+      current === index ? { ...condition, ...patch } : condition,
+    );
+    setVariableSources((current) => {
+      const next = { ...current };
+      const previousCondition = value.conditions[index];
+      const nextCondition = nextConditions[index];
+      if (!previousCondition || !nextCondition) return current;
+
+      if (patch.attr && patch.attr !== "text" && patch.attr !== "desc") {
+        delete next[index];
+      } else if (patch.value !== undefined) {
+        if (analyzeTextTemplate(patch.value).hasVariable) {
+          next[index] = patch.value;
+        } else {
+          delete next[index];
+        }
+      } else if (
+        patch.op === "matches" &&
+        !next[index] &&
+        analyzeTextTemplate(previousCondition.value).hasVariable
+      ) {
+        next[index] = previousCondition.value;
+      } else if (patch.op !== undefined && patch.op !== "matches") {
+        if (!analyzeTextTemplate(nextCondition.value).hasVariable) {
+          delete next[index];
+        }
+      }
+      return next;
     });
+    emitValue({
+      ...value,
+      conditions: nextConditions,
+    });
+  };
+
+  const applyVariableForm = (
+    index: number,
+    form: "prefixSuffix" | "startsWith" | "endsWith" | "regex",
+    source: string,
+    template: ReturnType<typeof analyzeTextTemplate>,
+  ) => {
+    const condition = value.conditions[index];
+    if (!condition) return;
+    const baseId = condition.id ?? createConditionRowId();
+    const replacements: ConditionEditorCondition[] = [];
+    if (form === "prefixSuffix" && template.prefix && template.suffix) {
+      replacements.push(
+        { id: baseId, attr: condition.attr, op: "startsWith", value: template.prefix },
+        {
+          id: createConditionRowId(),
+          attr: condition.attr,
+          op: "endsWith",
+          value: template.suffix,
+        },
+      );
+    } else if (form === "startsWith" && template.prefix) {
+      replacements.push({
+        id: baseId,
+        attr: condition.attr,
+        op: "startsWith",
+        value: template.prefix,
+      });
+    } else if (form === "endsWith" && template.suffix) {
+      replacements.push({
+        id: baseId,
+        attr: condition.attr,
+        op: "endsWith",
+        value: template.suffix,
+      });
+    } else if (form === "regex" && template.regex) {
+      replacements.push({
+        id: baseId,
+        attr: condition.attr,
+        op: "matches",
+        value: template.regex,
+      });
+    }
+    if (replacements.length === 0) return;
+
+    const previous = value.conditions[index - 1];
+    const next = value.conditions[index + 1];
+    const isPrefixSuffixPair =
+      (condition.op === "startsWith" &&
+        next?.op === "endsWith" &&
+        next.attr === condition.attr &&
+        variableSources[index + 1] === source) ||
+      (condition.op === "endsWith" &&
+        previous?.op === "startsWith" &&
+        previous.attr === condition.attr &&
+        variableSources[index - 1] === source);
+    const start = condition.op === "endsWith" && isPrefixSuffixPair ? index - 1 : index;
+    const count = isPrefixSuffixPair ? 2 : 1;
+
+    const nextConditions = [...value.conditions];
+    nextConditions.splice(start, count, ...replacements);
+    setVariableSources((current) => {
+      const nextSources: Record<number, string> = {};
+      for (const [key, value] of Object.entries(current)) {
+        const currentIndex = Number(key);
+        if (currentIndex < start) {
+          nextSources[currentIndex] = value;
+        } else if (currentIndex >= start + count) {
+          nextSources[currentIndex - count + replacements.length] = value;
+        }
+      }
+      for (let offset = 0; offset < replacements.length; offset += 1) {
+        nextSources[start + offset] = source;
+      }
+      return nextSources;
+    });
+    emitValue({ ...value, conditions: nextConditions });
   };
 
   return (
@@ -344,65 +508,133 @@ function ConditionFields({
         <input
           value={value.typeName}
           placeholder="任意类型"
-          onChange={(event) => onChange({ ...value, typeName: event.target.value })}
+          onChange={(event) => emitValue({ ...value, typeName: event.target.value })}
         />
       </label>
-      {value.conditions.map((condition, index) => (
-        <div className="condition-editor-condition" key={index}>
-          <select
-            aria-label={`${label}条件 ${index + 1} 属性`}
-            value={condition.attr}
-            onChange={(event) =>
-              update(index, {
-                attr: event.target.value as ConditionEditorCondition["attr"],
-              })
-            }
+      {value.conditions.map((condition, index) => {
+        const rememberedSource = variableSources[index];
+        const variableSource =
+          rememberedSource ??
+          (condition.op !== "matches" ? condition.value : "");
+        const candidateTemplate =
+          (condition.attr === "text" || condition.attr === "desc") && variableSource
+            ? analyzeTextTemplate(variableSource)
+            : null;
+        const variableTemplate =
+          candidateTemplate?.hasVariable &&
+          (!rememberedSource || conditionMatchesVariableForm(condition, candidateTemplate))
+            ? candidateTemplate
+            : null;
+        return (
+          <div
+            className="condition-editor-condition-wrap"
+            key={condition.id ?? `cond-fallback-${index}`}
           >
-            {Object.entries(ATTR_LABELS).map(([attr, text]) => (
-              <option key={attr} value={attr}>{text}</option>
-            ))}
-          </select>
-          <select
-            aria-label={`${label}条件 ${index + 1} 关系`}
-            value={condition.op}
-            onChange={(event) =>
-              update(index, {
-                op: event.target.value as ConditionEditorCondition["op"],
-              })
-            }
-          >
-            {Object.entries(OP_LABELS).map(([op, text]) => (
-              <option key={op} value={op}>{text}</option>
-            ))}
-          </select>
-          <input
-            aria-label={`${label}条件 ${index + 1} 值`}
-            value={condition.value}
-            onChange={(event) => update(index, { value: event.target.value })}
-          />
-          <button
-            type="button"
-            aria-label={`删除${label}条件 ${index + 1}`}
-            onClick={() =>
-              onChange({
-                ...value,
-                conditions: value.conditions.filter((_, current) => current !== index),
-              })
-            }
-          >
-            删除
-          </button>
-        </div>
-      ))}
+            <div className="condition-editor-condition">
+              <select
+                aria-label={`${label}条件 ${index + 1} 属性`}
+                value={condition.attr}
+                onChange={(event) =>
+                  update(index, {
+                    attr: event.target.value as ConditionEditorCondition["attr"],
+                  })
+                }
+              >
+                {Object.entries(ATTR_LABELS).map(([attr, text]) => (
+                  <option key={attr} value={attr}>{text}</option>
+                ))}
+              </select>
+              <select
+                aria-label={`${label}条件 ${index + 1} 关系`}
+                value={condition.op}
+                onChange={(event) =>
+                  update(index, {
+                    op: event.target.value as ConditionEditorCondition["op"],
+                  })
+                }
+              >
+                {Object.entries(OP_LABELS).map(([op, text]) => (
+                  <option key={op} value={op}>{text}</option>
+                ))}
+              </select>
+              <input
+                aria-label={`${label}条件 ${index + 1} 值`}
+                value={condition.value}
+                onChange={(event) => update(index, { value: event.target.value })}
+              />
+              <button
+                type="button"
+                aria-label={`删除${label}条件 ${index + 1}`}
+                onClick={() => {
+                  setVariableSources((current) =>
+                    remapVariableSourcesAfterRemove(current, index),
+                  );
+                  emitValue({
+                    ...value,
+                    conditions: value.conditions.filter((_, current) => current !== index),
+                  });
+                }}
+              >
+                删除
+              </button>
+            </div>
+            {variableTemplate?.hasVariable && (
+              <div className="condition-editor-variable-bar">
+                <span>检测到动态变量：</span>
+                {variableTemplate.prefix && variableTemplate.suffix && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applyVariableForm(index, "prefixSuffix", variableSource, variableTemplate)
+                    }
+                  >
+                    前后缀组合
+                  </button>
+                )}
+                {variableTemplate.prefix && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applyVariableForm(index, "startsWith", variableSource, variableTemplate)
+                    }
+                  >
+                    仅开头
+                  </button>
+                )}
+                {variableTemplate.suffix && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applyVariableForm(index, "endsWith", variableSource, variableTemplate)
+                    }
+                  >
+                    仅结尾
+                  </button>
+                )}
+                {variableTemplate.regex && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applyVariableForm(index, "regex", variableSource, variableTemplate)
+                    }
+                  >
+                    变量正则
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
       <div className="condition-editor-field-actions">
         <button
           type="button"
           onClick={() =>
-            onChange({
+            emitValue({
               ...value,
               conditions: [
                 ...value.conditions,
-                { attr: "text", op: "eq", value: "" },
+                { id: createConditionRowId(), attr: "text", op: "eq", value: "" },
               ],
             })
           }
@@ -413,7 +645,7 @@ function ConditionFields({
           <input
             type="checkbox"
             checked={value.clickable}
-            onChange={(event) => onChange({ ...value, clickable: event.target.checked })}
+            onChange={(event) => emitValue({ ...value, clickable: event.target.checked })}
           />
           可点击
         </label>
@@ -422,7 +654,7 @@ function ConditionFields({
             type="checkbox"
             checked={value.visibleToUser}
             onChange={(event) =>
-              onChange({ ...value, visibleToUser: event.target.checked })
+              emitValue({ ...value, visibleToUser: event.target.checked })
             }
           />
           用户可见
@@ -464,7 +696,7 @@ function suggestedContext(
 }
 
 function nodeMatches(node: NormalizedSnapshotNode, selector: ConditionEditorSelector): boolean {
-  const type = node.attr.name.split(".").at(-1) ?? "";
+  const type = node.attr.name.slice(node.attr.name.lastIndexOf(".") + 1);
   if (selector.typeName && selector.typeName !== type) return false;
   return selector.conditions.every((condition) => {
     const value = node.attr[condition.attr];
@@ -478,6 +710,12 @@ function nodeMatches(node: NormalizedSnapshotNode, selector: ConditionEditorSele
         return value.startsWith(condition.value);
       case "endsWith":
         return value.endsWith(condition.value);
+      case "matches":
+        try {
+          return createJsRegexToMatches(condition.value)(value);
+        } catch {
+          return false;
+        }
     }
   });
 }
@@ -488,7 +726,7 @@ function nodeOptionLabel(node: NormalizedSnapshotNode): string {
     node.attr.desc ||
     node.attr.vid ||
     node.attr.id ||
-    node.attr.name.split(".").at(-1) ||
+    node.attr.name.slice(node.attr.name.lastIndexOf(".") + 1) ||
     String(node.id);
   return `#${node.id} ${label}`;
 }

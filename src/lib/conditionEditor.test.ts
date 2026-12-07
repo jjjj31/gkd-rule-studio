@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ConditionEditor } from "../components/ConditionEditor";
+import {
+  ConditionEditor,
+  remapVariableSourcesAfterRemove,
+} from "../components/ConditionEditor";
 import type {
   ParsedGkdSnapshot,
   RawGkdSnapshot,
@@ -21,6 +24,7 @@ import { validateAppRuleAgainstSnapshot } from "./selectorMatcher";
 import {
   applyConditionEditorDraft,
   createConditionEditorModel,
+  createConditionRowId,
   selectorFromSnapshotNode,
   type ConditionEditorDraft,
 } from "./conditionEditor";
@@ -54,7 +58,7 @@ describe("condition editor public behavior", () => {
     expect(model.supported).toBe(true);
     if (!model.supported) return;
     expect(model.draft.target.conditions).toEqual([
-      { attr: "text", op: "eq", value: "确认" },
+      expect.objectContaining({ id: expect.any(String), attr: "text", op: "eq", value: "确认" }),
     ]);
 
     const edited: ConditionEditorDraft = {
@@ -153,11 +157,14 @@ describe("condition editor public behavior", () => {
 
     expect(model.supported).toBe(true);
     if (!model.supported) return;
-    expect(model.draft.target.conditions).toContainEqual({
-      attr: "desc",
-      op: "startsWith",
-      value: "确认",
-    });
+    expect(model.draft.target.conditions).toContainEqual(
+      expect.objectContaining({
+        id: expect.any(String),
+        attr: "desc",
+        op: "startsWith",
+        value: "确认",
+      }),
+    );
     expect(model.draft.target.visibleToUser).toBe(true);
 
     const edited = structuredClone(model.draft);
@@ -218,7 +225,9 @@ describe("condition editor public behavior", () => {
     const context = snapshot.nodeById.get(2)!;
     expect(selectorFromSnapshotNode(context)).toEqual({
       typeName: "TextView",
-      conditions: [{ attr: "text", op: "eq", value: "删除文件？" }],
+      conditions: [
+        expect.objectContaining({ id: expect.any(String), attr: "text", op: "eq", value: "删除文件？" }),
+      ],
       clickable: false,
       visibleToUser: false,
     });
@@ -399,6 +408,60 @@ describe("condition editor public behavior", () => {
     expect(first.candidate?.id).not.toBe(second.candidate?.id);
     expect(first.candidate?.validation).not.toBe(candidate.validation);
     expect(first.candidate?.risk).not.toBe(candidate.risk);
+  });
+
+  it("remaps variableSources indices after deleting a condition and renders variable bars", () => {
+    expect(
+      remapVariableSourcesAfterRemove(
+        { 0: "跳过 3 秒", 1: "已选 1/5", 3: "立即领取 2 天" },
+        1,
+      ),
+    ).toEqual({
+      0: "跳过 3 秒",
+      2: "立即领取 2 天",
+    });
+
+    const snapshot = buildSnapshot("剩余 5 秒");
+    const candidate = makeCandidate(snapshot, {
+      kind: "simple",
+      selector: exactSelector("text", "剩余 5 秒"),
+    });
+    const html = renderToStaticMarkup(
+      createElement(ConditionEditor, {
+        snapshot,
+        candidate,
+        onApply: () => {},
+      }),
+    );
+    expect(html).toContain("检测到动态变量");
+  });
+
+  it("assigns unique stable row ids to parsed and snapshot-derived conditions", () => {
+    const snapshot = buildSnapshot("确认");
+    const candidate = makeCandidate(snapshot, {
+      kind: "simple",
+      selector: {
+        typeName: "TextView",
+        conditions: [
+          { attr: "text", op: "eq", value: "确认" },
+          { attr: "vid", op: "eq", value: "confirm_btn" },
+        ],
+      },
+    });
+    const model = createConditionEditorModel(candidate);
+    expect(model.supported).toBe(true);
+    if (!model.supported) return;
+
+    const modelIds = model.draft.target.conditions.map((item) => item.id);
+    expect(modelIds.every((id) => typeof id === "string" && id.length > 0)).toBe(true);
+    expect(new Set(modelIds).size).toBe(2);
+
+    const derived = selectorFromSnapshotNode(snapshot.nodes[2]);
+    const derivedIds = derived.conditions.map((item) => item.id);
+    expect(derivedIds.every((id) => typeof id === "string" && id.length > 0)).toBe(true);
+    expect(new Set([...modelIds, ...derivedIds, createConditionRowId()]).size).toBe(
+      modelIds.length + derivedIds.length + 1,
+    );
   });
 });
 

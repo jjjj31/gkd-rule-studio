@@ -13,6 +13,7 @@ import {
   POSITIVE_CTA_TEXT,
 } from "../data/riskWords";
 import { isDynamicCountdownText, isSkipLikeText } from "./countdownText";
+import { analyzeTextTemplate } from "./textVariableSelector";
 import type { NormalizedSnapshotNode } from "../types/gkdSnapshot";
 import type {
   GenerationContext,
@@ -222,6 +223,150 @@ function typePlusExactAttr(context: GenerationContext): CandidateSeed[] {
         [`文本含动态数值，使用前缀 ${dynamicPrefix} 提升跨版本稳定性`],
       ),
     );
+  }
+
+  // 文本中间有动态变量（如「使用 37.82MB 流量下载」「距离活动结束 03:12:45 还有奖品」）时，
+  // 优先产出「稳定 vid/id + 前缀/后缀（支持 fastQuery）」，正则作为兜底。
+  const template = analyzeTextTemplate(attr.value);
+  if (template.hasVariable && (template.prefix || template.suffix)) {
+    const stableRes =
+      node.attr.vid &&
+      !isObfuscatedResourceId(node.attr.vid) &&
+      !isHighCollisionGenericResource(node.attr.vid)
+        ? ({ attr: "vid", value: node.attr.vid } as const)
+        : node.attr.id &&
+            !isObfuscatedResourceId(node.attr.id) &&
+            !isHighCollisionGenericResource(node.attr.id)
+          ? ({ attr: "id", value: node.attr.id } as const)
+          : null;
+    const baseResConditions = stableRes
+      ? [{ attr: stableRes.attr, op: "eq" as const, value: stableRes.value }]
+      : [];
+    const visConditions = node.attr.visibleToUser
+      ? [{ attr: "visibleToUser" as const, op: "eq" as const, value: true }]
+      : [];
+
+    if (template.prefix && template.suffix) {
+      if (stableRes) {
+        seeds.push(
+          singleSeed(
+            "typePlusExactAttr",
+            `稳定 ${stableRes.attr} + 文本前后缀`,
+            91,
+            {
+              typeName,
+              conditions: [
+                ...baseResConditions,
+                { attr: attr.key, op: "startsWith", value: template.prefix },
+                { attr: attr.key, op: "endsWith", value: template.suffix },
+                ...visConditions,
+              ],
+            },
+            [
+              `文本含中间变量，结合稳定 ${stableRes.attr}=${stableRes.value} 与前缀「${template.prefix}」+ 后缀「${template.suffix}」（支持 fastQuery）`,
+            ],
+          ),
+        );
+      }
+      seeds.push(
+        singleSeed(
+          "typePlusExactAttr",
+          "类型 + 文本前后缀",
+          88,
+          {
+            typeName,
+            conditions: [
+              { attr: attr.key, op: "startsWith", value: template.prefix },
+              { attr: attr.key, op: "endsWith", value: template.suffix },
+              ...visConditions,
+            ],
+          },
+          [
+            `文本含中间变量，使用前缀「${template.prefix}」+ 后缀「${template.suffix}」（支持 fastQuery）`,
+          ],
+        ),
+      );
+    }
+
+    if (template.prefix && template.prefix !== dynamicPrefix) {
+      if (stableRes) {
+        seeds.push(
+          singleSeed(
+            "typePlusExactAttr",
+            `稳定 ${stableRes.attr} + 文本前缀`,
+            90,
+            {
+              typeName,
+              conditions: [
+                ...baseResConditions,
+                { attr: attr.key, op: "startsWith", value: template.prefix },
+                ...visConditions,
+              ],
+            },
+            [
+              `文本含动态变量，使用稳定 ${stableRes.attr}=${stableRes.value} + 前缀「${template.prefix}」（支持 fastQuery）`,
+            ],
+          ),
+        );
+      }
+      seeds.push(
+        singleSeed(
+          "typePlusExactAttr",
+          "类型 + 文本前缀",
+          86,
+          {
+            typeName,
+            conditions: [
+              { attr: attr.key, op: "startsWith", value: template.prefix },
+              ...visConditions,
+            ],
+          },
+          [`文本含动态变量，使用前缀「${template.prefix}」（支持 fastQuery）`],
+        ),
+      );
+    }
+
+    if (template.suffix && !template.prefix) {
+      seeds.push(
+        singleSeed(
+          "typePlusExactAttr",
+          stableRes ? `稳定 ${stableRes.attr} + 文本后缀` : "类型 + 文本后缀",
+          stableRes ? 89 : 84,
+          {
+            typeName,
+            conditions: [
+              ...baseResConditions,
+              { attr: attr.key, op: "endsWith", value: template.suffix },
+              ...visConditions,
+            ],
+          },
+          [`文本开头含动态变量，使用后缀「${template.suffix}」`],
+        ),
+      );
+    }
+
+    if (template.regex) {
+      seeds.push(
+        singleSeed(
+          "typePlusExactAttr",
+          stableRes ? `稳定 ${stableRes.attr} + 变量正则` : "类型 + 变量正则（兜底）",
+          stableRes ? 85 : 79,
+          {
+            typeName,
+            conditions: [
+              ...baseResConditions,
+              { attr: attr.key, op: "matches", value: template.regex },
+              ...visConditions,
+            ],
+          },
+          [
+            stableRes
+              ? `文本含动态变量，用稳定 ${stableRes.attr} + 正则兜底（保留 fastQuery）`
+              : "纯正则兜底匹配动态变量（不支持 fastQuery，建议优先选用前缀/后缀或稳定 vid/id）",
+          ],
+        ),
+      );
+    }
   }
 
   if (typeName && node.attr.visibleToUser) {
@@ -1454,13 +1599,13 @@ function fallbackNodeSelector(
 }
 
 function containerTypeName(node: NormalizedSnapshotNode): string | undefined {
-  const short = node.attr.name.split(".").at(-1);
+  const short = node.attr.name.slice(node.attr.name.lastIndexOf(".") + 1);
   if (!short || short === "View") return undefined;
   return short;
 }
 
 function fallbackTypeName(node: NormalizedSnapshotNode): string | undefined {
-  const short = node.attr.name.split(".").at(-1);
+  const short = node.attr.name.slice(node.attr.name.lastIndexOf(".") + 1);
   if (!short || short === "View") return undefined;
   return short;
 }
@@ -1560,7 +1705,7 @@ function groupNameForContext(
 }
 
 function shortTypeName(node: NormalizedSnapshotNode): string | undefined {
-  const short = node.attr.name.split(".").at(-1);
+  const short = node.attr.name.slice(node.attr.name.lastIndexOf(".") + 1);
   if (!short || short === "View" || short === "FrameLayout" || short === "LinearLayout") {
     return undefined;
   }
