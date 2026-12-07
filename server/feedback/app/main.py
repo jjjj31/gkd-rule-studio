@@ -9,6 +9,7 @@ import html
 import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -39,6 +40,19 @@ LOGGER = logging.getLogger("feedback")
 FEEDBACK_BODY_LIMIT = 12 * 1024 * 1024
 ATTACHMENT_BYTE_LIMIT = 8 * 1024 * 1024
 ATTACHMENT_COUNT_LIMIT = 4
+_ENV_CONTRACT = json.loads(
+    Path(__file__).with_name("context_env_contract.json").read_text(encoding="utf-8")
+)
+_ENV_LIMITS = _ENV_CONTRACT["limits"]
+ENV_JSON_BYTE_LIMIT = int(_ENV_CONTRACT["maxEnvJsonBytes"])
+ENV_MAX_RECENT_ERRORS = int(_ENV_CONTRACT["maxRecentErrors"])
+ENV_MAX_RECENT_ERROR_LENGTH = int(_ENV_CONTRACT["maxRecentErrorLength"])
+ENV_MAX_LAYOUT_AUDIT_ITEMS = int(_ENV_CONTRACT["maxLayoutAuditItems"])
+ENV_APPEARANCE_MAX_TEXT_LENGTH = int(_ENV_CONTRACT["appearanceMaxTextLength"])
+ENV_ALLOWED_KEYS = frozenset(_ENV_CONTRACT["allowedKeys"])
+ENV_APPEARANCE_KEYS = frozenset(_ENV_CONTRACT["appearanceKeys"])
+ENV_CSS_SUPPORTS_KEYS = frozenset(_ENV_CONTRACT["cssSupportsKeys"])
+ENV_LAYOUT_AUDIT_KEYS = frozenset(_ENV_CONTRACT["layoutAuditKeys"])
 PBKDF2_ITERATIONS = 600_000
 PBKDF2_MIN_ITERATIONS = 100_000
 SESSION_COOKIE = "feedback_admin_session"
@@ -585,6 +599,186 @@ def _valid_text(value: Any, limit: int, field: str, allow_empty: bool = True) ->
     return value
 
 
+def _valid_int(value: Any, minimum: int, maximum: int, field: str) -> int:
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise HTTPException(422, f"{field} 必须是合法整数")
+    return value
+
+
+def _valid_number(value: Any, minimum: float, maximum: float, field: str) -> int | float:
+    if type(value) not in (int, float) or not math.isfinite(value) or not minimum <= value <= maximum:
+        raise HTTPException(422, f"{field} 必须是合法数字")
+    return value
+
+
+def _validate_context_env(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise HTTPException(422, "context.env 必须是对象")
+    if not set(value).issubset(ENV_ALLOWED_KEYS):
+        raise HTTPException(422, "context.env 包含未知字段")
+
+    normalized: dict[str, Any] = {}
+    if "webViewPackage" in value:
+        normalized["webViewPackage"] = _valid_text(
+            value["webViewPackage"],
+            int(_ENV_LIMITS["webViewPackageMaxLength"]),
+            "context.env.webViewPackage",
+        )
+    if "webViewVersion" in value:
+        normalized["webViewVersion"] = _valid_text(
+            value["webViewVersion"],
+            int(_ENV_LIMITS["webViewVersionMaxLength"]),
+            "context.env.webViewVersion",
+        )
+    if "webViewMajor" in value:
+        # -1 表示无法从系统 WebView 包识别出 Chromium 主版本号（未知版本）。
+        normalized["webViewMajor"] = _valid_int(
+            value["webViewMajor"],
+            int(_ENV_LIMITS["webViewMajorMin"]),
+            int(_ENV_LIMITS["webViewMajorMax"]),
+            "context.env.webViewMajor",
+        )
+    if "uaChromeMajor" in value:
+        normalized["uaChromeMajor"] = _valid_int(
+            value["uaChromeMajor"],
+            int(_ENV_LIMITS["uaChromeMajorMin"]),
+            int(_ENV_LIMITS["uaChromeMajorMax"]),
+            "context.env.uaChromeMajor",
+        )
+    if "viewportWidth" in value:
+        normalized["viewportWidth"] = _valid_number(
+            value["viewportWidth"],
+            _ENV_LIMITS["viewportMin"],
+            _ENV_LIMITS["viewportMax"],
+            "context.env.viewportWidth",
+        )
+    if "viewportHeight" in value:
+        normalized["viewportHeight"] = _valid_number(
+            value["viewportHeight"],
+            _ENV_LIMITS["viewportMin"],
+            _ENV_LIMITS["viewportMax"],
+            "context.env.viewportHeight",
+        )
+    if "devicePixelRatio" in value:
+        normalized["devicePixelRatio"] = _valid_number(
+            value["devicePixelRatio"],
+            _ENV_LIMITS["devicePixelRatioMin"],
+            _ENV_LIMITS["devicePixelRatioMax"],
+            "context.env.devicePixelRatio",
+        )
+    if "fontScale" in value:
+        normalized["fontScale"] = _valid_number(
+            value["fontScale"],
+            _ENV_LIMITS["fontScaleMin"],
+            _ENV_LIMITS["fontScaleMax"],
+            "context.env.fontScale",
+        )
+    if "densityDpi" in value:
+        normalized["densityDpi"] = _valid_int(
+            value["densityDpi"],
+            int(_ENV_LIMITS["densityDpiMin"]),
+            int(_ENV_LIMITS["densityDpiMax"]),
+            "context.env.densityDpi",
+        )
+    if "smallestScreenWidthDp" in value:
+        normalized["smallestScreenWidthDp"] = _valid_int(
+            value["smallestScreenWidthDp"],
+            int(_ENV_LIMITS["smallestScreenWidthDpMin"]),
+            int(_ENV_LIMITS["smallestScreenWidthDpMax"]),
+            "context.env.smallestScreenWidthDp",
+        )
+    if "appearance" in value:
+        raw_appearance = value["appearance"]
+        if not isinstance(raw_appearance, dict) or not set(raw_appearance).issubset(
+            ENV_APPEARANCE_KEYS
+        ):
+            raise HTTPException(422, "context.env.appearance 格式无效或包含未知字段")
+        normalized["appearance"] = {
+            key: _valid_text(
+                raw_appearance[key],
+                ENV_APPEARANCE_MAX_TEXT_LENGTH,
+                f"context.env.appearance.{key}",
+            )
+            for key in raw_appearance
+        }
+    if "cssSupports" in value:
+        raw_supports = value["cssSupports"]
+        if not isinstance(raw_supports, dict) or not set(raw_supports).issubset(
+            ENV_CSS_SUPPORTS_KEYS
+        ):
+            raise HTTPException(422, "context.env.cssSupports 格式无效或包含未知字段")
+        normalized_supports: dict[str, bool] = {}
+        for key, flag in raw_supports.items():
+            if type(flag) is not bool:
+                raise HTTPException(422, f"context.env.cssSupports.{key} 必须是布尔值")
+            normalized_supports[key] = flag
+        normalized["cssSupports"] = normalized_supports
+    if "recentErrors" in value:
+        raw_errors = value["recentErrors"]
+        if not isinstance(raw_errors, list) or len(raw_errors) > ENV_MAX_RECENT_ERRORS:
+            raise HTTPException(
+                422, f"context.env.recentErrors 必须是最多 {ENV_MAX_RECENT_ERRORS} 条字符串数组"
+            )
+        normalized["recentErrors"] = [
+            _valid_text(item, ENV_MAX_RECENT_ERROR_LENGTH, f"context.env.recentErrors[{idx}]")
+            for idx, item in enumerate(raw_errors)
+        ]
+    if "layoutAudit" in value:
+        raw_audit = value["layoutAudit"]
+        if not isinstance(raw_audit, list) or len(raw_audit) > ENV_MAX_LAYOUT_AUDIT_ITEMS:
+            raise HTTPException(
+                422, f"context.env.layoutAudit 必须是最多 {ENV_MAX_LAYOUT_AUDIT_ITEMS} 条对象数组"
+            )
+        normalized_audit: list[dict[str, Any]] = []
+        dim_min = _ENV_LIMITS["layoutAuditDimensionMin"]
+        dim_max = _ENV_LIMITS["layoutAuditDimensionMax"]
+        for idx, item in enumerate(raw_audit):
+            if not isinstance(item, dict) or set(item) != ENV_LAYOUT_AUDIT_KEYS:
+                raise HTTPException(
+                    422, f"context.env.layoutAudit[{idx}] 字段不符合合同"
+                )
+            normalized_audit.append(
+                {
+                    "tag": _valid_text(
+                        item["tag"],
+                        int(_ENV_LIMITS["layoutAuditTagMaxLength"]),
+                        f"context.env.layoutAudit[{idx}].tag",
+                    ),
+                    "className": _valid_text(
+                        item["className"],
+                        int(_ENV_LIMITS["layoutAuditClassNameMaxLength"]),
+                        f"context.env.layoutAudit[{idx}].className",
+                    ),
+                    "width": _valid_number(
+                        item["width"], dim_min, dim_max, f"context.env.layoutAudit[{idx}].width"
+                    ),
+                    "height": _valid_number(
+                        item["height"],
+                        dim_min,
+                        dim_max,
+                        f"context.env.layoutAudit[{idx}].height",
+                    ),
+                    "scrollWidth": _valid_number(
+                        item["scrollWidth"],
+                        dim_min,
+                        dim_max,
+                        f"context.env.layoutAudit[{idx}].scrollWidth",
+                    ),
+                    "clientWidth": _valid_number(
+                        item["clientWidth"],
+                        dim_min,
+                        dim_max,
+                        f"context.env.layoutAudit[{idx}].clientWidth",
+                    ),
+                }
+            )
+        normalized["layoutAudit"] = normalized_audit
+
+    if len(_canonical_json(normalized).encode("utf-8")) > ENV_JSON_BYTE_LIMIT:
+        raise HTTPException(422, "context.env 序列化后不能超过 4096 字节")
+    return normalized
+
+
 def _exact_keys(value: dict[str, Any], keys: set[str], field: str) -> None:
     if set(value) != keys:
         raise HTTPException(422, f"{field} 字段不符合合同")
@@ -626,7 +820,7 @@ def validate_feedback_payload(
     if not isinstance(context, dict):
         raise HTTPException(422, "context 必须是对象")
     required_context_keys = {"appVersion", "systemVersion", "page", "error"}
-    allowed_context_keys = required_context_keys | {"gkdVersion", "gkdChannel"}
+    allowed_context_keys = required_context_keys | {"gkdVersion", "gkdChannel", "env"}
     if (
         not required_context_keys.issubset(context)
         or not set(context).issubset(allowed_context_keys)
@@ -640,12 +834,14 @@ def validate_feedback_payload(
         "page": 200,
         "error": 4000,
     }
-    normalized_context = {
-        key: _valid_text(
-            context[key], context_limits[key], f"context.{key}"
-        )
-        for key in context
-    }
+    normalized_context: dict[str, Any] = {}
+    for key in context:
+        if key == "env":
+            normalized_context["env"] = _validate_context_env(context["env"])
+        else:
+            normalized_context[key] = _valid_text(
+                context[key], context_limits[key], f"context.{key}"
+            )
 
     raw_attachments = value["attachments"]
     if not isinstance(raw_attachments, list):
@@ -1290,11 +1486,18 @@ async def outbox_loop(settings: Settings, stop_event: asyncio.Event) -> None:
             pass
 
 
-def _context_from_db(value: str) -> dict[str, str]:
+def _context_from_db(value: str) -> dict[str, Any]:
     try:
         parsed = json.loads(value)
         if isinstance(parsed, dict):
-            return {str(key): str(item) for key, item in parsed.items()}
+            result: dict[str, Any] = {}
+            for key, item in parsed.items():
+                key_str = str(key)
+                if key_str == "env" and isinstance(item, dict):
+                    result[key_str] = item
+                else:
+                    result[key_str] = str(item)
+            return result
     except (TypeError, json.JSONDecodeError):
         pass
     return {}

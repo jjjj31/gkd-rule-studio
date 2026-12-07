@@ -233,6 +233,14 @@ function renderDetail(feedback) {
     appendContext(contextGrid, contextLabels[key], feedback.context[key]);
   }
   contextBlock.append(contextGrid);
+  if (feedback.context && feedback.context.env && typeof feedback.context.env === "object") {
+    const envDetails = element("details", "context-env");
+    envDetails.append(
+      element("summary", "", "环境诊断（env，不含页面文本）"),
+      element("pre", "context-value", JSON.stringify(feedback.context.env, null, 2))
+    );
+    contextBlock.append(envDetails);
+  }
 
   const attachmentBlock = element("section", "detail-block");
   attachmentBlock.append(element("h3", "", "附件"));

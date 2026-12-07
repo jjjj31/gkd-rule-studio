@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import time
 import unittest
@@ -16,6 +18,11 @@ from unittest.mock import patch
 from fastapi import Request
 
 from app.main import (
+    ENV_ALLOWED_KEYS,
+    ENV_APPEARANCE_KEYS,
+    ENV_CSS_SUPPORTS_KEYS,
+    ENV_JSON_BYTE_LIMIT,
+    ENV_LAYOUT_AUDIT_KEYS,
     FEEDBACK_BODY_LIMIT,
     Settings,
     SlidingWindowLimiter,
@@ -727,6 +734,117 @@ class FeedbackServiceTest(unittest.IsolatedAsyncioTestCase):
         response = await self.post_feedback(gkd_channel_too_long)
         self.assertEqual(response.status, 422)
 
+    async def test_context_env_backward_compatibility_roundtrip_and_validation(self) -> None:
+        # 1. 旧客户端不带 context.env 仍可正常提交并回显。
+        legacy_payload = feedback_payload()
+        legacy_payload["context"].pop("env", None)
+        legacy_res = await self.post_feedback(legacy_payload)
+        self.assertEqual(legacy_res.status, 201)
+        legacy_id = legacy_res.json()["id"]
+
+        # 2. 新客户端带合法 context.env 正常提交，后台详情页回显为结构化 dict 而非 str。
+        env_data = {
+            "webViewPackage": "com.google.android.webview",
+            "webViewVersion": "119.0.6045.193",
+            "webViewMajor": 119,
+            "uaChromeMajor": 119,
+            "viewportWidth": 300,
+            "viewportHeight": 640,
+            "devicePixelRatio": 2.75,
+            "fontScale": 1.15,
+            "densityDpi": 440,
+            "smallestScreenWidthDp": 320,
+            "appearance": {
+                "preset": "m3-sky",
+                "colorMode": "system",
+                "resolvedMode": "dark",
+                "font": "large",
+            },
+            "cssSupports": {
+                "flexGap": True,
+                "inset": True,
+                "has": True,
+                "dvh": False,
+                "overflowClip": True,
+            },
+            "recentErrors": ["window:unhandled: TypeError: x"],
+            "layoutAudit": [
+                {
+                    "tag": "span",
+                    "className": "gkd-settings-value",
+                    "width": 0,
+                    "height": 20,
+                    "scrollWidth": 120,
+                    "clientWidth": 0,
+                }
+            ],
+        }
+        with_env_payload = feedback_payload()
+        with_env_payload["context"]["env"] = env_data
+        with_env_res = await self.post_feedback(with_env_payload)
+        self.assertEqual(with_env_res.status, 201)
+        with_env_id = with_env_res.json()["id"]
+
+        cookie, _ = await self.login()
+        legacy_detail = await self.request(
+            "GET",
+            "/admin/api/feedback/" + legacy_id,
+            headers={"Cookie": cookie},
+        )
+        self.assertEqual(legacy_detail.status, 200)
+        self.assertNotIn("env", legacy_detail.json()["context"])
+
+        env_detail = await self.request(
+            "GET",
+            "/admin/api/feedback/" + with_env_id,
+            headers={"Cookie": cookie},
+        )
+        self.assertEqual(env_detail.status, 200)
+        returned_env = env_detail.json()["context"]["env"]
+        self.assertIsInstance(returned_env, dict)
+        self.assertEqual(returned_env, env_data)
+
+        # 3. 非法 / 未知键 / 过深嵌套 / 超长 context.env 返回 422。
+        invalid_env_cases: list[object] = [
+            "not-an-object",
+            {"unknownField": "x"},
+            {"webViewMajor": True},
+            {"appearance": {"preset": {"nested": "bad"}}},
+            {"appearance": {"unknownKey": "x"}},
+            {"cssSupports": {"flexGap": "yes"}},
+            {"recentErrors": ["e1", "e2", "e3", "e4", "e5", "e6"]},
+            {"layoutAudit": [{"tag": "span", "className": "a", "width": 0, "height": 0, "scrollWidth": 0, "clientWidth": 0, "text": "forbidden"}]},
+            {"layoutAudit": [{"tag": "span", "className": "a", "width": 0, "height": 0, "scrollWidth": 0, "clientWidth": 0}] * 11},
+            {
+                "recentErrors": ["a" * 300] * 5,
+                "layoutAudit": [
+                    {
+                        "tag": "div",
+                        "className": "c" * 120,
+                        "width": 100,
+                        "height": 20,
+                        "scrollWidth": 200,
+                        "clientWidth": 100,
+                    }
+                ] * 10,
+                "webViewPackage": "p" * 200,
+                "webViewVersion": "v" * 100,
+                "appearance": {
+                    "preset": "x" * 40,
+                    "colorMode": "y" * 40,
+                    "resolvedMode": "z" * 40,
+                    "font": "w" * 40,
+                },
+            },
+        ]
+        # 确保最后一条用例确实超过 4096 字节。
+        self.assertGreater(len(json.dumps(invalid_env_cases[-1]).encode("utf-8")), 4096)
+        for bad_env in invalid_env_cases:
+            bad_payload = feedback_payload()
+            bad_payload["context"]["env"] = bad_env
+            bad_res = await self.post_feedback(bad_payload)
+            self.assertEqual(bad_res.status, 422, f"Expected 422 for env={bad_env!r}")
+
     async def test_attachment_validation_safe_storage_and_download(self) -> None:
         bad_png = feedback_payload(
             attachments=[
@@ -1353,6 +1471,37 @@ class FeedbackServiceTest(unittest.IsolatedAsyncioTestCase):
             headers=json_headers({"Cookie": cookie, "X-CSRF-Token": csrf}),
         )
         self.assertEqual(response.status, 404)
+
+    def test_context_env_contract_matches_shared_schema(self) -> None:
+        contract_path = Path(__file__).resolve().parents[1] / "app" / "context_env_contract.json"
+        contract = json.loads(contract_path.read_text(encoding="utf-8"))
+        self.assertEqual(ENV_JSON_BYTE_LIMIT, contract["maxEnvJsonBytes"])
+        self.assertEqual(ENV_ALLOWED_KEYS, frozenset(contract["allowedKeys"]))
+        self.assertEqual(ENV_APPEARANCE_KEYS, frozenset(contract["appearanceKeys"]))
+        self.assertEqual(ENV_CSS_SUPPORTS_KEYS, frozenset(contract["cssSupportsKeys"]))
+        self.assertEqual(ENV_LAYOUT_AUDIT_KEYS, frozenset(contract["layoutAuditKeys"]))
+
+    def test_admin_js_syntax_and_env_render_when_node_available(self) -> None:
+        node_exe = shutil.which("node")
+        if not node_exe:
+            self.skipTest("node runtime unavailable")
+        feedback_root = Path(__file__).resolve().parents[1]
+        syntax = subprocess.run(
+            [node_exe, "--check", "app/web/admin.js"],
+            cwd=feedback_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+        render = subprocess.run(
+            [node_exe, "tests/test_admin_render.mjs"],
+            cwd=feedback_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(render.returncode, 0, render.stderr or render.stdout)
 
 
 if __name__ == "__main__":

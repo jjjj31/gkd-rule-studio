@@ -1,0 +1,66 @@
+{
+  "maxEnvJsonBytes": 4096,
+  "maxRecentErrors": 5,
+  "maxRecentErrorLength": 300,
+  "maxLayoutAuditItems": 10,
+  "allowedKeys": [
+    "webViewPackage",
+    "webViewVersion",
+    "webViewMajor",
+    "uaChromeMajor",
+    "viewportWidth",
+    "viewportHeight",
+    "devicePixelRatio",
+    "fontScale",
+    "densityDpi",
+    "smallestScreenWidthDp",
+    "appearance",
+    "cssSupports",
+    "recentErrors",
+    "layoutAudit"
+  ],
+  "appearanceKeys": [
+    "preset",
+    "colorMode",
+    "resolvedMode",
+    "font"
+  ],
+  "appearanceMaxTextLength": 40,
+  "cssSupportsKeys": [
+    "flexGap",
+    "inset",
+    "has",
+    "dvh",
+    "overflowClip"
+  ],
+  "layoutAuditKeys": [
+    "tag",
+    "className",
+    "width",
+    "height",
+    "scrollWidth",
+    "clientWidth"
+  ],
+  "limits": {
+    "webViewPackageMaxLength": 200,
+    "webViewVersionMaxLength": 100,
+    "webViewMajorMin": -1,
+    "webViewMajorMax": 10000,
+    "uaChromeMajorMin": -1,
+    "uaChromeMajorMax": 10000,
+    "viewportMin": 0,
+    "viewportMax": 20000,
+    "devicePixelRatioMin": 0,
+    "devicePixelRatioMax": 20,
+    "fontScaleMin": 0,
+    "fontScaleMax": 10,
+    "densityDpiMin": 0,
+    "densityDpiMax": 4000,
+    "smallestScreenWidthDpMin": 0,
+    "smallestScreenWidthDpMax": 10000,
+    "layoutAuditTagMaxLength": 40,
+    "layoutAuditClassNameMaxLength": 120,
+    "layoutAuditDimensionMin": 0,
+    "layoutAuditDimensionMax": 50000
+  }
+}
