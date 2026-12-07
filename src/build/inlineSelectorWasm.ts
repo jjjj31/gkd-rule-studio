@@ -30,7 +30,7 @@ function wrapLazyWasmHelper(
   let next = replaceRequired(
     code,
     `const ${moduleVar} = new WebAssembly.Module(`,
-    `let ${helpersVar};\nfunction ${getterName}() {\n  return (${helpersVar} ??= new WebAssembly.Instance(new WebAssembly.Module(`,
+    `let ${helpersVar};\nfunction ${getterName}() {\n  if (!${helpersVar}) {\n    ${helpersVar} = new WebAssembly.Instance(new WebAssembly.Module(`,
     `js-builtins ${moduleVar} 模块定义`,
   );
   next = replaceRequired(
@@ -38,7 +38,7 @@ function wrapLazyWasmHelper(
     new RegExp(
       `\\]\\)\\);\\r?\\nconst ${helpersVar} = new WebAssembly\\.Instance\\(${moduleVar}\\)\\.exports;`,
     ),
-    `]))).exports);\n}`,
+    `]))).exports;\n  }\n  return ${helpersVar};\n}`,
     `js-builtins ${helpersVar} 实例化`,
   );
   next = replaceRequired(

@@ -57,4 +57,55 @@ public class FeedbackDiagnosticsTest {
         assertTrue(crash.startsWith("java.lang.IllegalStateException: diagnostic test"));
         assertTrue(crash.contains("FeedbackDiagnosticsTest"));
     }
+
+    @Test
+    public void diagnosticsJsonIncludesWebViewAndDisplayMetricsFields() {
+        WebViewCompatHelper.WebViewVersionInfo webViewInfo = WebViewCompatHelper.resolveWebViewVersion(
+            "com.google.android.webview",
+            "119.0.6045.193",
+            ""
+        );
+        String json = FeedbackDiagnostics.diagnosticsJson(
+            "Xiaomi 22041211AC; Android 13 (SDK 33)",
+            "",
+            webViewInfo,
+            1.15f,
+            440,
+            320
+        );
+        assertEquals(
+            "{\"systemVersion\":\"Xiaomi 22041211AC; Android 13 (SDK 33)\""
+                + ",\"lastCrash\":\"\""
+                + ",\"webViewPackage\":\"com.google.android.webview\""
+                + ",\"webViewVersion\":\"119.0.6045.193\""
+                + ",\"webViewMajor\":119"
+                + ",\"fontScale\":1.15"
+                + ",\"densityDpi\":440"
+                + ",\"smallestScreenWidthDp\":320}",
+            json
+        );
+    }
+
+    @Test
+    public void diagnosticsJsonHandlesMissingWebViewAndInvalidMetricsSafely() {
+        String json = FeedbackDiagnostics.diagnosticsJson(
+            "Generic Phone; Android 7 (SDK 24)",
+            "",
+            null,
+            Float.NaN,
+            -10,
+            -1
+        );
+        assertEquals(
+            "{\"systemVersion\":\"Generic Phone; Android 7 (SDK 24)\""
+                + ",\"lastCrash\":\"\""
+                + ",\"webViewPackage\":\"\""
+                + ",\"webViewVersion\":\"\""
+                + ",\"webViewMajor\":-1"
+                + ",\"fontScale\":0"
+                + ",\"densityDpi\":0"
+                + ",\"smallestScreenWidthDp\":0}",
+            json
+        );
+    }
 }

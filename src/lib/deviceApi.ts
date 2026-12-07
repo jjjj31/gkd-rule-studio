@@ -23,8 +23,8 @@ import {
 
 interface RpcError {
   message: string;
-  code: number;
-  __error: true;
+  code: string | number;
+  __error?: true;
 }
 
 export type DeviceDiagnosticStatus = "pass" | "warn" | "fail" | "skip";
@@ -60,11 +60,26 @@ export interface DeviceApiClient {
   serverInfo: DeviceServerInfo;
   getSnapshots: () => Promise<DeviceSnapshotSummary[]>;
   getSnapshot: (id: number) => Promise<RawGkdSnapshot>;
+  deleteSnapshot: (id: number) => Promise<void>;
   getScreenshot: (id: number) => Promise<ArrayBuffer>;
   captureSnapshot: () => Promise<RawGkdSnapshot>;
   loadSnapshot: (id: number) => Promise<ParsedGkdSnapshot>;
   updateSubscription: (subscription: RawSubscriptionDraft | LibraryTestSubscription) => Promise<void>;
+  getLocalGroupNames?: (appId: string) => Promise<string[]>;
   appendLocalRules: (app: AppRuleDraft | SubscriptionApp) => Promise<LocalRulesAppendResponse>;
+}
+
+export interface RenamedRuleGroup {
+  from: string;
+  to: string;
+}
+
+export interface AppendLocalRulesUniqueResult<
+  T extends AppRuleDraft | SubscriptionApp = AppRuleDraft | SubscriptionApp,
+> {
+  result: LocalRulesAppendResponse;
+  app: T;
+  renamedGroups: RenamedRuleGroup[];
 }
 
 /**
@@ -100,6 +115,17 @@ export async function createDeviceApiClient(input: string): Promise<DeviceApiCli
     getSnapshot: async (id) => {
       return postJson<RawGkdSnapshot>(origin, "getSnapshot", { id });
     },
+    deleteSnapshot: async (id) => {
+      const response = await post(origin, "deleteSnapshot", { id });
+      try {
+        await assertJsonRpcOk(response, "deleteSnapshot");
+      } catch (cause) {
+        // GKD 对不存在的快照抛 SnapshotMissingOrDeleted（errorCode=SNAPSHOT_NOT_FOUND）。
+        // 删除的目标状态已经达成，按成功处理，避免批量删除时把「已删过」当成失败。
+        if (isSnapshotMissingOrDeleted(cause)) return;
+        throw cause;
+      }
+    },
     getScreenshot: async (id) => {
       return postBuffer(origin, "getScreenshot", { id });
     },
@@ -120,6 +146,28 @@ export async function createDeviceApiClient(input: string): Promise<DeviceApiCli
         }
       }
       await postJson(origin, "updateSubscription", subscription);
+    },
+    getLocalGroupNames: async (appId) => {
+      const trimmedId = typeof appId === "string" ? appId.trim() : "";
+      if (!trimmedId) return [];
+      const data: unknown = await postJson<unknown>(origin, "getRules", { subsId: -2 });
+      if (!data || typeof data !== "object") return [];
+      const subscription = (data as { subscription?: { apps?: unknown } }).subscription;
+      const apps = Array.isArray(subscription?.apps) ? subscription.apps : [];
+      const targetApp = apps.find(
+        (item): item is { id?: unknown; groups?: unknown } =>
+          Boolean(item) && typeof item === "object" && (item as { id?: unknown }).id === trimmedId,
+      );
+      if (!targetApp || !Array.isArray(targetApp.groups)) return [];
+      return targetApp.groups
+        .map((group) =>
+          group &&
+          typeof group === "object" &&
+          typeof (group as { name?: unknown }).name === "string"
+            ? (group as { name: string }).name.trim()
+            : "",
+        )
+        .filter(Boolean);
     },
     appendLocalRules: async (app) => {
       if (!isSupportedGkdApp(serverInfo.gkdAppInfo)) {
@@ -508,6 +556,179 @@ function formatError(cause: unknown): string {
   return String(cause);
 }
 
+/**
+ * 设备 JSON-RPC 业务错误。GKD 用 HTTP 200 + { code, message } 表示业务失败，
+ * 这里保留 errorCode，让调用方（如 deleteSnapshot）能按错误码分支处理。
+ */
+export class DeviceApiRpcError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code: string) {
+    super(message);
+    this.name = "DeviceApiRpcError";
+    this.code = code;
+  }
+}
+
+/**
+ * 删除快照时「快照已不存在」的判定。
+ * GKD 源码里 deleteSnapshot 对缺失快照抛 SnapshotMissingOrDeleted，其 errorCode 是
+ * SNAPSHOT_NOT_FOUND，文案由本地化资源提供；两路都检查，避免依赖单一语言。
+ */
+function isSnapshotMissingOrDeleted(cause: unknown): boolean {
+  if (!(cause instanceof Error)) return false;
+  const code = cause instanceof DeviceApiRpcError ? cause.code.trim().toUpperCase() : "";
+  const message = cause.message;
+  const text = `${code} ${message}`.toUpperCase();
+  return (
+    code === "SNAPSHOT_NOT_FOUND" ||
+    text.includes("SNAPSHOT_NOT_FOUND") ||
+    text.includes("SNAPSHOT_MISSING_OR_DELETED") ||
+    text.includes("SNAPSHOTMISSINGORDELETED") ||
+    (message.includes("快照") &&
+      (message.includes("不存在") || message.includes("已删除")))
+  );
+}
+
+/**
+ * 判定是否为 GKD `appendRules` 返回的「同应用下规则组重名」业务拒绝错误。
+ */
+export function isRuleNameDuplicateError(cause: unknown): boolean {
+  if (!(cause instanceof Error)) return false;
+  const code = cause instanceof DeviceApiRpcError ? cause.code.trim().toUpperCase() : "";
+  const message = cause.message;
+  const text = `${code} ${message}`.toUpperCase();
+  return (
+    code === "RULE_NAME_DUPLICATE" ||
+    text.includes("RULE_NAME_DUPLICATE") ||
+    text.includes("RULENAMEDUPLICATE") ||
+    message.includes("已存在同名") ||
+    /already exists/i.test(message)
+  );
+}
+
+function extractDuplicateGroupNames(message: string): string[] {
+  const names = new Set<string>();
+  const patterns = [/「([^」]+)」/g, /[“"]([^”"]+)[”"]/g];
+  for (const pattern of patterns) {
+    for (const match of message.matchAll(pattern)) {
+      const name = match[1]?.trim();
+      if (name) names.add(name);
+    }
+  }
+  return [...names];
+}
+
+async function refreshKnownGroupNames(
+  client: Pick<DeviceApiClient, "getLocalGroupNames">,
+  appId: string,
+  knownNames: Set<string>,
+): Promise<string[] | null> {
+  if (typeof client.getLocalGroupNames !== "function") return null;
+  try {
+    const existing = await client.getLocalGroupNames(appId);
+    const names: string[] = [];
+    for (const name of existing) {
+      const trimmed = name.trim();
+      if (trimmed) {
+        knownNames.add(trimmed);
+        names.push(trimmed);
+      }
+    }
+    return names;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 针对同一应用下的规则组名称去重：若目标名称已存在，自动顺延为 `名称 (2)`、`名称 (3)`。
+ */
+export function deduplicateAppGroupNames<T extends AppRuleDraft | SubscriptionApp>(
+  app: T,
+  existingNames: Iterable<string>,
+): { app: T; renamedGroups: RenamedRuleGroup[] } {
+  const used = new Set<string>();
+  for (const name of existingNames) {
+    const trimmed = name.trim();
+    if (trimmed) used.add(trimmed);
+  }
+
+  const renamedGroups: RenamedRuleGroup[] = [];
+  const nextGroups = app.groups.map((group) => {
+    const originalName = typeof group.name === "string" ? group.name.trim() : "";
+    const baseName = originalName || "自动生成规则";
+    let candidate = baseName;
+
+    if (used.has(candidate)) {
+      const stem = baseName.replace(/\s*\(\d+\)$/, "").trim() || baseName;
+      let seq = 2;
+      while (used.has(`${stem} (${seq})`)) {
+        seq += 1;
+      }
+      candidate = `${stem} (${seq})`;
+      renamedGroups.push({ from: originalName || baseName, to: candidate });
+    }
+
+    used.add(candidate);
+    return candidate === group.name ? group : { ...group, name: candidate };
+  });
+
+  return {
+    app: { ...app, groups: nextGroups } as T,
+    renamedGroups,
+  };
+}
+
+/**
+ * 导入 GKD 本地规则前先查询已有规则组名并自动消歧重名；若遇到竞态重名拒绝则顺延序号重试。
+ */
+export async function appendLocalRulesWithUniqueNames<
+  T extends AppRuleDraft | SubscriptionApp,
+>(
+  client: Pick<DeviceApiClient, "appendLocalRules" | "getLocalGroupNames">,
+  app: T,
+): Promise<AppendLocalRulesUniqueResult<T>> {
+  const knownNames = new Set<string>();
+  // 旧版或测试桩未实现 getRules 时直接跳过预检，走下方重名兜底。
+  await refreshKnownGroupNames(client, app.id, knownNames);
+
+  let prepared = deduplicateAppGroupNames(app, knownNames);
+  const maxAttempts = 5;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      const result = await client.appendLocalRules(prepared.app);
+      return {
+        result,
+        app: prepared.app,
+        renamedGroups: prepared.renamedGroups,
+      };
+    } catch (cause) {
+      if (!isRuleNameDuplicateError(cause) || attempt === maxAttempts - 1) {
+        throw cause;
+      }
+      const refreshed = await refreshKnownGroupNames(client, app.id, knownNames);
+      const conflicts = extractDuplicateGroupNames(
+        cause instanceof Error ? cause.message : String(cause),
+      );
+      if (conflicts.length > 0) {
+        // 只把错误消息点名的冲突组加入 knownNames，避免同批未冲突组被顺延。
+        for (const name of conflicts) knownNames.add(name);
+      } else if (!refreshed || refreshed.length === 0) {
+        // 无法定位冲突组时保守回退，至少保证下一次尝试不会提交完全相同的一组名称。
+        for (const group of prepared.app.groups) {
+          const trimmed = typeof group.name === "string" ? group.name.trim() : "";
+          if (trimmed) knownNames.add(trimmed);
+        }
+      }
+      prepared = deduplicateAppGroupNames(app, knownNames);
+    }
+  }
+
+  throw new Error("导入本地规则失败：规则组名称冲突");
+}
+
 async function assertJsonRpcOk(response: Response, name: string): Promise<void> {
   await assertOk(response, name);
 
@@ -518,7 +739,10 @@ async function assertJsonRpcOk(response: Response, name: string): Promise<void> 
   const clone = response.clone();
   const value = (await clone.json().catch(() => null)) as RpcError | null;
   if (value?.__error || (value && "code" in value && "message" in value)) {
-    throw new Error(value.message || `设备接口错误: ${name}`);
+    throw new DeviceApiRpcError(
+      value.message || `设备接口错误: ${name}`,
+      value.code === undefined || value.code === null ? "" : String(value.code),
+    );
   }
 }
 

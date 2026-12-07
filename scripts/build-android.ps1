@@ -112,7 +112,7 @@ try {
         Set-Location -LiteralPath $androidRoot
         $gradleTasks = @('testDebugUnitTest')
         if ($Task -eq 'Build') { $gradleTasks += 'assembleDebug' }
-        & .\gradlew.bat @gradleTasks "-Dorg.gradle.java.home=$JavaHome" --console=plain
+        & .\gradlew.bat @gradleTasks "-Dorg.gradle.java.home=$JavaHome" --console=plain --no-daemon
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         if ($Task -eq 'Build') {
             $apk = Join-Path $repoRoot 'android/app/build/outputs/apk/debug/app-debug.apk'

@@ -3,6 +3,7 @@ import JSON5 from "json5";
 import type { ParsedGkdSnapshot } from "../types/gkdSnapshot";
 import type { RuleSettings } from "../types/ruleDraft";
 import { isDynamicActivityId } from "./countdownText";
+import { readMirroredPref, writeMirroredPref } from "./nativePrefs";
 
 export interface CustomScenario {
   id: string;
@@ -108,7 +109,7 @@ export function buildCustomScenarioPrompt(snapshot: ParsedGkdSnapshot | null): s
 
 export function loadCustomScenarios(): CustomScenario[] {
   try {
-    const raw = localStorage.getItem(CUSTOM_SCENARIO_STORAGE_KEY);
+    const raw = readMirroredPref(CUSTOM_SCENARIO_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -119,7 +120,7 @@ export function loadCustomScenarios(): CustomScenario[] {
 }
 
 export function saveCustomScenarios(scenarios: CustomScenario[]): void {
-  localStorage.setItem(CUSTOM_SCENARIO_STORAGE_KEY, JSON.stringify(scenarios));
+  writeMirroredPref(CUSTOM_SCENARIO_STORAGE_KEY, JSON.stringify(scenarios));
 }
 
 export function parseCustomScenario(

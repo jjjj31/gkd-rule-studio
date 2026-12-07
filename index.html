@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>GKD Rule Studio</title>
     <script>
       (function () {
@@ -78,6 +78,252 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      (function () {
+        var MIN_CHROME = 74;
+        var BOOT_TIMEOUT_MS = 8000;
+        var fallbackShown = false;
+        var bootErrors = [];
+        var errorTimer = null;
+
+        function isMounted() {
+          if (window.__GkdAppMounted) return true;
+          var root = document.getElementById("root");
+          return Boolean(
+            root &&
+              (root.getAttribute("data-gkd-mounted") === "1" ||
+                (root.childNodes && root.childNodes.length > 0)),
+          );
+        }
+
+        function detectWebViewInfo() {
+          var info = {
+            packageName: "",
+            versionName: "",
+            chromiumMajor: -1,
+          };
+          try {
+            var bridge = window.GkdAndroidBridge;
+            if (bridge && typeof bridge.getWebViewCompatInfo === "function") {
+              var raw = bridge.getWebViewCompatInfo();
+              if (raw) {
+                var parsed = JSON.parse(raw);
+                if (parsed) {
+                  info.packageName = parsed.packageName || "";
+                  info.versionName = parsed.versionName || "";
+                  if (typeof parsed.chromiumMajor === "number") {
+                    info.chromiumMajor = parsed.chromiumMajor;
+                  }
+                }
+              }
+            }
+          } catch (_) {}
+          if (info.chromiumMajor <= 0) {
+            try {
+              var ua = navigator.userAgent || "";
+              var m = /(?:Chrome|Chromium)\/(\d{1,4})/i.exec(ua);
+              if (m && m[1]) {
+                info.chromiumMajor = parseInt(m[1], 10) || -1;
+                if (!info.versionName) info.versionName = "Chrome/" + m[1];
+              }
+            } catch (_) {}
+          }
+          return info;
+        }
+
+        function copyText(text, onDone) {
+          try {
+            var bridge = window.GkdAndroidBridge;
+            if (bridge && typeof bridge.copyToClipboard === "function") {
+              bridge.copyToClipboard(text);
+              onDone(true);
+              return;
+            }
+          } catch (_) {}
+          try {
+            var area = document.createElement("textarea");
+            area.value = text;
+            area.setAttribute("readonly", "readonly");
+            area.style.position = "fixed";
+            area.style.left = "-9999px";
+            document.body.appendChild(area);
+            area.select();
+            var ok = document.execCommand && document.execCommand("copy");
+            document.body.removeChild(area);
+            onDone(Boolean(ok));
+          } catch (_) {
+            onDone(false);
+          }
+        }
+
+        function showBootFallback(reason) {
+          if (fallbackShown || isMounted()) return;
+          fallbackShown = true;
+          if (errorTimer) {
+            clearTimeout(errorTimer);
+            errorTimer = null;
+          }
+
+          var info = detectWebViewInfo();
+          var dark =
+            document.documentElement &&
+            document.documentElement.getAttribute("data-mode") === "dark";
+          var bg = dark ? "#111318" : "#f7f9fc";
+          var cardBg = dark ? "#1a1e26" : "#ffffff";
+          var fg = dark ? "#e5e7eb" : "#1f2937";
+          var muted = dark ? "#9ca3af" : "#4b5563";
+          var border = dark ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.12)";
+          var accent = dark ? "#8ab4f8" : "#1a73e8";
+
+          var versionText =
+            info.chromiumMajor > 0
+              ? "Chromium " +
+                info.chromiumMajor +
+                (info.versionName ? "（" + info.versionName + "）" : "")
+              : info.versionName || "未知版本";
+          var diagLines = [
+            "GKD Rule Studio 启动兜底诊断",
+            "触发原因: " + (reason || "应用脚本未能在限定时间内完成挂载"),
+            "WebView 包名: " + (info.packageName || "unknown"),
+            "WebView 版本: " + versionText,
+            "最低要求: Chromium " + MIN_CHROME,
+            "UA: " + (navigator.userAgent || "unknown"),
+          ];
+          if (bootErrors.length > 0) {
+            diagLines.push("捕获异常: " + bootErrors.join(" | "));
+          }
+          var diagText = diagLines.join("\n");
+
+          var container = document.createElement("div");
+          container.id = "gkd-boot-fallback";
+          container.setAttribute("role", "alert");
+          container.style.cssText =
+            "position:fixed;top:0;left:0;right:0;bottom:0;z-index:99999;overflow:auto;" +
+            "box-sizing:border-box;padding:20px;background:" +
+            bg +
+            ";color:" +
+            fg +
+            ";font-family:Roboto,system-ui,-apple-system,sans-serif;";
+
+          var card = document.createElement("div");
+          card.style.cssText =
+            "max-width:460px;margin:24px auto;padding:20px;border-radius:16px;" +
+            "background:" +
+            cardBg +
+            ";border:1px solid " +
+            border +
+            ";box-sizing:border-box;";
+
+          var h1 = document.createElement("h1");
+          h1.style.cssText = "margin:0 0 10px;font-size:18px;line-height:1.35;";
+          h1.textContent = "页面未能正常启动";
+          card.appendChild(h1);
+
+          var lead = document.createElement("p");
+          lead.style.cssText =
+            "margin:0 0 12px;font-size:13px;line-height:1.6;color:" + muted + ";";
+          lead.textContent =
+            "当前系统 WebView 为 " +
+            versionText +
+            "，本应用需要 Chromium " +
+            MIN_CHROME +
+            " 及以上版本。请前往应用商店或系统更新升级「Android System WebView」后重新打开。";
+          card.appendChild(lead);
+
+          var pre = document.createElement("pre");
+          pre.style.cssText =
+            "margin:0 0 14px;padding:10px;border-radius:10px;font-size:12px;" +
+            "line-height:1.5;white-space:pre-wrap;word-break:break-all;" +
+            "border:1px solid " +
+            border +
+            ";color:" +
+            muted +
+            ";";
+          pre.textContent = diagText;
+          card.appendChild(pre);
+
+          var actions = document.createElement("div");
+          actions.style.cssText = "display:block;";
+
+          var reloadBtn = document.createElement("button");
+          reloadBtn.type = "button";
+          reloadBtn.textContent = "重新加载";
+          reloadBtn.style.cssText =
+            "margin:0 10px 8px 0;padding:9px 16px;border-radius:10px;border:0;font-size:13px;font-weight:600;" +
+            "background:" +
+            accent +
+            ";color:#ffffff;cursor:pointer;";
+          reloadBtn.onclick = function () {
+            window.location.reload();
+          };
+          actions.appendChild(reloadBtn);
+
+          var copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.textContent = "复制诊断信息";
+          copyBtn.style.cssText =
+            "margin:0 0 8px 0;padding:9px 16px;border-radius:10px;border:1px solid " +
+            border +
+            ";background:transparent;color:" +
+            fg +
+            ";font-size:13px;font-weight:600;cursor:pointer;";
+          var statusEl = document.createElement("p");
+          statusEl.style.cssText =
+            "margin:10px 0 0;font-size:12px;min-height:16px;color:" + muted + ";";
+          copyBtn.onclick = function () {
+            copyText(diagText, function (ok) {
+              statusEl.textContent = ok
+                ? "诊断信息已复制，可粘贴反馈给开发者。"
+                : "复制失败，请截屏保存上方诊断内容。";
+            });
+          };
+          actions.appendChild(copyBtn);
+
+          card.appendChild(actions);
+          card.appendChild(statusEl);
+          container.appendChild(card);
+
+          if (document.body) {
+            document.body.appendChild(container);
+          }
+        }
+
+        window.__GkdShowBootFallback = showBootFallback;
+
+        window.addEventListener("error", function (event) {
+          if (isMounted()) return;
+          var msg =
+            event && event.message
+              ? String(event.message)
+              : "脚本加载或解析失败";
+          if (bootErrors.length < 5) bootErrors.push(msg.slice(0, 240));
+          if (!errorTimer) {
+            errorTimer = setTimeout(function () {
+              showBootFallback("启动脚本报错：" + bootErrors[0]);
+            }, 600);
+          }
+        });
+
+        window.addEventListener("unhandledrejection", function (event) {
+          if (isMounted()) return;
+          var reason = event && event.reason ? String(event.reason) : "异步启动异常";
+          if (bootErrors.length < 5) bootErrors.push(reason.slice(0, 240));
+        });
+
+        setTimeout(function () {
+          if (!isMounted()) {
+            showBootFallback("应用超过 8 秒未完成渲染挂载");
+          }
+        }, BOOT_TIMEOUT_MS);
+      })();
+    </script>
+    <script nomodule>
+      if (window.__GkdShowBootFallback) {
+        window.__GkdShowBootFallback(
+          "当前系统 WebView 不支持 ES Module（需要 Chromium 74+）",
+        );
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

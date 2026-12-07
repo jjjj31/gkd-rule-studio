@@ -141,6 +141,77 @@
   window.addEventListener("resize", requestFx);
   onScrollFx();
 
+  /* ================= 61 秒实机演示影院 ================= */
+  const keynoteVideo = document.getElementById("keynoteVideo");
+  const cinemaPlayBtn = document.getElementById("cinemaPlayBtn");
+  const chapButtons = [...document.querySelectorAll("#cinemaChapters .chap-btn")];
+
+  if (keynoteVideo) {
+    let pendingSeek = null;
+
+    const syncPlayOverlay = () => {
+      const playing = !keynoteVideo.paused && !keynoteVideo.ended;
+      cinemaPlayBtn?.classList.toggle("is-hidden", playing);
+      if (playing) keynoteVideo.controls = true;
+    };
+
+    const seekAndPlay = (targetSec) => {
+      keynoteVideo.controls = true;
+      const doSeek = () => {
+        try {
+          keynoteVideo.currentTime = targetSec;
+        } catch {}
+        keynoteVideo.play().catch(() => {});
+      };
+      if (keynoteVideo.readyState >= 1) {
+        doSeek();
+      } else {
+        pendingSeek = targetSec;
+        keynoteVideo.load();
+      }
+    };
+
+    keynoteVideo.addEventListener("loadedmetadata", () => {
+      if (pendingSeek !== null) {
+        const target = pendingSeek;
+        pendingSeek = null;
+        try {
+          keynoteVideo.currentTime = target;
+        } catch {}
+        keynoteVideo.play().catch(() => {});
+      }
+    });
+
+    cinemaPlayBtn?.addEventListener("click", () => {
+      keynoteVideo.controls = true;
+      keynoteVideo.play().catch(() => {});
+    });
+    keynoteVideo.addEventListener("play", syncPlayOverlay);
+    keynoteVideo.addEventListener("pause", syncPlayOverlay);
+    keynoteVideo.addEventListener("ended", () => {
+      cinemaPlayBtn?.classList.remove("is-hidden");
+    });
+
+    const syncChapter = () => {
+      const t = keynoteVideo.currentTime || 0;
+      let activeIdx = 0;
+      chapButtons.forEach((btn, i) => {
+        const s = Number(btn.dataset.seek || 0);
+        if (t >= s - 0.15) activeIdx = i;
+      });
+      chapButtons.forEach((btn, i) => btn.classList.toggle("active", i === activeIdx));
+    };
+    keynoteVideo.addEventListener("timeupdate", syncChapter);
+
+    chapButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = Number(btn.dataset.seek || 0);
+        seekAndPlay(target);
+        chapButtons.forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+  }
+
   /* ================= 在线体验 ================= */
   const SCENES = {
     splash: {

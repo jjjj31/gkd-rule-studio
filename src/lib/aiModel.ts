@@ -21,8 +21,33 @@ import {
   formatGkdRuleValidationIssues,
 } from "./gkdRuleValidation";
 import { AI_RULE_OUTPUT_CONTRACT, AI_RULE_OUTPUT_EXAMPLE } from "./aiRuleContract";
+import {
+  readMirroredPref,
+  removeMirroredPref,
+  writeMirroredPref,
+} from "./nativePrefs";
+import { redactSecrets } from "./secretRedaction";
 
 export type AiMode = "single" | "flow";
+
+/** 思考档位：none 跟随服务端不主动发送，off 显式关闭，其余为强度。 */
+export type AiThinkingLevel = "none" | "off" | "low" | "medium" | "high";
+
+export const AI_THINKING_LEVEL_OPTIONS: ReadonlyArray<{
+  value: AiThinkingLevel;
+  label: string;
+}> = [
+  { value: "none", label: "跟随默认（不发送）" },
+  { value: "off", label: "关闭思考" },
+  { value: "low", label: "低" },
+  { value: "medium", label: "中" },
+  { value: "high", label: "高" },
+];
+
+export type AiMaxTokensField =
+  | "auto"
+  | "max_tokens"
+  | "max_completion_tokens";
 
 export type AiFeedbackResult =
   | "success"
@@ -38,6 +63,15 @@ export interface AiModelConfig {
   temperature: number;
   timeoutMs: number;
   supportsMultimodal: boolean;
+  thinkingLevel: AiThinkingLevel;
+  /** 当前输出上限；遇 finish_reason=length 时尝试翻倍。 */
+  maxTokens: number;
+  /** 服务端拒收后学到的上限；0 表示尚未学到。 */
+  maxTokensCeiling: number;
+  /** 输出上限字段名；auto 按模型家族选择。 */
+  maxTokensField: AiMaxTokensField;
+  /** 服务端拒收思考参数后置为 true，后续请求不再发送思考字段。 */
+  thinkingUnsupported: boolean;
 }
 
 export interface AiModelProfile {
@@ -162,6 +196,8 @@ export interface RequestAiCandidatesInput {
   config: AiModelConfig;
   messages: AiChatMessage[];
   onDebugLog?: (line: string) => void;
+  /** 仅在请求成功后才回调，用于把自愈后的参数写回对应模型配置。 */
+  onConfigAdjusted?: (patch: Partial<AiModelConfig>) => void;
 }
 
 export interface AiRequestPayload {
@@ -214,6 +250,7 @@ export class AiCandidateParseError extends Error {
 
 interface ChatCompletionResponse {
   choices?: Array<{
+    finish_reason?: string;
     message?: {
       content?: string;
       reasoning_content?: string;
@@ -222,9 +259,17 @@ interface ChatCompletionResponse {
   }>;
   output_text?: string;
   content?: string;
-  error?: {
-    message?: string;
-  };
+  error?:
+    | string
+    | {
+        message?: string;
+        code?: string | number;
+        type?: string;
+        param?: string;
+        detail?: string;
+        error?: string;
+      };
+  message?: string;
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;
@@ -244,10 +289,19 @@ const DEFAULT_CONFIG: AiModelConfig = {
   temperature: 0.2,
   timeoutMs: 120000,
   supportsMultimodal: false,
+  thinkingLevel: "none",
+  maxTokens: 16384,
+  maxTokensCeiling: 0,
+  maxTokensField: "auto",
+  thinkingUnsupported: false,
 };
 
 const MIN_GENERATION_TIMEOUT_MS = 120000;
-const AI_MAX_TOKENS = 8192;
+const AI_DEFAULT_MAX_TOKENS = 16384;
+const AI_FALLBACK_MAX_TOKENS = 8192;
+const AI_MIN_MAX_TOKENS = 1024;
+const AI_MAX_MAX_TOKENS = 131072;
+const AI_MAX_SELF_HEAL_ATTEMPTS = 8;
 const MAX_COMPACT_TREE_LINES = 65;
 const MAX_COMPACT_FLOW_STEP_TREE_LINES = 35;
 const MAX_COMPACT_PROMPT_CHARS = 18000;
@@ -258,7 +312,7 @@ export function loadAiConfig(): AiModelConfig {
   const active = getActiveAiProfile(store);
   if (active) return active.config;
 
-  const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
+  const raw = readMirroredPref(CONFIG_STORAGE_KEY);
   if (!raw) return DEFAULT_CONFIG;
   try {
     return normalizeAiConfig(JSON.parse(raw) as Partial<AiModelConfig>);
@@ -269,17 +323,17 @@ export function loadAiConfig(): AiModelConfig {
 
 export function saveAiConfig(config: AiModelConfig): void {
   const normalized = normalizeAiConfig(config);
-  localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(normalized));
+  writeMirroredPref(CONFIG_STORAGE_KEY, JSON.stringify(normalized));
   saveAiProfileStore(upsertAiProfile(loadAiProfileStore(), createAiProfile(normalized)));
 }
 
 export function clearAiConfig(): void {
-  localStorage.removeItem(CONFIG_STORAGE_KEY);
-  localStorage.removeItem(PROFILE_STORAGE_KEY);
+  removeMirroredPref(CONFIG_STORAGE_KEY);
+  removeMirroredPref(PROFILE_STORAGE_KEY);
 }
 
 export function loadAiProfileStore(): AiModelProfileStore {
-  const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+  const raw = readMirroredPref(PROFILE_STORAGE_KEY);
   if (raw) {
     try {
       return normalizeAiProfileStore(JSON.parse(raw) as Partial<AiModelProfileStore>);
@@ -288,7 +342,7 @@ export function loadAiProfileStore(): AiModelProfileStore {
     }
   }
 
-  const legacyRaw = localStorage.getItem(CONFIG_STORAGE_KEY);
+  const legacyRaw = readMirroredPref(CONFIG_STORAGE_KEY);
   if (!legacyRaw) {
     const profile = createAiProfile(DEFAULT_CONFIG);
     return { activeId: profile.id, profiles: [profile] };
@@ -305,10 +359,10 @@ export function loadAiProfileStore(): AiModelProfileStore {
 
 export function saveAiProfileStore(store: AiModelProfileStore): void {
   const normalized = normalizeAiProfileStore(store);
-  localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(normalized));
+  writeMirroredPref(PROFILE_STORAGE_KEY, JSON.stringify(normalized));
   const active = getActiveAiProfile(normalized);
   if (active) {
-    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(active.config));
+    writeMirroredPref(CONFIG_STORAGE_KEY, JSON.stringify(active.config));
   }
 }
 
@@ -328,8 +382,10 @@ export function createAiProfile(
 export function upsertAiProfile(
   store: AiModelProfileStore,
   profile: AiModelProfile,
+  options: { activate?: boolean } = {},
 ): AiModelProfileStore {
   const normalizedProfile = normalizeAiProfile(profile);
+  const activate = options.activate !== false;
   const nextProfiles = store.profiles.some((item) => item.id === normalizedProfile.id)
     ? store.profiles.map((item) =>
         item.id === normalizedProfile.id ? normalizedProfile : item,
@@ -337,7 +393,9 @@ export function upsertAiProfile(
     : [...store.profiles, normalizedProfile];
 
   return normalizeAiProfileStore({
-    activeId: normalizedProfile.id,
+    activeId: activate
+      ? normalizedProfile.id
+      : store.activeId || normalizedProfile.id,
     profiles: nextProfiles,
   });
 }
@@ -393,6 +451,32 @@ export function normalizeAiConfig(input: Partial<AiModelConfig>): AiModelConfig 
       ? Math.min(300000, Math.max(5000, Math.round(input.timeoutMs)))
       : DEFAULT_CONFIG.timeoutMs;
   const supportsMultimodal = input.supportsMultimodal === true;
+  const thinkingLevel: AiThinkingLevel =
+    input.thinkingLevel === "none" ||
+    input.thinkingLevel === "off" ||
+    input.thinkingLevel === "low" ||
+    input.thinkingLevel === "medium" ||
+    input.thinkingLevel === "high"
+      ? input.thinkingLevel
+      : DEFAULT_CONFIG.thinkingLevel;
+  const maxTokens = clampMaxTokens(
+    typeof input.maxTokens === "number" && Number.isFinite(input.maxTokens)
+      ? input.maxTokens
+      : DEFAULT_CONFIG.maxTokens,
+  );
+  const maxTokensCeiling =
+    typeof input.maxTokensCeiling === "number" &&
+    Number.isFinite(input.maxTokensCeiling) &&
+    input.maxTokensCeiling > 0
+      ? clampMaxTokens(input.maxTokensCeiling)
+      : 0;
+  const maxTokensField: AiMaxTokensField =
+    input.maxTokensField === "max_tokens" ||
+    input.maxTokensField === "max_completion_tokens" ||
+    input.maxTokensField === "auto"
+      ? input.maxTokensField
+      : DEFAULT_CONFIG.maxTokensField;
+  const thinkingUnsupported = input.thinkingUnsupported === true;
 
   return {
     baseURL,
@@ -401,7 +485,137 @@ export function normalizeAiConfig(input: Partial<AiModelConfig>): AiModelConfig 
     temperature,
     timeoutMs,
     supportsMultimodal,
+    thinkingLevel,
+    maxTokens,
+    maxTokensCeiling,
+    maxTokensField,
+    thinkingUnsupported,
   };
+}
+
+function clampMaxTokens(value: number): number {
+  return Math.min(
+    AI_MAX_MAX_TOKENS,
+    Math.max(AI_MIN_MAX_TOKENS, Math.round(value)),
+  );
+}
+
+function effectiveMaxTokens(config: AiModelConfig): number {
+  return config.maxTokensCeiling > 0
+    ? Math.min(config.maxTokens, config.maxTokensCeiling)
+    : config.maxTokens;
+}
+
+export function pickAiAutoTunePatch(
+  patch: Partial<AiModelConfig>,
+): Partial<AiModelConfig> {
+  const result: Partial<AiModelConfig> = {};
+  if (patch.maxTokens !== undefined) result.maxTokens = patch.maxTokens;
+  if (patch.maxTokensCeiling !== undefined) {
+    result.maxTokensCeiling = patch.maxTokensCeiling;
+  }
+  if (patch.maxTokensField !== undefined) {
+    result.maxTokensField = patch.maxTokensField;
+  }
+  if (patch.thinkingUnsupported !== undefined) {
+    result.thinkingUnsupported = patch.thinkingUnsupported;
+  }
+  return result;
+}
+
+export function isSameAiModelTarget(
+  a: AiModelConfig,
+  b: AiModelConfig,
+): boolean {
+  const normA = normalizeAiConfig(a);
+  const normB = normalizeAiConfig(b);
+  return normA.baseURL === normB.baseURL && normA.model === normB.model;
+}
+
+/**
+ * 后台自适应调参持久化到目标档案：原地更新而不强切当前 activeId，并在目标改变时跳过写回。
+ */
+export function applyAiProfileAutoTune(
+  store: AiModelProfileStore,
+  targetProfileId: string,
+  originConfig: AiModelConfig,
+  patch: Partial<AiModelConfig>,
+): {
+  store: AiModelProfileStore;
+  updatedProfile: AiModelProfile | null;
+  skippedReason?: "empty-patch" | "profile-missing" | "target-changed";
+} {
+  const autoTunePatch = pickAiAutoTunePatch(patch);
+  if (Object.keys(autoTunePatch).length === 0) {
+    return { store, updatedProfile: null, skippedReason: "empty-patch" };
+  }
+  const targetProfile = store.profiles.find((item) => item.id === targetProfileId);
+  if (!targetProfile) {
+    return { store, updatedProfile: null, skippedReason: "profile-missing" };
+  }
+  if (!isSameAiModelTarget(targetProfile.config, originConfig)) {
+    return { store, updatedProfile: null, skippedReason: "target-changed" };
+  }
+  const updatedProfile: AiModelProfile = {
+    ...targetProfile,
+    config: normalizeAiConfig({
+      ...targetProfile.config,
+      ...autoTunePatch,
+    }),
+  };
+  return {
+    store: upsertAiProfile(store, updatedProfile, { activate: false }),
+    updatedProfile,
+  };
+}
+
+/**
+ * 保存配置弹窗草稿时合并持久档案：切换目标则重置自愈状态；目标未变则保留后台刚学会的自愈参数。
+ */
+export function mergeSavedAiProfileConfig(
+  previous: AiModelConfig | undefined,
+  draft: AiModelConfig,
+): AiModelConfig {
+  if (!previous) return normalizeAiConfig(draft);
+  const prevNorm = normalizeAiConfig(previous);
+  const next = withAiProfileModelChange(prevNorm, draft);
+  if (next.baseURL !== prevNorm.baseURL || next.model !== prevNorm.model) {
+    return next;
+  }
+  return normalizeAiConfig({
+    ...next,
+    maxTokens: prevNorm.maxTokens,
+    maxTokensCeiling: prevNorm.maxTokensCeiling,
+    maxTokensField: prevNorm.maxTokensField,
+    thinkingUnsupported:
+      next.thinkingLevel !== prevNorm.thinkingLevel
+        ? false
+        : prevNorm.thinkingUnsupported,
+  });
+}
+
+/**
+ * 用户改动 Base URL 或模型名时，旧的输出上限记忆不再可信，清空后重新试探。
+ */
+export function withAiProfileModelChange(
+  previous: AiModelConfig,
+  next: AiModelConfig,
+): AiModelConfig {
+  const normalized = normalizeAiConfig(next);
+  const before = normalizeAiConfig(previous);
+  if (
+    normalized.baseURL !== before.baseURL ||
+    normalized.model !== before.model
+  ) {
+    return {
+      ...normalized,
+      maxTokens: AI_DEFAULT_MAX_TOKENS,
+      maxTokensCeiling: 0,
+      maxTokensField: "auto",
+      thinkingUnsupported: false,
+    };
+  }
+  return normalized;
 }
 
 export function withAiGenerationTimeout(config: AiModelConfig): AiModelConfig {
@@ -412,10 +626,232 @@ export function withAiGenerationTimeout(config: AiModelConfig): AiModelConfig {
   };
 }
 
+const ZERO_WIDTH_PATTERN = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+function normalizeUrlCharacters(value: string): string {
+  return value
+    .replace(ZERO_WIDTH_PATTERN, "")
+    .replace(/[\uFF01-\uFF5E]/g, (char) =>
+      String.fromCharCode(char.charCodeAt(0) - 0xfee0),
+    )
+    .replace(/\u3000/g, " ")
+    .trim();
+}
+
+function collapseDuplicateVersionSegments(path: string): string {
+  return path.replace(/\/+(v\d+(?:beta)?)(?:\/+\1)+(?=\/|$)/gi, "/$1");
+}
+
+const VENDOR_BASE_PATHS: ReadonlyArray<{
+  matches: (host: string) => boolean;
+  path: string;
+}> = [
+  {
+    matches: (host) => host === "open.bigmodel.cn",
+    path: "/api/paas/v4",
+  },
+  {
+    matches: (host) => host.endsWith(".volces.com") || host === "volces.com",
+    path: "/api/v3",
+  },
+  {
+    matches: (host) => host === "dashscope.aliyuncs.com",
+    path: "/compatible-mode/v1",
+  },
+  {
+    matches: (host) => host === "generativelanguage.googleapis.com",
+    path: "/v1beta/openai",
+  },
+  {
+    matches: (host) => host === "openrouter.ai" || host.endsWith(".openrouter.ai"),
+    path: "/api/v1",
+  },
+  {
+    matches: (host) => host === "api.groq.com",
+    path: "/openai/v1",
+  },
+  {
+    matches: (host) => host === "api.fireworks.ai",
+    path: "/inference/v1",
+  },
+  {
+    matches: (host) => host === "api.perplexity.ai",
+    path: "",
+  },
+  {
+    matches: (host) =>
+      host === "api.openai.com" ||
+      host === "api.deepseek.com" ||
+      host === "api.moonshot.cn" ||
+      host === "api.siliconflow.cn" ||
+      host === "api.mistral.ai" ||
+      host === "api.x.ai" ||
+      host === "api.together.xyz",
+    path: "/v1",
+  },
+];
+
+/**
+ * 清洗用户粘贴的 Base URL：全角/零宽字符、重复版本段、常见厂商默认路径。
+ * 返回不带尾部斜杠、也不带 /chat/completions 的 Base URL。
+ */
+export function normalizeAiBaseUrl(baseURL: string): string {
+  let value = normalizeUrlCharacters(baseURL);
+  if (!value) return "";
+  if (
+    /^[a-z][a-z0-9+.-]*:\/\//i.test(value) &&
+    !/^https?:\/\//i.test(value)
+  ) {
+    throw new Error("Base URL 仅支持 http(s) 协议");
+  }
+  if (!/^https?:\/\//i.test(value)) {
+    const hostPart = value.startsWith("[")
+      ? value.slice(1, value.indexOf("]"))
+      : (value.split(/[/:?#]/)[0] ?? "");
+    const isLocalHost =
+      /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|::1)$/i.test(hostPart);
+    value = `${isLocalHost ? "http" : "https"}://${value}`;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("Base URL 格式不正确，请填写完整的 http(s) 地址");
+  }
+
+  const host = url.hostname.toLowerCase();
+  let path = collapseDuplicateVersionSegments(
+    url.pathname.replace(/\/{2,}/g, "/").replace(/\/+$/g, ""),
+  );
+
+  if (
+    host === "api.anthropic.com" ||
+    /(^|\/)anthropic(\/|$)/i.test(path) ||
+    /\/messages$/i.test(path)
+  ) {
+    throw new Error(
+      "检测到 Anthropic 原生接口路径（/messages 或 /anthropic）。本工具仅支持 OpenAI 兼容的 /chat/completions，请改填 .../v1 或服务商的 compatible-mode 地址。",
+    );
+  }
+  if (/\/responses$/i.test(path)) {
+    throw new Error(
+      "检测到 OpenAI Responses 端点（/responses）。请把 Base URL 改为 .../v1，本工具使用 /chat/completions。",
+    );
+  }
+
+  if (!path) {
+    path = "/";
+  }
+
+  if (!/\/chat\/completions$/i.test(path)) {
+    const vendor = VENDOR_BASE_PATHS.find((item) => item.matches(host));
+    if (vendor) {
+      if (path === "/") {
+        path = vendor.path || "/";
+      } else if (
+        vendor.path &&
+        /^\/(?:v\d+(?:beta)?|api|openai|compatible-mode)$/i.test(path)
+      ) {
+        path = vendor.path;
+      }
+    } else if (path === "/") {
+      path = "/v1";
+    }
+  }
+
+  path = collapseDuplicateVersionSegments(path);
+  url.pathname = path;
+  url.search = "";
+  url.hash = "";
+  return url.toString().replace(/\/+$/g, "");
+}
+
 export function buildChatCompletionsUrl(baseURL: string): string {
-  const normalized = baseURL.trim().replace(/\/+$/g, "");
-  if (normalized.endsWith("/chat/completions")) return normalized;
+  const normalized = normalizeAiBaseUrl(baseURL);
+  if (!normalized) return "";
+  if (/\/chat\/completions$/i.test(normalized)) return normalized;
   return `${normalized}/chat/completions`;
+}
+
+export function buildAiModelsUrl(baseURL: string): string {
+  const chatUrl = buildChatCompletionsUrl(baseURL);
+  if (!chatUrl) return "";
+  return chatUrl.replace(/\/chat\/completions$/i, "/models");
+}
+
+export type AiThinkingFamily =
+  | "openai-reasoning"
+  | "gemini"
+  | "qwen"
+  | "glm"
+  | "unknown";
+
+export const AI_THINKING_PARAM_KEYS = [
+  "reasoning_effort",
+  "thinking",
+  "enable_thinking",
+  "thinking_budget",
+] as const;
+
+export function detectAiThinkingFamily(model: string): AiThinkingFamily {
+  const value = model.trim().toLowerCase();
+  if (!value) return "unknown";
+  if (/(^|[/:_-])(o1|o3|o4)(?:$|[-.])|gpt-5|gpt-6/.test(value)) {
+    return "openai-reasoning";
+  }
+  if (/gemini-(?:2\.5|3|4)|gemini-(?:pro|flash)/.test(value)) {
+    return "gemini";
+  }
+  if (/qwen(?:3|-3)|qwq|qvq/.test(value)) {
+    return "qwen";
+  }
+  if (/glm-(?:4\.[5-9]|[5-9])|chatglm/.test(value)) {
+    return "glm";
+  }
+  return "unknown";
+}
+
+/**
+ * 只对高置信度模型家族翻译思考档位；未知模型不发送额外字段，避免 400。
+ */
+export function buildAiThinkingParams(
+  model: string,
+  level: AiThinkingLevel,
+): Record<string, unknown> {
+  if (level === "none") return {};
+  const family = detectAiThinkingFamily(model);
+  switch (family) {
+    case "openai-reasoning":
+      return { reasoning_effort: level === "off" ? "minimal" : level };
+    case "gemini":
+      return { reasoning_effort: level === "off" ? "none" : level };
+    case "qwen":
+      if (level === "off") return { enable_thinking: false };
+      return {
+        enable_thinking: true,
+        thinking_budget:
+          level === "low" ? 1024 : level === "medium" ? 4096 : 8192,
+      };
+    case "glm":
+      return { thinking: { type: level === "off" ? "disabled" : "enabled" } };
+    default:
+      return {};
+  }
+}
+
+export function resolveAiMaxTokensField(
+  config: AiModelConfig,
+): Exclude<AiMaxTokensField, "auto"> {
+  if (
+    config.maxTokensField === "max_tokens" ||
+    config.maxTokensField === "max_completion_tokens"
+  ) {
+    return config.maxTokensField;
+  }
+  return detectAiThinkingFamily(config.model) === "openai-reasoning"
+    ? "max_completion_tokens"
+    : "max_tokens";
 }
 
 export function maskApiKey(apiKey: string): string {
@@ -430,6 +866,36 @@ const CONNECTION_STATUS_KEY = "gkd-rule-studio-ai-connection-status";
 export function categorizeAiError(cause: unknown): AiConnectionDiagnosis {
   const message = cause instanceof Error ? cause.message : String(cause);
   const lower = message.toLowerCase();
+
+  if (/finish_reason=length|输出被截断|输出上限/.test(message)) {
+    return {
+      category: "server",
+      message,
+      hint: "模型输出被截断，已尝试自动提高输出上限。若仍失败，请换用输出上限更高的模型或缩短 Prompt。",
+    };
+  }
+
+  if (
+    /(max_tokens|max_completion_tokens)/i.test(message) &&
+    /(too large|unsupported|not support|invalid|maximum|exceed|limit)/i.test(message)
+  ) {
+    return {
+      category: "http",
+      message,
+      hint: "服务端拒绝了当前输出上限，已自动回退并记住该模型的上限。若仍失败，请检查模型名是否支持 Chat Completions。",
+    };
+  }
+
+  if (
+    /(reasoning_effort|enable_thinking|thinking_budget|thinking)/i.test(message) &&
+    /(unknown|unsupported|not support|invalid|unrecognized|不允许|不支持)/i.test(message)
+  ) {
+    return {
+      category: "http",
+      message,
+      hint: "服务端不接受该思考参数，已自动改为不发送思考字段并记住。可尝试把思考档位设为「跟随默认」。",
+    };
+  }
 
   // API Key 问题
   if (
@@ -456,6 +922,26 @@ export function categorizeAiError(cause: unknown): AiConnectionDiagnosis {
       return { category: "http", message, hint: "接口地址不存在（HTTP 404），检查 Base URL 路径。常见问题：缺少 /v1/ 路径段。" };
     }
     return { category: "server", message, hint: "服务端返回了错误响应，请稍后重试或检查模型是否可用。" };
+  }
+
+  if (
+    lower.includes("400") ||
+    lower.includes("bad request") ||
+    lower.includes("invalid_request_error")
+  ) {
+    return {
+      category: "http",
+      message,
+      hint: "服务端拒绝了请求（HTTP 400）。上方已附响应体原文；请检查 Base URL、模型名、思考档位与账号权限。",
+    };
+  }
+
+  if (lower.includes("429") || lower.includes("rate limit") || lower.includes("too many requests")) {
+    return {
+      category: "server",
+      message,
+      hint: "请求过于频繁或额度不足（HTTP 429），请稍后重试或检查账号额度。",
+    };
   }
 
   // 超时
@@ -1284,8 +1770,14 @@ export async function requestAiCandidates({
   config,
   messages,
   onDebugLog,
+  onConfigAdjusted,
 }: RequestAiCandidatesInput): Promise<AiRuleCandidate[]> {
-  const result = await requestAiCandidatesDetailed({ config, messages, onDebugLog });
+  const result = await requestAiCandidatesDetailed({
+    config,
+    messages,
+    onDebugLog,
+    onConfigAdjusted,
+  });
   return result.candidates;
 }
 
@@ -1293,6 +1785,7 @@ export async function requestAiCandidatesDetailed({
   config,
   messages,
   onDebugLog,
+  onConfigAdjusted,
 }: RequestAiCandidatesInput): Promise<AiRequestResult> {
   const normalized = normalizeAiConfig(config);
   if (!normalized.baseURL) {
@@ -1306,45 +1799,285 @@ export async function requestAiCandidatesDetailed({
   }
 
   const startedAt = Date.now();
-  const payload = await buildAiRequestPayload({
-    config: normalized,
-    messages,
-    onDebugLog,
-  });
-  const response = await postAiJson(payload, onDebugLog);
+  const tuning = createInitialAiTuningState(normalized);
 
-  const content = extractAiResponseContent(response);
-  if (!content) {
-    onDebugLog?.(`response:empty ${summarizeAiResponseShape(response)}`);
-    throw new Error(
-      response.error?.message ||
-        `模型返回了空 content：${summarizeAiResponseShape(response)}`,
+  let lastResponse: ChatCompletionResponse | null = null;
+  let lastContent = "";
+
+  for (let attempt = 0; attempt < AI_MAX_SELF_HEAL_ATTEMPTS; attempt++) {
+    const payload = buildAiRequestPayloadForAttempt(
+      normalized,
+      messages,
+      tuning,
+      onDebugLog,
     );
+    let response: ChatCompletionResponse;
+    try {
+      response = await postAiJson(payload, onDebugLog);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      if (
+        Object.keys(tuning.thinkingParams).length > 0 &&
+        isThinkingParamRejection(message)
+      ) {
+        tuning.thinkingParams = {};
+        tuning.adjustments.thinkingUnsupported = true;
+        onDebugLog?.(
+          `self-heal:thinking-unsupported attempt=${attempt + 1} reason=${formatTransientError(cause, normalized.apiKey)}`,
+        );
+        continue;
+      }
+      if (isMaxTokensRejection(message)) {
+        if (switchMaxTokensField(message, tuning)) {
+          onDebugLog?.(
+            `self-heal:max-tokens-field=${tuning.maxTokensField} attempt=${attempt + 1}`,
+          );
+          continue;
+        }
+        const fallback = resolveRejectedMaxTokens(message, tuning);
+        if (fallback.maxTokens !== tuning.maxTokens) {
+          onDebugLog?.(
+            `self-heal:max-tokens-fallback ${tuning.maxTokens}->${fallback.maxTokens} attempt=${attempt + 1}`,
+          );
+          tuning.maxTokens = fallback.maxTokens;
+          tuning.adjustments.maxTokens = fallback.maxTokens;
+          if (fallback.ceiling !== undefined) {
+            tuning.maxTokensCeiling = fallback.ceiling;
+            tuning.adjustments.maxTokensCeiling = fallback.ceiling;
+          }
+          continue;
+        }
+      }
+      throw cause;
+    }
+
+    lastResponse = response;
+    const finishReason = extractAiFinishReason(response);
+    if (finishReason === "length") {
+      const nextMaxTokens = nextMaxTokensAfterTruncation(tuning);
+      if (nextMaxTokens > tuning.maxTokens) {
+        onDebugLog?.(
+          `self-heal:length ${tuning.maxTokens}->${nextMaxTokens} attempt=${attempt + 1}`,
+        );
+        tuning.maxTokens = nextMaxTokens;
+        tuning.adjustments.maxTokens = nextMaxTokens;
+        continue;
+      }
+      onDebugLog?.(
+        `self-heal:length-capped maxTokens=${tuning.maxTokens} ceiling=${tuning.maxTokensCeiling || "-"}`,
+      );
+    }
+
+    const content = extractAiResponseContent(response);
+    lastContent = content;
+    if (!content) {
+      onDebugLog?.(`response:empty ${summarizeAiResponseShape(response)}`);
+      if (finishReason === "length") {
+        throw new Error(
+          `模型输出在思考阶段被截断（finish_reason=length），当前输出上限 ${tuning.maxTokens} tokens 已无法再提高。请换用输出上限更高的模型或缩短 Prompt。`,
+        );
+      }
+      const responseError = extractJsonErrorDetail(response);
+      throw new Error(
+        (responseError
+          ? redactSecrets(responseError, { secrets: [normalized.apiKey] })
+          : "") ||
+          `模型返回了空 content：${summarizeAiResponseShape(response)}`,
+      );
+    }
+
+    let candidates: AiRuleCandidate[];
+    try {
+      candidates = parseAiCandidates(content);
+    } catch (cause) {
+      onDebugLog?.(
+        `response:content-parse-error ${summarizeTextForLog(content)}`,
+      );
+      const detail = cause instanceof Error ? cause.message : "JSON5 解析失败";
+      if (finishReason === "length") {
+        throw new Error(
+          `模型输出被截断（finish_reason=length），当前输出上限 ${tuning.maxTokens} tokens 已无法再提高。请换用输出上限更高的模型或缩短 Prompt。响应片段：${summarizeTextForLog(content)}`,
+        );
+      }
+      throw new AiCandidateParseError(
+        `AI 返回规则不是有效 JSON5：${detail}；响应片段：${summarizeTextForLog(content)}`,
+        {
+          content,
+          usage: extractAiTokenUsage(response),
+          elapsedMs: Date.now() - startedAt,
+          promptChars: payload.promptChars,
+        },
+      );
+    }
+
+    persistSelfHealingAdjustments(tuning, onConfigAdjusted, onDebugLog);
+
+    return {
+      candidates,
+      content,
+      usage: extractAiTokenUsage(response),
+      elapsedMs: Date.now() - startedAt,
+      promptChars: payload.promptChars,
+      responseChars: content.length,
+    };
   }
-  let candidates: AiRuleCandidate[];
-  try {
-    candidates = parseAiCandidates(content);
-  } catch (cause) {
-    onDebugLog?.(`response:content-parse-error ${summarizeTextForLog(content)}`);
-    const detail = cause instanceof Error ? cause.message : "JSON5 解析失败";
-    throw new AiCandidateParseError(
-      `AI 返回规则不是有效 JSON5：${detail}；响应片段：${summarizeTextForLog(content)}`,
-      {
-        content,
-        usage: extractAiTokenUsage(response),
-        elapsedMs: Date.now() - startedAt,
-        promptChars: payload.promptChars,
-      },
-    );
-  }
+
+  const lastDetail = lastResponse
+    ? summarizeAiResponseShape(lastResponse)
+    : lastContent
+      ? summarizeTextForLog(lastContent)
+      : "无响应";
+  throw new Error(
+    `模型参数自愈重试次数过多（${AI_MAX_SELF_HEAL_ATTEMPTS} 次），最后一次响应：${lastDetail}`,
+  );
+}
+
+interface AiSelfHealingState {
+  maxTokens: number;
+  maxTokensCeiling: number;
+  maxTokensField: Exclude<AiMaxTokensField, "auto">;
+  thinkingParams: Record<string, unknown>;
+  adjustments: Partial<AiModelConfig>;
+}
+
+function createInitialAiTuningState(
+  config: AiModelConfig,
+): AiSelfHealingState {
   return {
-    candidates,
-    content,
-    usage: extractAiTokenUsage(response),
-    elapsedMs: Date.now() - startedAt,
-    promptChars: payload.promptChars,
-    responseChars: content.length,
+    maxTokens: effectiveMaxTokens(config),
+    maxTokensCeiling: config.maxTokensCeiling,
+    maxTokensField: resolveAiMaxTokensField(config),
+    thinkingParams: config.thinkingUnsupported
+      ? {}
+      : buildAiThinkingParams(config.model, config.thinkingLevel),
+    adjustments: {},
   };
+}
+
+function persistSelfHealingAdjustments(
+  tuning: AiSelfHealingState,
+  onConfigAdjusted: ((patch: Partial<AiModelConfig>) => void) | undefined,
+  onDebugLog?: (line: string) => void,
+): void {
+  if (Object.keys(tuning.adjustments).length === 0) return;
+  const summary = redactSecrets(JSON.stringify(tuning.adjustments));
+  onDebugLog?.(`self-heal:adjusted ${summary}`);
+  if (!onConfigAdjusted) return;
+  try {
+    onConfigAdjusted(tuning.adjustments);
+    onDebugLog?.(`self-heal:persisted ${summary}`);
+  } catch (cause) {
+    onDebugLog?.(
+      `self-heal:persist-error ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+  }
+}
+
+export function extractAiFinishReason(response: unknown): string {
+  if (!isRecord(response)) return "";
+  const choices = Array.isArray(response.choices) ? response.choices : [];
+  const choice = choices[0];
+  if (!isRecord(choice)) return "";
+  return firstNonEmptyString(choice.finish_reason).toLowerCase();
+}
+
+function isThinkingParamRejection(message: string): boolean {
+  if (!/(reasoning_effort|enable_thinking|thinking_budget|thinking)/i.test(message)) {
+    return false;
+  }
+  return /(unknown|unsupported|not\s+support|invalid|unrecognized|unexpected|extra|illegal|too\s+(?:small|large)|at\s+least|minimum|greater|400|不允许|不支持|未知|无效|disabled|至少|最小|超出)/i.test(
+    message,
+  );
+}
+
+function isMaxTokensRejection(message: string): boolean {
+  if (
+    !/(max_tokens|max_completion_tokens|max\s+output|output\s+tokens|maximum\s+context|context\s+length)/i.test(
+      message,
+    )
+  ) {
+    return false;
+  }
+  return /(400|invalid|unsupported|not\s+support|too\s+large|too\s+small|exceed|maximum|minimum|limit|out\s+of\s+range|must\s+be\s+(?:less|greater)|at\s+least|greater|不能超过|超出|无效|至少|最小)/i.test(
+    message,
+  );
+}
+
+function nextMaxTokensFieldForMessage(
+  current: Exclude<AiMaxTokensField, "auto">,
+  message: string,
+): Exclude<AiMaxTokensField, "auto"> | null {
+  const prefersCompletion =
+    /(?:use|instead|请使用)[^.\n]{0,40}max_completion_tokens/i.test(message);
+  const prefersLegacy =
+    /(?:use|instead|请使用)[^.\n]{0,40}max_tokens/i.test(message) &&
+    !prefersCompletion;
+  if (current === "max_tokens" && prefersCompletion) {
+    return "max_completion_tokens";
+  }
+  if (current === "max_completion_tokens" && prefersLegacy) {
+    return "max_tokens";
+  }
+  return null;
+}
+
+function switchMaxTokensField(
+  message: string,
+  tuning: AiSelfHealingState,
+): boolean {
+  const next = nextMaxTokensFieldForMessage(tuning.maxTokensField, message);
+  if (!next) return false;
+  tuning.maxTokensField = next;
+  tuning.adjustments.maxTokensField = next;
+  return true;
+}
+
+function resolveRejectedMaxTokens(
+  message: string,
+  tuning: AiSelfHealingState,
+): { maxTokens: number; ceiling?: number } {
+  const parsed = parseMaxTokensLimit(message);
+  if (parsed !== undefined) {
+    const limit = clampMaxTokens(parsed);
+    return { maxTokens: limit, ceiling: limit };
+  }
+  const fallbackCeiling =
+    tuning.maxTokensCeiling > 0
+      ? tuning.maxTokensCeiling
+      : AI_FALLBACK_MAX_TOKENS;
+  const maxTokens = Math.min(
+    AI_FALLBACK_MAX_TOKENS,
+    fallbackCeiling,
+    tuning.maxTokens,
+  );
+  const ceiling = Math.min(maxTokens, AI_FALLBACK_MAX_TOKENS);
+  return {
+    maxTokens,
+    ceiling,
+  };
+}
+
+function parseMaxTokensLimit(message: string): number | undefined {
+  const patterns = [
+    /maximum(?:\s+(?:context\s+length|output|tokens?))?\s*(?:is|of|=|:)?\s*(\d{3,7})/i,
+    /max(?:imum)?\s+(?:context\s+length|output\s+tokens?|tokens?)\s*(?:is|of|=|:)?\s*(\d{3,7})/i,
+    /(?:limited|limit)\s+(?:to|is|of)\s*(\d{3,7})/i,
+    /最大(?:值|长度|输出)?\s*(?:为|是|:)?\s*(\d{3,7})/,
+  ];
+  for (const pattern of patterns) {
+    const match = message.match(pattern);
+    if (match) {
+      const value = Number(match[1]);
+      if (Number.isFinite(value) && value > 0) return value;
+    }
+  }
+  return undefined;
+}
+
+function nextMaxTokensAfterTruncation(tuning: AiSelfHealingState): number {
+  const doubled = Math.min(tuning.maxTokens * 2, AI_MAX_MAX_TOKENS);
+  if (tuning.maxTokensCeiling <= 0) return doubled;
+  return Math.min(doubled, tuning.maxTokensCeiling);
 }
 
 export function extractAiTokenUsage(response: unknown): AiTokenUsage | null {
@@ -1397,12 +2130,38 @@ export async function buildAiRequestPayload({
   onDebugLog,
 }: RequestAiCandidatesInput): Promise<AiRequestPayload> {
   const normalized = normalizeAiConfig(config);
-  const requestBody = {
+  return buildAiRequestPayloadForAttempt(
+    normalized,
+    messages,
+    createInitialAiTuningState(normalized),
+    onDebugLog,
+  );
+}
+
+function buildAiRequestPayloadForAttempt(
+  normalized: AiModelConfig,
+  messages: AiChatMessage[],
+  tuning: Pick<
+    AiSelfHealingState,
+    "maxTokens" | "maxTokensField" | "thinkingParams"
+  >,
+  onDebugLog?: (line: string) => void,
+): AiRequestPayload {
+  const requestBody: Record<string, unknown> = {
     model: normalized.model,
     temperature: normalized.temperature,
-    max_tokens: AI_MAX_TOKENS,
+    [tuning.maxTokensField]: tuning.maxTokens,
     messages,
   };
+  if (Object.keys(tuning.thinkingParams).length > 0) {
+    Object.assign(requestBody, tuning.thinkingParams);
+  }
+  if (typeof requestBody.thinking_budget === "number") {
+    requestBody.thinking_budget = Math.min(
+      requestBody.thinking_budget,
+      Math.max(256, Math.floor(tuning.maxTokens / 2)),
+    );
+  }
   const body = JSON.stringify(requestBody);
   const promptChars = messages.reduce(
     (sum, message) => sum + aiMessageTextContent(message.content).length,
@@ -1427,6 +2186,9 @@ export async function buildAiRequestPayload({
       `timeoutMs=${payload.timeoutMs}`,
       `promptChars=${payload.promptChars}`,
       `bodyChars=${payload.bodyChars}`,
+      `maxTokens=${tuning.maxTokens}`,
+      `maxTokensField=${tuning.maxTokensField}`,
+      `thinking=${Object.keys(tuning.thinkingParams).join(",") || "-"}`,
       `multimodal=${messages.some((message) => hasImageContent(message.content))}`,
       `apiKey=${maskApiKey(normalized.apiKey)}`,
     ].join(" "),
@@ -1438,22 +2200,140 @@ export async function testAiConnection(
   config: AiModelConfig,
   onDebugLog?: (line: string) => void,
 ): Promise<string> {
-  const candidates = await requestAiCandidates({
-    config,
+  const normalized = normalizeAiConfig(config);
+  if (!normalized.baseURL) {
+    throw new Error("请先填写大模型 Base URL");
+  }
+  if (!normalized.apiKey) {
+    throw new Error("请先填写大模型 API Key");
+  }
+  if (!normalized.model) {
+    throw new Error("请先填写模型名称");
+  }
+
+  const messages: AiChatMessage[] = [
+    { role: "user", content: "ping" },
+  ];
+  const startedAt = Date.now();
+  let maxTokensField = resolveAiMaxTokensField(normalized);
+  let raw: AiRawResponse;
+  try {
+    raw = await sendAiRequest(
+      {
+        method: "POST",
+        url: buildChatCompletionsUrl(normalized.baseURL),
+        headers: {
+          Authorization: `Bearer ${normalized.apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: normalized.model,
+          messages,
+          [maxTokensField]: 1,
+        }),
+        timeoutMs: Math.min(normalized.timeoutMs, 60000),
+      },
+      onDebugLog,
+    );
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    if (
+      isMaxTokensRejection(message) &&
+      (/max_completion_tokens/i.test(message) ||
+        /(at\s+least|minimum|too\s+small|greater|>=|至少|最小)/i.test(message))
+    ) {
+      const nextField = nextMaxTokensFieldForMessage(maxTokensField, message);
+      if (nextField) maxTokensField = nextField;
+      onDebugLog?.(`test:retry maxTokensField=${maxTokensField} value=16`);
+      raw = await sendAiRequest(
+        {
+          method: "POST",
+          url: buildChatCompletionsUrl(normalized.baseURL),
+          headers: {
+            Authorization: `Bearer ${normalized.apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: normalized.model,
+            messages,
+            [maxTokensField]: 16,
+          }),
+          timeoutMs: Math.min(normalized.timeoutMs, 60000),
+        },
+        onDebugLog,
+      );
+    } else {
+      throw cause;
+    }
+  }
+
+  const bodyError = extractAiErrorMessageFromBody(raw.text, normalized.apiKey);
+  if (bodyError) {
+    throw new Error(`模型返回错误：${bodyError}`);
+  }
+  onDebugLog?.(
+    `test:done status=${raw.status} ms=${Date.now() - startedAt} responseChars=${raw.text.length}`,
+  );
+  return `连接成功（HTTP ${raw.status}，模型 ${normalized.model}）`;
+}
+
+export async function fetchAiModels(
+  config: AiModelConfig,
+  onDebugLog?: (line: string) => void,
+): Promise<string[]> {
+  const normalized = normalizeAiConfig(config);
+  if (!normalized.baseURL) {
+    throw new Error("请先填写大模型 Base URL");
+  }
+  if (!normalized.apiKey) {
+    throw new Error("请先填写大模型 API Key");
+  }
+
+  const url = buildAiModelsUrl(normalized.baseURL);
+  onDebugLog?.(`models:start url=${url}`);
+  const raw = await sendAiRequest(
+    {
+      method: "GET",
+      url,
+      headers: {
+        Authorization: `Bearer ${normalized.apiKey}`,
+        Accept: "application/json",
+      },
+      timeoutMs: Math.min(normalized.timeoutMs, 30000),
+    },
     onDebugLog,
-    messages: [
-      {
-        role: "system",
-        content: buildSystemPrompt("single"),
-      },
-      {
-        role: "user",
-        content:
-          "只返回一个空候选数组用于连接测试：{ candidates: [] }。不要输出其他文字。",
-      },
-    ],
-  });
-  return `连接成功，返回 ${candidates.length} 个候选`;
+  );
+  const models = parseAiModelsResponse(raw.text);
+  onDebugLog?.(`models:done count=${models.length}`);
+  return models;
+}
+
+export function parseAiModelsResponse(text: string): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    throw new Error(
+      `模型列表响应不是有效 JSON：${summarizeTextForLog(text)}`,
+    );
+  }
+  const items = Array.isArray(parsed)
+    ? parsed
+    : isRecord(parsed)
+      ? Array.isArray(parsed.data)
+        ? parsed.data
+        : Array.isArray(parsed.models)
+          ? parsed.models
+          : []
+      : [];
+  const ids = items
+    .map((item) => {
+      if (typeof item === "string") return item.trim();
+      if (!isRecord(item)) return "";
+      return firstNonEmptyString(item.id, item.name, item.model);
+    })
+    .filter(Boolean);
+  return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
 }
 
 export function aiMessageTextContent(content: AiChatMessageContent): string {
@@ -2033,11 +2913,42 @@ async function postAiJson(
   payload: AiRequestPayload,
   onDebugLog?: (line: string) => void,
 ): Promise<ChatCompletionResponse> {
+  const raw = await sendAiRequest(
+    {
+      method: "POST",
+      url: payload.url,
+      headers: payload.headers,
+      body: payload.body,
+      timeoutMs: payload.timeoutMs,
+    },
+    onDebugLog,
+  );
+  return parseAiResponseBody(raw.text, onDebugLog);
+}
+
+interface AiRawResponse {
+  status: number;
+  text: string;
+}
+
+interface AiHttpRequest {
+  method: "GET" | "POST";
+  url: string;
+  headers: Record<string, string>;
+  body?: string;
+  timeoutMs: number;
+}
+
+async function sendAiRequest(
+  request: AiHttpRequest,
+  onDebugLog?: (line: string) => void,
+): Promise<AiRawResponse> {
   let lastError: unknown;
+  const secret = bearerSecret(request.headers);
 
   for (let attempt = 0; attempt <= AI_MAX_RETRIES; attempt++) {
     try {
-      return await attemptPostAiJson(payload, onDebugLog);
+      return await attemptSendAiRequest(request, onDebugLog);
     } catch (cause) {
       lastError = cause;
       if (attempt < AI_MAX_RETRIES && isTransientNetworkError(cause)) {
@@ -2046,7 +2957,7 @@ async function postAiJson(
           12000,
         );
         onDebugLog?.(
-          `retry:attempt=${attempt + 1}/${AI_MAX_RETRIES + 1} delay=${delay}ms reason=${formatTransientError(cause)}`,
+          `retry:attempt=${attempt + 1}/${AI_MAX_RETRIES + 1} delay=${delay}ms reason=${formatTransientError(cause, secret)}`,
         );
         await sleep(delay);
         continue;
@@ -2057,25 +2968,34 @@ async function postAiJson(
   throw lastError;
 }
 
-async function attemptPostAiJson(
-  payload: AiRequestPayload,
+async function attemptSendAiRequest(
+  request: AiHttpRequest,
   onDebugLog?: (line: string) => void,
-): Promise<ChatCompletionResponse> {
-  if (hasAndroidBridge()) {
-    return postJsonWithAndroidBridge(payload, onDebugLog);
+): Promise<AiRawResponse> {
+  const bridge = getAndroidBridge();
+  if (bridge) {
+    if (request.method === "POST" && typeof bridge.postJson === "function") {
+      return postJsonWithAndroidBridge(request, onDebugLog);
+    }
+    if (request.method === "GET" && typeof bridge.getJson === "function") {
+      return getJsonWithAndroidBridge(request, onDebugLog);
+    }
+    throw new Error(
+      "当前 Android 版本不支持该网络请求，请升级 App 后重试",
+    );
   }
 
   const startedAt = Date.now();
-  onDebugLog?.("fetch:start");
+  onDebugLog?.(`fetch:start method=${request.method}`);
   const response = await enhancedFetch(
-    payload.url,
+    request.url,
     {
-      method: "POST",
-      headers: payload.headers,
-      body: payload.body,
+      method: request.method,
+      headers: request.headers,
+      ...(request.body !== undefined ? { body: request.body } : {}),
     },
     {
-      timeout: payload.timeoutMs,
+      timeout: request.timeoutMs,
     },
   );
   const text = await response.text();
@@ -2083,36 +3003,36 @@ async function attemptPostAiJson(
     `fetch:result status=${response.status} ms=${Date.now() - startedAt} responseChars=${text.length}`,
   );
   if (!response.ok) {
-    throw new Error(formatHttpError(response.status, text));
+    throw new Error(
+      formatHttpError(response.status, text, bearerSecret(request.headers)),
+    );
   }
-  return parseAiResponseBody(text, onDebugLog);
+  return { status: response.status, text };
 }
 
-function formatTransientError(cause: unknown): string {
+function formatTransientError(cause: unknown, secret?: string): string {
+  const secretOptions = secret ? { secrets: [secret] } : {};
   if (cause instanceof Error) {
-    return cause.message.length > 100
-      ? cause.message.slice(0, 100) + "..."
-      : cause.message;
+    const message = redactSecrets(cause.message, secretOptions);
+    return message.length > 100 ? message.slice(0, 100) + "..." : message;
   }
-  return String(cause).slice(0, 100);
+  return redactSecrets(String(cause), secretOptions).slice(0, 100);
 }
 
-function hasAndroidBridge(): boolean {
-  return typeof window !== "undefined" && typeof window.GkdAndroidBridge?.postJson === "function";
+function getAndroidBridge(): Window["GkdAndroidBridge"] | undefined {
+  return typeof window !== "undefined" ? window.GkdAndroidBridge : undefined;
 }
 
-function postJsonWithAndroidBridge(
-  payload: AiRequestPayload,
+function callAndroidBridge(
+  request: AiHttpRequest,
+  invoke: (requestId: string) => void,
   onDebugLog?: (line: string) => void,
-): Promise<ChatCompletionResponse> {
-  const bridge = window.GkdAndroidBridge;
-  if (!bridge || typeof bridge.postJson !== "function") {
-    throw new Error("Android 网络桥不可用");
-  }
-
+): Promise<AiRawResponse> {
   return new Promise((resolve, reject) => {
     const requestId = `ai-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const startedAt = Date.now();
+    const secret = bearerSecret(request.headers);
+    const secretOptions = secret ? { secrets: [secret] } : {};
     onDebugLog?.(`bridge:start requestId=${requestId}`);
 
     const previous = window.__GkdAndroidBridgeResult;
@@ -2126,34 +3046,45 @@ function postJsonWithAndroidBridge(
       if (settled) return;
       settled = true;
       cleanup();
+      const safeResultError = result.error
+        ? redactSecrets(String(result.error), secretOptions)
+        : "-";
       onDebugLog?.(
-        `bridge:result requestId=${requestId} ok=${result.ok} status=${result.status ?? "-"} ms=${Date.now() - startedAt} responseChars=${result.body?.length ?? 0} error=${result.error ?? "-"}`,
+        `bridge:result requestId=${requestId} ok=${result.ok} status=${result.status ?? "-"} ms=${Date.now() - startedAt} responseChars=${result.body?.length ?? 0} error=${safeResultError}`,
       );
       if (!result.ok) {
-        const errorMsg = result.error || "Android 网络请求失败";
-        // HTTP 5xx 时带上响应体内容（服务器可能返回了具体错误信息）
-        if (result.status && result.status >= 500 && result.status < 600 && result.body?.trim()) {
-          reject(new Error(formatHttpError(result.status, result.body)));
+        const status = result.status ?? 0;
+        const body = result.body ?? "";
+        // 4xx/5xx 都透传响应体，思考参数与 max_tokens 拒收检测才能读到原因。
+        if (status >= 400 && body.trim()) {
+          reject(
+            new Error(
+              formatHttpError(status, body, secret),
+            ),
+          );
         } else {
-          reject(new Error(errorMsg));
+          reject(
+            new Error(
+              redactSecrets(
+                result.error || `Android 网络请求失败（HTTP ${status || "?"}）`,
+                secretOptions,
+              ),
+            ),
+          );
         }
         return;
       }
-      try {
-        resolve(parseAiResponseBody(result.body ?? "", onDebugLog));
-      } catch (cause) {
-        reject(cause);
-      }
+      resolve({ status: result.status ?? 0, text: result.body ?? "" });
     };
 
     const timeout = window.setTimeout(() => {
       if (settled) return;
       settled = true;
       cleanup();
-      const message = `模型请求超时：已等待 ${Math.round(payload.timeoutMs / 1000)} 秒`;
+      const message = `模型请求超时：已等待 ${Math.round(request.timeoutMs / 1000)} 秒`;
       onDebugLog?.(`bridge:timeout requestId=${requestId} ms=${Date.now() - startedAt}`);
       reject(new Error(message));
-    }, payload.timeoutMs + 1500);
+    }, request.timeoutMs + 1500);
 
     window.__GkdAndroidBridgeResult = handler;
 
@@ -2164,22 +3095,140 @@ function postJsonWithAndroidBridge(
       }
     }
 
-    bridge.postJson!(
-      requestId,
-      payload.url,
-      JSON.stringify(payload.headers),
-      payload.body,
-      payload.timeoutMs,
-    );
+    invoke(requestId);
   });
 }
 
-function formatHttpError(status: number, body: string): string {
+function postJsonWithAndroidBridge(
+  request: AiHttpRequest,
+  onDebugLog?: (line: string) => void,
+): Promise<AiRawResponse> {
+  const bridge = getAndroidBridge();
+  if (!bridge || typeof bridge.postJson !== "function") {
+    throw new Error("Android 网络桥不可用");
+  }
+  return callAndroidBridge(
+    request,
+    (requestId) =>
+      bridge.postJson!(
+        requestId,
+        request.url,
+        JSON.stringify(request.headers),
+        request.body ?? "",
+        request.timeoutMs,
+      ),
+    onDebugLog,
+  );
+}
+
+function getJsonWithAndroidBridge(
+  request: AiHttpRequest,
+  onDebugLog?: (line: string) => void,
+): Promise<AiRawResponse> {
+  const bridge = getAndroidBridge();
+  if (!bridge || typeof bridge.getJson !== "function") {
+    throw new Error("当前 Android 版本不支持拉取模型列表，请升级 App");
+  }
+  return callAndroidBridge(
+    request,
+    (requestId) =>
+      bridge.getJson!(
+        requestId,
+        request.url,
+        JSON.stringify(request.headers),
+        request.timeoutMs,
+      ),
+    onDebugLog,
+  );
+}
+
+function bearerSecret(headers: Record<string, string>): string | undefined {
+  const authorization = headers.Authorization ?? headers.authorization;
+  if (!authorization) return undefined;
+  const secret = authorization.replace(/^Bearer\s+/i, "").trim();
+  return secret || undefined;
+}
+
+function firstNonEmptyErrorField(
+  ...values: Array<unknown>
+): string {
+  for (const value of values) {
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed) return trimmed;
+    } else if (typeof value === "number" && Number.isFinite(value)) {
+      return String(value);
+    }
+  }
+  return "";
+}
+
+function extractJsonErrorDetail(parsed: ChatCompletionResponse): string {
+  if (!parsed || typeof parsed !== "object") return "";
+  if (typeof parsed.error === "string") {
+    return parsed.error.trim();
+  }
+  if (parsed.error && typeof parsed.error === "object") {
+    const message = firstNonEmptyErrorField(
+      parsed.error.message,
+      parsed.error.detail,
+      parsed.error.error,
+      parsed.message,
+    );
+    const code = firstNonEmptyErrorField(
+      parsed.error.code,
+      parsed.error.type,
+      parsed.error.param,
+    );
+    if (message) {
+      return code ? `${message}（${code}）` : message;
+    }
+    if (code) {
+      return code;
+    }
+    if (Object.keys(parsed.error).length > 0) {
+      return JSON.stringify(parsed.error);
+    }
+  }
+  return firstNonEmptyErrorField(parsed.message);
+}
+
+function formatHttpError(
+  status: number,
+  body: string,
+  secret?: string,
+): string {
+  const sanitized = redactSecrets(
+    body,
+    secret ? { secrets: [secret] } : {},
+  ).trim();
+  let detail = sanitized;
   try {
-    const parsed = JSON.parse(body) as ChatCompletionResponse;
-    return `模型请求失败 ${status}: ${parsed.error?.message || "未知错误"}`;
+    const parsed = JSON.parse(sanitized) as ChatCompletionResponse;
+    const extracted = extractJsonErrorDetail(parsed);
+    if (extracted) {
+      detail = extracted;
+    }
   } catch {
-    return `模型请求失败 ${status}: ${body.slice(0, 120)}`;
+    // 非 JSON 错误体保留原文片段。
+  }
+  const snippet =
+    detail.length > 800 ? `${detail.slice(0, 800)}…` : detail || "未知错误";
+  return `模型请求失败 ${status}: ${snippet}`;
+}
+
+export function extractAiErrorMessageFromBody(
+  text: string,
+  secret?: string,
+): string {
+  try {
+    const parsed = JSON.parse(text) as ChatCompletionResponse;
+    const detail = extractJsonErrorDetail(parsed);
+    return detail
+      ? redactSecrets(detail, secret ? { secrets: [secret] } : {})
+      : "";
+  } catch {
+    return "";
   }
 }
 

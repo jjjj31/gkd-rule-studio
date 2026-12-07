@@ -108,6 +108,21 @@ console.log(JSON.stringify({
 `;
 
 describe("inlineSelectorWasm", () => {
+  it("生成的延迟初始化代码不使用 Chrome 80+ 语法（??=）", () => {
+    const plugin = inlineSelectorWasm();
+    const transform = plugin.transform as (
+      code: string,
+      id: string,
+    ) => { code: string } | undefined;
+    const file = join(regexWasmDir, "regex-wasm.js-builtins.mjs");
+    const result = transform(readFileSync(file, "utf8"), file);
+
+    expect(result?.code).toBeTruthy();
+    expect(result?.code).not.toContain("??=");
+    expect(result?.code).toContain("if (!helpersFromCharCodeArray)");
+    expect(result?.code).toContain("if (!helpersIntoCharCode)");
+  });
+
   it("在不支持 WasmGC / Tag 的早期 Android WebView（Chromium < 119）中安全降级", () => {
     const output = runTransformedRegexWasm({
       disableWasmMode: "all",

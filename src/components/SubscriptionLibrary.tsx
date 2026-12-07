@@ -2,7 +2,10 @@ import JSON5 from "json5";
 import { BookOpen, ChevronLeft, ClipboardCopy, Download, Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { copyTextToClipboard } from "../lib/clipboard";
-import type { DeviceApiClient } from "../lib/deviceApi";
+import {
+  appendLocalRulesWithUniqueNames,
+  type DeviceApiClient,
+} from "../lib/deviceApi";
 import { OFFICIAL_GKD_PACKAGE_ID, isOfficialGkdImportTarget, isSupportedGkdApp } from "../lib/gkdTarget";
 import {
   inspectLibraryGroup, libraryContentKey, loadLibraryImports, loadLibrarySources,
@@ -172,18 +175,19 @@ export function SubscriptionLibrary(props: Props) {
     if (existing) { showNotice("已导入"); return; }
     await runTask(`import:${selection.id}`, async () => {
       const submittedApp = prepareLibraryAppend(selection);
-      const result = await client.appendLocalRules(submittedApp).catch((cause) => {
-        const detail = cause instanceof Error ? cause.message : "导入请求失败";
-        throw new Error(`${detail}。可使用“复制”手动添加；请求中断时请先在 GKD 核对是否已写入。`);
-      });
+      const { result, app: importedApp, renamedGroups } =
+        await appendLocalRulesWithUniqueNames(client, submittedApp).catch((cause) => {
+          const detail = cause instanceof Error ? cause.message : "导入请求失败";
+          throw new Error(`${detail}。可使用“复制”手动添加；请求中断时请先在 GKD 核对是否已写入。`);
+        });
       if (result.addedRules === 0) {
         showNotice(`没有新增规则，跳过 ${result.skippedDuplicates} 条。请在 GKD 核对；新版追加不会覆盖旧副本。`, true);
         return;
       }
       const record: LibraryImportRecord = {
-        ...selection, submittedApp, importedAt: Date.now(), deviceOrigin: client.origin,
+        ...selection, submittedApp: importedApp, importedAt: Date.now(), deviceOrigin: client.origin,
         targetPackage: OFFICIAL_GKD_PACKAGE_ID,
-        complete: result.addedGroups === 1 && result.addedRules === submittedApp.groups[0].rules.length && result.skippedDuplicates === 0,
+        complete: result.addedGroups === 1 && result.addedRules === importedApp.groups[0].rules.length && result.skippedDuplicates === 0,
       };
       const updated = [...records.filter((item) => !(item.deviceOrigin === client.origin && isOfficialGkdImportTarget(item.targetPackage) && libraryContentKey(item) === libraryContentKey(selection))), record];
       setRecords(updated);
@@ -191,7 +195,11 @@ export function SubscriptionLibrary(props: Props) {
       if (!record.complete) {
         throw new Error(`GKD 只写入 ${result.addedGroups} 组 / ${result.addedRules} 条，跳过 ${result.skippedDuplicates} 条；请核对规则完整性，勿盲目再次追加。`);
       }
-      showNotice(`已导入 ${result.addedGroups} 组 · ${result.addedRules} 条${submittedApp.groups[0].enable === false ? " · 默认禁用" : ""}`);
+      const renameNote =
+        renamedGroups.length > 0
+          ? `（同名已自动命名为「${renamedGroups.map((group) => group.to).join("、")}」）`
+          : "";
+      showNotice(`已导入 ${result.addedGroups} 组 · ${result.addedRules} 条${importedApp.groups[0].enable === false ? " · 默认禁用" : ""}${renameNote}`);
     });
   }
 

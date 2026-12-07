@@ -126,7 +126,7 @@ export function SettingsTabView({
       <div className="gkd-settings-group-label">外观与显示</div>
       <div className="android-card gkd-settings-card">
         <button
-          className="gkd-settings-row"
+          className="gkd-settings-row gkd-settings-row-value"
           type="button"
           onClick={onOpenAppearance}
         >
@@ -149,7 +149,7 @@ export function SettingsTabView({
           <ChevronRight size={16} className="gkd-settings-arrow" />
         </button>
 
-        <div className="gkd-settings-row gkd-settings-row-static">
+        <div className="gkd-settings-row gkd-settings-row-static gkd-settings-row-segment">
           <span className="gkd-settings-icon" aria-hidden="true">
             <Type size={17} />
           </span>
@@ -342,7 +342,7 @@ export function SettingsTabView({
           <span className="gkd-settings-pill tone-good">v{appVersion}</span>
         </div>
 
-        <div className="gkd-settings-row gkd-settings-row-static">
+        <div className="gkd-settings-row gkd-settings-row-static gkd-settings-row-meta">
           <span className="gkd-settings-body">
             <strong>官方包名</strong>
             <small>固定签名与官方应用内更新标识</small>

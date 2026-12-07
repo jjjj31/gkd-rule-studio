@@ -2,6 +2,7 @@ package com.gkdrulebuilder.android;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -19,9 +20,11 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -38,19 +41,18 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import java.io.BufferedReader;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -62,6 +64,8 @@ import java.util.concurrent.atomic.AtomicReference;
 public class MainActivity extends Activity {
     /** WebView 文件选择的请求码；结果在 onActivityResult 里交回 input 元素。 */
     private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
+    private static final String APP_ENTRY_URL = "file:///android_asset/index.html#android";
+    private static final long RENDER_CRASH_WINDOW_MS = 30_000L;
 
     private WebView webView;
     private FrameLayout rootContainer;
@@ -70,6 +74,11 @@ public class MainActivity extends Activity {
     private volatile boolean jsCanHandleBack = false;
     private boolean lastPushedSystemDark;
     private String lastPushedDynamicColorsJson = "";
+    private int currentSurfaceColor = 0xFF111318;
+    private WebViewCompatHelper.WebViewVersionInfo webViewVersionInfo;
+    private AlertDialog activeCompatDialog;
+    private int renderCrashCount = 0;
+    private long lastRenderCrashElapsedMs = 0L;
 
     @Override
     @SuppressLint("SetJavaScriptEnabled")
@@ -90,26 +99,17 @@ public class MainActivity extends Activity {
             safeReadPref(uiPrefs, ThemeBridgeHelper.KEY_NAV_BG),
             safeReadPref(uiPrefs, ThemeBridgeHelper.KEY_LIGHT_ICONS)
         );
+        currentSurfaceColor = coldStart.surfaceColor;
 
         Window window = getWindow();
         window.getDecorView().setSystemUiVisibility(
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         );
 
-        webView = new WebView(this);
-        webView.setBackgroundColor(coldStart.surfaceColor);
-
         // Android WebView 在部分设备/edge-to-edge 下 env(safe-area-inset-*) 为 0，
         // 在容器层消费系统栏、挖孔屏与输入法 insets，避免顶部状态栏压住操作栏或弹窗。
         rootContainer = new FrameLayout(this);
         rootContainer.setBackgroundColor(coldStart.surfaceColor);
-        rootContainer.addView(
-            webView,
-            new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        );
         if (Build.VERSION.SDK_INT >= 30) {
             rootContainer.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(
@@ -132,12 +132,43 @@ public class MainActivity extends Activity {
             });
         }
         setContentView(rootContainer);
+
+        webViewVersionInfo = detectWebViewVersion(this);
+        attachFreshWebView(coldStart.surfaceColor);
+
         applySystemBarAppearanceInternal(
             coldStart.surfaceColor,
             coldStart.navBarColor,
             coldStart.lightIcons,
             coldStart.lightIcons
         );
+
+        lastPushedSystemDark = systemDark;
+        lastPushedDynamicColorsJson = readDynamicColorsJson(this);
+        if (webViewVersionInfo.isBelowMinimum()) {
+            showWebViewUpgradeDialog(webViewVersionInfo);
+        } else {
+            loadAppEntryUrl();
+        }
+        if (getActionBar() != null) {
+            getActionBar().hide();
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void attachFreshWebView(int backgroundColor) {
+        releaseWebView();
+        webView = new WebView(this);
+        webView.setBackgroundColor(backgroundColor);
+        if (rootContainer != null) {
+            rootContainer.addView(
+                webView,
+                new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            );
+        }
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -148,11 +179,16 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccessFromFileURLs(true);
         settings.setAllowUniversalAccessFromFileURLs(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        // 禁用 WebView 双指/双击缩放并固定系统字体缩放，避免误触放大裁切页面（字号由应用内两档控制）。
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setTextZoom(100);
 
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.KITKAT) {
             WebView.setWebContentsDebuggingEnabled(true);
         }
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(createAppWebViewClient());
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(
@@ -165,11 +201,239 @@ public class MainActivity extends Activity {
         });
         androidBridge = new AndroidBridge(this, webView);
         webView.addJavascriptInterface(androidBridge, "GkdAndroidBridge");
-        lastPushedSystemDark = systemDark;
-        lastPushedDynamicColorsJson = readDynamicColorsJson(this);
-        webView.loadUrl("file:///android_asset/index.html#android");
-        if (getActionBar() != null) {
-            getActionBar().hide();
+    }
+
+    private void loadAppEntryUrl() {
+        if (webView != null && !isFinishing() && !isDestroyed()) {
+            webView.loadUrl(APP_ENTRY_URL);
+        }
+    }
+
+    private WebViewClient createAppWebViewClient() {
+        return new WebViewClient() {
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                boolean didCrash = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && detail != null
+                    && detail.didCrash();
+                handleRenderProcessGone(didCrash);
+                return true;
+            }
+        };
+    }
+
+    private void handleRenderProcessGone(boolean didCrash) {
+        if (isFinishing() || isDestroyed()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastRenderCrashElapsedMs > RENDER_CRASH_WINDOW_MS) {
+            renderCrashCount = 0;
+        }
+        renderCrashCount += 1;
+        lastRenderCrashElapsedMs = now;
+
+        if (renderCrashCount <= 1) {
+            attachFreshWebView(currentSurfaceColor);
+            loadAppEntryUrl();
+            Toast.makeText(
+                this,
+                didCrash ? "渲染进程异常，已自动重新加载" : "系统回收了页面进程，已自动恢复",
+                Toast.LENGTH_SHORT
+            ).show();
+            return;
+        }
+
+        releaseWebView();
+        showRenderCrashRecoveryDialog(didCrash);
+    }
+
+    private void showWebViewUpgradeDialog(WebViewCompatHelper.WebViewVersionInfo info) {
+        if (isFinishing() || isDestroyed()) return;
+        dismissActiveCompatDialog();
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("系统 WebView 版本过低")
+            .setMessage(WebViewCompatHelper.buildUpgradeDialogMessage(info))
+            .setCancelable(false)
+            .setPositiveButton("更新 WebView", null)
+            .setNeutralButton("复制诊断", null)
+            .setNegativeButton("仍要继续", (d, which) -> {
+                d.dismiss();
+                activeCompatDialog = null;
+                loadAppEntryUrl();
+            })
+            .create();
+        activeCompatDialog = dialog;
+        dialog.show();
+        if (dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v ->
+                openWebViewUpdateEntry(info)
+            );
+        }
+        if (dialog.getButton(AlertDialog.BUTTON_NEUTRAL) != null) {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
+                copyStartupDiagnostics("startup-webview-too-old")
+            );
+        }
+    }
+
+    private void showRenderCrashRecoveryDialog(boolean didCrash) {
+        if (isFinishing() || isDestroyed()) return;
+        dismissActiveCompatDialog();
+        String reason = didCrash
+            ? "WebView 渲染进程连续崩溃，可能是系统 WebView 版本过旧或内存不足。"
+            : "WebView 渲染进程连续被系统终止。";
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("界面渲染进程异常退出")
+            .setMessage(reason + "\n\n可先尝试重新加载，或复制诊断信息反馈给开发者。")
+            .setCancelable(false)
+            .setPositiveButton("重新加载", (d, which) -> {
+                d.dismiss();
+                activeCompatDialog = null;
+                renderCrashCount = 0;
+                attachFreshWebView(currentSurfaceColor);
+                loadAppEntryUrl();
+            })
+            .setNeutralButton("复制诊断", null)
+            .setNegativeButton("退出应用", (d, which) -> {
+                d.dismiss();
+                activeCompatDialog = null;
+                finish();
+            })
+            .create();
+        activeCompatDialog = dialog;
+        dialog.show();
+        if (dialog.getButton(AlertDialog.BUTTON_NEUTRAL) != null) {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
+                copyStartupDiagnostics(didCrash ? "render-process-crash" : "render-process-killed")
+            );
+        }
+    }
+
+    private void dismissActiveCompatDialog() {
+        if (activeCompatDialog != null) {
+            try {
+                if (activeCompatDialog.isShowing()) {
+                    activeCompatDialog.dismiss();
+                }
+            } catch (Throwable ignored) {
+            }
+            activeCompatDialog = null;
+        }
+    }
+
+    private void openWebViewUpdateEntry(WebViewCompatHelper.WebViewVersionInfo info) {
+        String pkg = WebViewCompatHelper.resolveUpdateTargetPackage(info);
+        Intent[] candidates = new Intent[] {
+            new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkg)),
+            new Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("market://details?id=" + WebViewCompatHelper.DEFAULT_WEBVIEW_PACKAGE)
+            ),
+            new Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse(
+                    "https://play.google.com/store/apps/details?id="
+                        + WebViewCompatHelper.DEFAULT_WEBVIEW_PACKAGE
+                )
+            ),
+            new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + pkg)
+            ),
+        };
+        for (Intent intent : candidates) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                return;
+            } catch (Exception ignored) {
+                // Try the next fallback entry.
+            }
+        }
+        Toast.makeText(
+            this,
+            "未找到应用商店，请手动搜索更新「Android System WebView」",
+            Toast.LENGTH_LONG
+        ).show();
+    }
+
+    private void copyStartupDiagnostics(String extraNote) {
+        String appVersion = readInstalledAppVersion(this);
+        String systemVersion = FeedbackDiagnostics.formatSystemVersion(
+            Build.MANUFACTURER,
+            Build.MODEL,
+            Build.VERSION.RELEASE,
+            Build.VERSION.SDK_INT
+        );
+        WebViewCompatHelper.WebViewVersionInfo info = webViewVersionInfo != null
+            ? webViewVersionInfo
+            : detectWebViewVersion(this);
+        String summary = WebViewCompatHelper.buildDiagnosticSummary(
+            appVersion,
+            systemVersion,
+            info,
+            extraNote
+        );
+        ClipboardManager manager =
+            (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (manager != null) {
+            manager.setPrimaryClip(ClipData.newPlainText("GKD Rule Studio Diagnostics", summary));
+            Toast.makeText(this, "诊断信息已复制", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "无法访问剪贴板", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    static WebViewCompatHelper.WebViewVersionInfo detectWebViewVersion(Context context) {
+        String packageName = "";
+        String packageVersion = "";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                PackageInfo webViewPkg = WebView.getCurrentWebViewPackage();
+                if (webViewPkg != null) {
+                    packageName = webViewPkg.packageName == null ? "" : webViewPkg.packageName;
+                    packageVersion = webViewPkg.versionName == null ? "" : webViewPkg.versionName;
+                }
+            } catch (Throwable ignored) {
+                // Fall back to default User-Agent below.
+            }
+        }
+        String userAgent = "";
+        if (context != null) {
+            try {
+                String ua = WebSettings.getDefaultUserAgent(context);
+                userAgent = ua == null ? "" : ua;
+            } catch (Throwable ignored) {
+                // Ignore if WebView provider is unavailable during UA lookup.
+            }
+        }
+        return WebViewCompatHelper.resolveWebViewVersion(packageName, packageVersion, userAgent);
+    }
+
+    private static String readInstalledAppVersion(Context context) {
+        if (context == null) return "unknown";
+        try {
+            PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            if (info != null) {
+                return info.versionName + " (" + info.versionCode + ")";
+            }
+        } catch (Throwable ignored) {
+        }
+        return "unknown";
+    }
+
+    private void releaseWebView() {
+        jsCanHandleBack = false;
+        if (androidBridge != null) {
+            androidBridge.close();
+            androidBridge = null;
+        }
+        if (webView != null) {
+            webView.removeJavascriptInterface("GkdAndroidBridge");
+            if (webView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) webView.getParent()).removeView(webView);
+            }
+            webView.destroy();
+            webView = null;
         }
     }
 
@@ -282,6 +546,7 @@ public class MainActivity extends Activity {
         boolean lightStatusIcons,
         boolean lightNavIcons
     ) {
+        currentSurfaceColor = surfaceColor;
         if (rootContainer != null) {
             rootContainer.setBackgroundColor(surfaceColor);
         }
@@ -415,24 +680,13 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        dismissActiveCompatDialog();
         // Activity 销毁时结束未完成的文件选择，避免 WebView 的 input 一直等待。
         if (filePathCallback != null) {
             filePathCallback.onReceiveValue(null);
             filePathCallback = null;
         }
-        if (androidBridge != null) {
-            androidBridge.close();
-            androidBridge = null;
-        }
-        if (webView != null) {
-            // Release the WebView and its bridge when the activity exits.
-            webView.removeJavascriptInterface("GkdAndroidBridge");
-            if (webView.getParent() instanceof ViewGroup) {
-                ((ViewGroup) webView.getParent()).removeView(webView);
-            }
-            webView.destroy();
-            webView = null;
-        }
+        releaseWebView();
         rootContainer = null;
         super.onDestroy();
     }
@@ -443,6 +697,7 @@ public class MainActivity extends Activity {
         private final Handler mainHandler = new Handler(Looper.getMainLooper());
         private final ExecutorService networkExecutor = Executors.newCachedThreadPool();
         private final ScheduledExecutorService timeoutExecutor = Executors.newScheduledThreadPool(1);
+        private volatile boolean closed = false;
 
         AndroidBridge(Context context) {
             this.context = context;
@@ -455,13 +710,48 @@ public class MainActivity extends Activity {
         }
 
         void close() {
+            closed = true;
             networkExecutor.shutdownNow();
             timeoutExecutor.shutdownNow();
+            mainHandler.removeCallbacksAndMessages(null);
+        }
+
+        private boolean canDeliverToWebView() {
+            boolean hostFinishing = false;
+            boolean hostDestroyed = false;
+            if (context instanceof Activity) {
+                Activity activity = (Activity) context;
+                hostFinishing = activity.isFinishing();
+                hostDestroyed = activity.isDestroyed();
+            }
+            return BridgeHttpHelper.canDeliverWebViewCallback(
+                closed,
+                webView != null,
+                hostFinishing,
+                hostDestroyed
+            );
+        }
+
+        private void dispatchJsToWebView(String script) {
+            if (!canDeliverToWebView()) return;
+            mainHandler.post(() -> {
+                if (!canDeliverToWebView()) return;
+                try {
+                    webView.evaluateJavascript(script, null);
+                } catch (Throwable ignored) {
+                    // WebView may have just been torn down concurrently.
+                }
+            });
         }
 
         @JavascriptInterface
         public String getFeedbackDiagnostics() {
             return FeedbackDiagnostics.getDiagnosticsJson(context);
+        }
+
+        @JavascriptInterface
+        public String getWebViewCompatInfo() {
+            return MainActivity.detectWebViewVersion(context).toJson();
         }
 
         @JavascriptInterface
@@ -586,12 +876,14 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setBackVisible(boolean visible) {
+            if (closed) return;
             if (context instanceof MainActivity) {
                 ((MainActivity) context).jsCanHandleBack = visible;
             }
             if (!(context instanceof Activity)) return;
+            final Activity activity = (Activity) context;
             mainHandler.post(() -> {
-                Activity activity = (Activity) context;
+                if (closed || activity.isFinishing() || activity.isDestroyed()) return;
                 if (activity.getActionBar() != null) {
                     activity.getActionBar().setDisplayHomeAsUpEnabled(visible);
                 }
@@ -668,9 +960,15 @@ public class MainActivity extends Activity {
         }
 
         private void toast(String text) {
-            mainHandler.post(() ->
-                Toast.makeText(context, text, Toast.LENGTH_LONG).show()
-            );
+            if (closed) return;
+            mainHandler.post(() -> {
+                if (closed) return;
+                if (context instanceof Activity) {
+                    Activity activity = (Activity) context;
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                }
+                Toast.makeText(context, text, Toast.LENGTH_LONG).show();
+            });
         }
 
         @JavascriptInterface
@@ -893,7 +1191,7 @@ public class MainActivity extends Activity {
         }
 
         private void emitProgress(String requestId, long total, long received) {
-            if (webView == null) return;
+            if (!canDeliverToWebView()) return;
             JSONObject payload = new JSONObject();
             try {
                 payload.put("percent", total > 0 ? (int) (received * 100 / total) : -1);
@@ -906,11 +1204,17 @@ public class MainActivity extends Activity {
                 + ","
                 + payload.toString()
                 + ")";
-            mainHandler.post(() -> {
-                if (webView != null) {
-                    webView.evaluateJavascript(script, null);
-                }
-            });
+            dispatchJsToWebView(script);
+        }
+
+        @JavascriptInterface
+        public void getJson(
+            String requestId,
+            String url,
+            String headersJson,
+            int timeoutMs
+        ) {
+            executeJsonRequestAsync(requestId, "GET", url, headersJson, null, timeoutMs);
         }
 
         @JavascriptInterface
@@ -921,7 +1225,22 @@ public class MainActivity extends Activity {
             String bodyJson,
             int timeoutMs
         ) {
-            int safeTimeoutMs = safeTimeoutMs(timeoutMs);
+            executeJsonRequestAsync(requestId, "POST", url, headersJson, bodyJson, timeoutMs);
+        }
+
+        private void executeJsonRequestAsync(
+            String requestId,
+            String method,
+            String url,
+            String headersJson,
+            String bodyJson,
+            int timeoutMs
+        ) {
+            if (closed || networkExecutor.isShutdown() || timeoutExecutor.isShutdown()) {
+                emitResult(requestId, errorResult("bridge closed", -1));
+                return;
+            }
+            int safeTimeoutMs = BridgeHttpHelper.clampTimeoutMs(timeoutMs);
             AtomicBoolean completed = new AtomicBoolean(false);
             AtomicReference<HttpURLConnection> activeConnection = new AtomicReference<>(null);
             final ScheduledFuture<?>[] watchdog = new ScheduledFuture<?>[1];
@@ -939,32 +1258,35 @@ public class MainActivity extends Activity {
 
             networkExecutor.execute(() -> {
                 try {
-                    JSONObject result;
+                    Map<String, String> headers = parseHeaders(headersJson);
+                    BridgeHttpHelper.HttpResult httpResult;
                     try {
-                        result = doPostJson(
+                        httpResult = BridgeHttpHelper.executeJsonRequest(
+                            method,
                             url,
-                            headersJson,
+                            headers,
                             bodyJson,
                             safeTimeoutMs,
                             activeConnection
                         );
                     } catch (Exception firstCause) {
-                        if (!isRetriableNetworkAbort(firstCause)) {
+                        if (!BridgeHttpHelper.isRetriableNetworkAbort(firstCause) || completed.get()) {
                             throw firstCause;
                         }
                         // Reschedule the watchdog for the retry so it gets a full timeout window.
                         cancelWatchdog(watchdog[0]);
                         scheduleWatchdog.run();
-                        result = doPostJson(
+                        httpResult = BridgeHttpHelper.executeJsonRequest(
+                            method,
                             url,
-                            headersJson,
+                            headers,
                             bodyJson,
                             safeTimeoutMs,
                             activeConnection
                         );
                     }
                     if (completed.compareAndSet(false, true)) {
-                        emitResult(requestId, result);
+                        emitResult(requestId, toJsonResult(httpResult));
                     }
                 } catch (Exception cause) {
                     if (completed.compareAndSet(false, true)) {
@@ -989,61 +1311,33 @@ public class MainActivity extends Activity {
             }
         }
 
-        private JSONObject doPostJson(
-            String urlValue,
-            String headersJson,
-            String bodyJson,
-            int safeTimeoutMs,
-            AtomicReference<HttpURLConnection> activeConnection
-        ) throws Exception {
-            HttpURLConnection connection = (HttpURLConnection) new URL(urlValue).openConnection();
-            activeConnection.set(connection);
-            connection.setRequestMethod("POST");
-            connection.setConnectTimeout(safeTimeoutMs);
-            connection.setReadTimeout(safeTimeoutMs);
-            connection.setDoOutput(true);
-
-            JSONObject headers = new JSONObject(headersJson);
-            Iterator<String> keys = headers.keys();
+        private static Map<String, String> parseHeaders(String headersJson) throws Exception {
+            Map<String, String> headers = new LinkedHashMap<>();
+            if (headersJson == null) return headers;
+            String trimmed = headersJson.trim();
+            if (trimmed.isEmpty() || "null".equals(trimmed)) {
+                return headers;
+            }
+            JSONObject obj = new JSONObject(trimmed);
+            Iterator<String> keys = obj.keys();
             while (keys.hasNext()) {
                 String key = keys.next();
-                connection.setRequestProperty(key, headers.optString(key));
+                if (key != null && !key.trim().isEmpty()) {
+                    headers.put(key, obj.optString(key));
+                }
             }
+            return headers;
+        }
 
-            byte[] bytes = bodyJson.getBytes(StandardCharsets.UTF_8);
-            connection.setFixedLengthStreamingMode(bytes.length);
-            try (OutputStream outputStream = connection.getOutputStream()) {
-                outputStream.write(bytes);
-            }
-
-            int status = connection.getResponseCode();
-            InputStream stream = status >= 200 && status < 400
-                ? connection.getInputStream()
-                : connection.getErrorStream();
-            String body = readStream(stream);
-            connection.disconnect();
-
+        private static JSONObject toJsonResult(BridgeHttpHelper.HttpResult httpResult) throws Exception {
             JSONObject result = new JSONObject();
-            result.put("ok", status >= 200 && status < 300);
-            result.put("status", status);
-            result.put("body", body);
-            if (status < 200 || status >= 300) {
-                result.put("error", "HTTP " + status);
+            result.put("ok", httpResult.ok);
+            result.put("status", httpResult.status);
+            result.put("body", httpResult.body);
+            if (!httpResult.ok) {
+                result.put("error", httpResult.error);
             }
             return result;
-        }
-
-        private int safeTimeoutMs(int timeoutMs) {
-            return Math.max(5000, Math.min(timeoutMs, 300000));
-        }
-
-        private boolean isRetriableNetworkAbort(Exception cause) {
-            String message = cause.getMessage();
-            if (message == null) return false;
-            String lower = message.toLowerCase();
-            return lower.contains("software caused connection abort")
-                || lower.contains("connection reset")
-                || lower.contains("broken pipe");
         }
 
         private JSONObject errorResult(String error, int status) {
@@ -1058,30 +1352,14 @@ public class MainActivity extends Activity {
             return result;
         }
 
-        private String readStream(InputStream stream) throws Exception {
-            if (stream == null) return "";
-            StringBuilder builder = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(stream, StandardCharsets.UTF_8)
-            )) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    builder.append(line).append('\n');
-                }
-            }
-            return builder.toString().trim();
-        }
-
         private void emitResult(String requestId, JSONObject result) {
-            if (webView == null) return;
-            mainHandler.post(() -> {
-                String script = "window.__GkdAndroidBridgeResult && window.__GkdAndroidBridgeResult("
-                    + JSONObject.quote(requestId)
-                    + ","
-                    + result.toString()
-                    + ")";
-                webView.evaluateJavascript(script, null);
-            });
+            if (!canDeliverToWebView()) return;
+            final String script = "window.__GkdAndroidBridgeResult && window.__GkdAndroidBridgeResult("
+                + JSONObject.quote(requestId)
+                + ","
+                + result.toString()
+                + ")";
+            dispatchJsToWebView(script);
         }
 
     }

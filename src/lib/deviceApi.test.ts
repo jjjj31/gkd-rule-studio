@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDeviceApiClient } from "./deviceApi";
+import {
+  DeviceApiRpcError,
+  appendLocalRulesWithUniqueNames,
+  createDeviceApiClient,
+  deduplicateAppGroupNames,
+  isRuleNameDuplicateError,
+} from "./deviceApi";
 import type { DeviceServerInfo } from "../types/gkdSnapshot";
 import type { RawSubscriptionDraft } from "./testSubscription";
 import type { AppRuleDraft } from "../types/ruleDraft";
@@ -177,6 +183,203 @@ describe("device api", () => {
     const client = await createDeviceApiClient("http://device:8888");
     await expect(client.appendLocalRules(app)).rejects.toThrow("response lost");
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("deletes a snapshot through GKD deleteSnapshot", async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      calls.push({ url: String(input), init });
+      if (String(input).endsWith("/api/getServerInfo")) return jsonResponse(stable113Info);
+      if (String(input).endsWith("/api/deleteSnapshot")) {
+        return jsonResponse({ message: "success" });
+      }
+      return jsonResponse({});
+    });
+
+    const client = await createDeviceApiClient("http://127.0.0.1:8888");
+    await expect(client.deleteSnapshot(1786809355977)).resolves.toBeUndefined();
+
+    const deleteCall = calls.find((call) => call.url.endsWith("/api/deleteSnapshot"));
+    expect(deleteCall?.url).toBe("http://127.0.0.1:8888/api/deleteSnapshot");
+    expect(deleteCall?.init?.method).toBe("POST");
+    expect(deleteCall?.init?.headers).toEqual({ "Content-Type": "application/json" });
+    expect(deleteCall?.init?.body).toBe(JSON.stringify({ id: 1786809355977 }));
+  });
+
+  it("treats SnapshotMissingOrDeleted as an already deleted snapshot", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input).endsWith("/api/getServerInfo")
+        ? jsonResponse(stable113Info)
+        : jsonResponse({ code: "SNAPSHOT_NOT_FOUND", message: "快照不存在或已删除" }),
+    );
+    const client = await createDeviceApiClient("http://device:8888");
+    await expect(client.deleteSnapshot(42)).resolves.toBeUndefined();
+  });
+
+  it("does not swallow unrelated deleteSnapshot business errors", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input).endsWith("/api/getServerInfo")
+        ? jsonResponse(stable113Info)
+        : jsonResponse({ code: "INTERNAL_ERROR", message: "内部错误" }),
+    );
+    const client = await createDeviceApiClient("http://device:8888");
+    await expect(client.deleteSnapshot(42)).rejects.toThrow("内部错误");
+  });
+
+  it("does not treat a generic missing-resource error as a deleted snapshot", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input).endsWith("/api/getServerInfo")
+        ? jsonResponse(stable113Info)
+        : jsonResponse({ code: "INTERNAL_ERROR", message: "目标资源不存在" }),
+    );
+    const client = await createDeviceApiClient("http://device:8888");
+    await expect(client.deleteSnapshot(42)).rejects.toThrow("目标资源不存在");
+  });
+
+  it("throws when deleting a snapshot fails at the network layer", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input).endsWith("/api/getServerInfo")) return jsonResponse(stable113Info);
+      throw new TypeError("network down");
+    });
+    const client = await createDeviceApiClient("http://device:8888");
+    await expect(client.deleteSnapshot(42)).rejects.toThrow("network down");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("deduplicates duplicate group names against existing GKD groups and within the same import", () => {
+    const draft: AppRuleDraft = {
+      id: "com.demo",
+      name: "Demo",
+      groups: [
+        { key: 0, name: "开屏广告", rules: [{ key: 0, matches: ['[text="跳过"]'] }] },
+        { key: 1, name: "开屏广告", rules: [{ key: 0, matches: ['[vid="skip"]'] }] },
+      ],
+    };
+    const resolved = deduplicateAppGroupNames(draft, ["开屏广告", "开屏广告 (2)"]);
+    expect(resolved.app.groups.map((g) => g.name)).toEqual([
+      "开屏广告 (3)",
+      "开屏广告 (4)",
+    ]);
+    expect(resolved.renamedGroups).toEqual([
+      { from: "开屏广告", to: "开屏广告 (3)" },
+      { from: "开屏广告", to: "开屏广告 (4)" },
+    ]);
+  });
+
+  it("queries existing group names via getRules and avoids duplicate name error on import", async () => {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      const body = JSON.parse(String(init?.body));
+      calls.push({ url, body });
+      if (url.endsWith("/api/getServerInfo")) return jsonResponse(stable113Info);
+      if (url.endsWith("/api/getRules")) {
+        return jsonResponse({
+          subscription: {
+            apps: [{ id: "com.demo", groups: [{ key: 0, name: "开屏广告" }] }],
+          },
+        });
+      }
+      const source = JSON.parse(String(body.source));
+      return jsonResponse([{ key: 1, name: source.name, rules: source.rules }]);
+    });
+
+    const client = await createDeviceApiClient("http://127.0.0.1:8888");
+    const splashApp: AppRuleDraft = {
+      id: "com.demo",
+      name: "Demo",
+      groups: [{ key: 0, name: "开屏广告", rules: [{ key: 0, matches: ['[vid="skip"]'] }] }],
+    };
+
+    const out = await appendLocalRulesWithUniqueNames(client, splashApp);
+    expect(out.renamedGroups).toEqual([{ from: "开屏广告", to: "开屏广告 (2)" }]);
+    expect(out.app.groups[0].name).toBe("开屏广告 (2)");
+    expect(calls.map((c) => c.url)).toEqual([
+      "http://127.0.0.1:8888/api/getServerInfo",
+      "http://127.0.0.1:8888/api/getRules",
+      "http://127.0.0.1:8888/api/appendRules",
+    ]);
+  });
+
+  it("retries with incremented suffix when appendRules rejects with duplicate group name", async () => {
+    const submittedNames: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/getServerInfo")) return jsonResponse(stable113Info);
+      if (url.endsWith("/api/getRules")) {
+        return new Response("not found", { status: 404 });
+      }
+      const body = JSON.parse(String(init?.body));
+      const source = JSON.parse(String(body.source));
+      submittedNames.push(source.name);
+      if (source.name === "开屏广告") {
+        return jsonResponse({ code: "RULE_NAME_DUPLICATE", message: "已存在同名「开屏广告」规则" });
+      }
+      return jsonResponse([{ key: 1, name: source.name, rules: source.rules }]);
+    });
+
+    const client = await createDeviceApiClient("http://127.0.0.1:8888");
+    const splashApp: AppRuleDraft = {
+      id: "com.demo",
+      name: "Demo",
+      groups: [{ key: 0, name: "开屏广告", rules: [{ key: 0, matches: ['[vid="skip"]'] }] }],
+    };
+
+    const out = await appendLocalRulesWithUniqueNames(client, splashApp);
+    expect(submittedNames).toEqual(["开屏广告", "开屏广告 (2)"]);
+    expect(out.renamedGroups).toEqual([{ from: "开屏广告", to: "开屏广告 (2)" }]);
+    expect(isRuleNameDuplicateError(new DeviceApiRpcError("已存在同名「开屏广告」规则", "RULE_NAME_DUPLICATE"))).toBe(true);
+    expect(isRuleNameDuplicateError(new DeviceApiRpcError("规则内容错误", "PARSE_ERROR"))).toBe(false);
+  });
+
+  it("only advances the group named by the duplicate error, not its healthy sibling", async () => {
+    const submittedNames: string[][] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/getServerInfo")) return jsonResponse(stable113Info);
+      if (url.endsWith("/api/getRules")) {
+        return new Response("not found", { status: 404 });
+      }
+      const body = JSON.parse(String(init?.body));
+      const source = JSON.parse(String(body.source));
+      const groups = Array.isArray(source) ? source : source.groups;
+      const names = groups.map((group: { name: string }) => group.name);
+      submittedNames.push(names);
+      if (names.includes("开屏广告")) {
+        return jsonResponse({
+          code: "RULE_NAME_DUPLICATE",
+          message: "已存在同名「开屏广告」规则",
+        });
+      }
+      return jsonResponse(
+        groups.map((group: { key: number; name: string; rules: unknown[] }) => ({
+          key: group.key,
+          name: group.name,
+          rules: group.rules,
+        })),
+      );
+    });
+
+    const client = await createDeviceApiClient("http://127.0.0.1:8888");
+    const multiGroup: AppRuleDraft = {
+      id: "com.demo",
+      name: "Demo",
+      groups: [
+        { key: 7, name: "开屏广告", rules: [{ key: 10, matches: ['[vid="skip"]'] }] },
+        { key: 8, name: "弹窗广告", rules: [{ key: 11, matches: ['[text="关闭"]'] }] },
+      ],
+    };
+
+    const out = await appendLocalRulesWithUniqueNames(client, multiGroup);
+    expect(submittedNames).toEqual([
+      ["开屏广告", "弹窗广告"],
+      ["开屏广告 (2)", "弹窗广告"],
+    ]);
+    expect(out.app.groups.map((group) => group.name)).toEqual([
+      "开屏广告 (2)",
+      "弹窗广告",
+    ]);
+    expect(out.renamedGroups).toEqual([{ from: "开屏广告", to: "开屏广告 (2)" }]);
   });
 });
 

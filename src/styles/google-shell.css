@@ -6,8 +6,9 @@
 /* ---- 全局底色、字体与单源背景覆盖 ---- */
 html,
 body {
+  min-width: 0;
   max-width: 100%;
-  overflow-x: clip;
+  overflow-x: hidden;
   background: var(--gkd-bg);
   color: var(--gkd-text);
   font-family: var(--gkd-font-sans);
@@ -25,9 +26,8 @@ html:not([data-preset="cyberpunk"]) body {
   flex-direction: column;
   width: min(100%, 680px);
   max-width: 100%;
-  overflow-x: clip;
+  overflow-x: hidden;
   min-height: 100vh;
-  min-height: 100dvh;
   margin: 0 auto;
   padding: 2px 14px 20px;
   gap: var(--gkd-card-gap, 12px);
@@ -36,6 +36,20 @@ html:not([data-preset="cyberpunk"]) body {
   font-family: var(--gkd-font-sans);
   font-size: calc(14px * var(--gkd-font-scale, 1));
   transition: background-color 180ms var(--gkd-ease), color 180ms var(--gkd-ease);
+}
+
+@supports (overflow-x: clip) {
+  html,
+  body,
+  .android-shell {
+    overflow-x: clip;
+  }
+}
+
+@supports (height: 100dvh) {
+  .android-shell {
+    min-height: 100dvh;
+  }
 }
 
 .android-shell.gkd-shell-has-nav {
@@ -530,12 +544,14 @@ html:not([data-preset="cyberpunk"]) .android-snapshot-check-row.selected {
   box-shadow: none !important;
 }
 
-/* 渐进增强：旧 WebView 不支持 :has() 时仅丢弃本条，不影响 .selected 主规则 */
-html:not([data-preset="cyberpunk"]) .android-snapshot-check-row:has(input:checked) {
-  border-color: var(--gkd-primary) !important;
-  background: var(--gkd-primary-soft) !important;
-  color: var(--gkd-on-primary-soft);
-  box-shadow: none !important;
+/* 渐进增强：旧 WebView 不支持 :has() 时由 @supports 安全跳过，不影响 .selected 主规则 */
+@supports selector(:has(*)) {
+  html:not([data-preset="cyberpunk"]) .android-snapshot-check-row:has(input:checked) {
+    border-color: var(--gkd-primary) !important;
+    background: var(--gkd-primary-soft) !important;
+    color: var(--gkd-on-primary-soft);
+    box-shadow: none !important;
+  }
 }
 
 html[data-preset="cyberpunk"] .android-snapshot-check-row.selected {
@@ -775,6 +791,57 @@ html:not([data-preset="cyberpunk"]) .android-dialog-head span {
   color: var(--gkd-muted);
 }
 
+html:not([data-preset="cyberpunk"]) .android-ai-profile-chip {
+  border: 1.5px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+  clip-path: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-ai-profile-chip:hover {
+  border-color: var(--gkd-primary);
+  background: var(--gkd-surface-2);
+}
+
+html:not([data-preset="cyberpunk"]) .android-ai-profile-chip strong {
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+}
+
+html:not([data-preset="cyberpunk"]) .android-ai-profile-chip span {
+  color: var(--gkd-muted);
+  font-family: var(--gkd-font-mono);
+}
+
+html:not([data-preset="cyberpunk"]) .android-ai-profile-active {
+  border-color: var(--gkd-primary) !important;
+  background: var(--gkd-primary-soft) !important;
+  color: var(--gkd-on-primary-soft) !important;
+  box-shadow: none !important;
+}
+
+html:not([data-preset="cyberpunk"]) .android-ai-profile-active strong,
+html:not([data-preset="cyberpunk"]) .android-ai-profile-active span {
+  color: var(--gkd-on-primary-soft);
+}
+
+html:not([data-preset="cyberpunk"]) .android-ai-config-form label span {
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-sans);
+}
+
+html:not([data-preset="cyberpunk"]) .android-ai-config-form .android-ai-toggle-row span {
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+  font-weight: 500;
+}
+
+html:not([data-preset="cyberpunk"]) .android-ai-config-form .android-ai-toggle-row input[type="checkbox"] {
+  accent-color: var(--gkd-primary);
+}
+
 /* ---- 设置分组视图（T05 预留独立文件接缝） ---- */
 .gkd-settings-view {
   display: flex;
@@ -859,10 +926,15 @@ html:not([data-preset="cyberpunk"]) .android-dialog-head span {
 }
 
 .gkd-settings-value {
-  max-width: 44%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  flex: 0 1 auto;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  text-align: right;
+  line-height: 1.35;
   font-size: calc(12px * var(--gkd-font-scale, 1));
   font-weight: 600;
   color: var(--gkd-text-2);
@@ -1090,6 +1162,18 @@ html:not([data-preset="cyberpunk"]) .android-dialog-head span {
   bottom: 82px;
 }
 
+.android-shell.gkd-shell-has-nav .android-main-toast.android-ai-config-toast,
+.android-ai-config-toast {
+  top: 14px;
+  bottom: auto;
+}
+
+html:not([data-preset="cyberpunk"]) .android-model-picker-trigger {
+  border-color: var(--gkd-border-strong);
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+}
+
 .android-shell.gkd-shell-has-nav.gkd-has-selection-bar .android-main-toast {
   bottom: 168px;
 }
@@ -1128,4 +1212,97 @@ html:not([data-preset="cyberpunk"]) .rule-library .library-raw pre {
     max-width: 96px;
     padding: 0 8px;
   }
+}
+
+/* ---- 快照删除确认弹窗 & 操作栏危险按钮 ---- */
+html:not([data-preset="cyberpunk"]) .android-button.gkd-selection-danger-btn {
+  color: var(--gkd-danger, var(--accent-danger));
+  border-color: rgba(179, 38, 30, 0.42);
+  background: var(--gkd-danger-soft, rgba(235, 160, 160, 0.1));
+  box-shadow: none;
+}
+
+html:not([data-preset="cyberpunk"]) .android-button.gkd-selection-danger-btn:hover:not(:disabled) {
+  color: var(--gkd-danger, var(--accent-danger));
+  border-color: var(--gkd-danger, var(--accent-danger));
+  background: var(--gkd-danger-soft, rgba(235, 160, 160, 0.16));
+  box-shadow: none;
+}
+
+html[data-preset="cyberpunk"] .android-button.gkd-selection-danger-btn,
+html[data-preset="cyberpunk"] .android-button.gkd-selection-danger-btn:hover:not(:disabled) {
+  color: var(--gkd-danger) !important;
+  border-color: var(--gkd-danger) !important;
+  background: var(--gkd-danger-soft) !important;
+  box-shadow: none !important;
+}
+
+.snapshot-delete-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.snapshot-delete-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--gkd-border, var(--border-soft));
+  border-radius: var(--gkd-radius-control, 10px);
+  background: var(--gkd-surface-2, var(--surface-2));
+  font-size: 12.5px;
+}
+
+.snapshot-delete-list li strong {
+  color: var(--gkd-text, var(--text-strong));
+  overflow-wrap: anywhere;
+}
+
+.snapshot-delete-list li span {
+  color: var(--gkd-muted, var(--text-muted));
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.snapshot-delete-warning {
+  margin: 0;
+  color: var(--gkd-danger, var(--accent-danger));
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.snapshot-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+html:not([data-preset="cyberpunk"]) .android-button.snapshot-delete-confirm,
+html:not([data-preset="cyberpunk"]) .android-button.snapshot-delete-confirm:hover:not(:disabled) {
+  background: var(--gkd-danger, #b3261e);
+  border-color: var(--gkd-danger, #b3261e);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+html:not([data-preset="cyberpunk"])[data-mode="dark"] .android-button.snapshot-delete-confirm,
+html:not([data-preset="cyberpunk"])[data-mode="dark"] .android-button.snapshot-delete-confirm:hover:not(:disabled) {
+  color: #601410;
+}
+
+html[data-preset="cyberpunk"] .android-button.snapshot-delete-confirm,
+html[data-preset="cyberpunk"] .android-button.snapshot-delete-confirm:hover:not(:disabled) {
+  background: var(--gkd-danger) !important;
+  border-color: var(--gkd-danger) !important;
+  color: #041016 !important;
+  font-weight: 700;
+  box-shadow: none !important;
 }

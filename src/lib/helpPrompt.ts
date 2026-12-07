@@ -951,5 +951,5 @@ function nodeAreaRatio(
 }
 
 function shortName(name: string): string {
-  return name.split(".").at(-1) ?? name;
+  return name.slice(name.lastIndexOf(".") + 1);
 }

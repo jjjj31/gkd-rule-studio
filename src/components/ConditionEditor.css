@@ -102,6 +102,35 @@
   min-width: 0;
 }
 
+.condition-editor-condition-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 5px;
+}
+
+.condition-editor-variable-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border: 1px dashed var(--gkd-border-strong);
+  border-radius: var(--gkd-radius-control);
+  background: var(--gkd-surface-2);
+}
+
+.condition-editor-variable-bar button {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 11px;
+  background: var(--gkd-surface);
+}
+
+.condition-editor-fastquery-hint {
+  color: var(--gkd-warn) !important;
+}
+
 .condition-editor-toggle {
   display: flex;
   align-items: center;

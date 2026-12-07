@@ -1,0 +1,193 @@
+/* 全局原生 <select> 底部选择浮层样式：仅消费 --gkd-* 语义 Token，兼容旧版 Android WebView。 */
+
+.sheet-select-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  max-width: 100%;
+  overflow-x: hidden;
+  background: rgba(15, 23, 42, 0.44);
+  touch-action: none;
+  overscroll-behavior: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.sheet-select-backdrop.is-open {
+  opacity: 1;
+}
+
+.sheet-select-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 560px);
+  max-width: 100%;
+  min-width: 0;
+  max-height: 74vh;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--gkd-border-strong);
+  border-bottom: 0;
+  border-radius: var(--gkd-radius-sheet, 28px) var(--gkd-radius-sheet, 28px) 0 0;
+  background: var(--gkd-surface);
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+  box-shadow: var(--gkd-shadow-float);
+  transform: translateY(28px);
+  transition: transform 220ms var(--gkd-ease, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.sheet-select-sheet.is-open {
+  transform: translateY(0);
+}
+
+.sheet-select-handle {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 4px;
+  margin: 10px auto 4px;
+  border-radius: 999px;
+  background: var(--gkd-border-strong);
+}
+
+.sheet-select-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 16px 10px;
+}
+
+.sheet-select-head h2 {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--gkd-text);
+  font-size: calc(16px * var(--gkd-font-scale, 1));
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.sheet-select-close {
+  flex: 0 0 auto;
+}
+
+.sheet-select-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 2px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  -webkit-overflow-scrolling: touch;
+}
+
+.sheet-select-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--gkd-radius-control, 14px);
+  background: transparent;
+  color: var(--gkd-text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--gkd-ease, ease),
+    border-color 140ms var(--gkd-ease, ease);
+}
+
+.sheet-select-option:hover,
+.sheet-select-option:active,
+.sheet-select-option:focus-visible {
+  background: var(--gkd-surface-2);
+}
+
+.sheet-select-option:focus-visible {
+  outline: 2px solid var(--gkd-primary);
+  outline-offset: -2px;
+}
+
+.sheet-select-option.is-selected {
+  border-color: var(--gkd-primary);
+  background: var(--gkd-primary-soft);
+}
+
+.sheet-select-indicator {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--gkd-border-strong);
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: transparent;
+  color: var(--gkd-on-primary);
+}
+
+.sheet-select-option.is-selected .sheet-select-indicator {
+  border-color: var(--gkd-primary);
+  background: var(--gkd-primary);
+}
+
+.sheet-select-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--gkd-text);
+  font-size: calc(14px * var(--gkd-font-scale, 1));
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+
+.sheet-select-option.is-selected .sheet-select-label {
+  color: var(--gkd-on-primary-soft);
+  font-weight: 600;
+}
+
+.sheet-select-current {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-primary);
+  color: var(--gkd-on-primary);
+  font-size: calc(10.5px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+html[data-preset="cyberpunk"] .sheet-select-sheet {
+  clip-path: var(--gkd-card-clip, none);
+  border-radius: var(--gkd-radius-sheet, 4px) var(--gkd-radius-sheet, 4px) 0 0;
+  font-family: var(--gkd-font-mono);
+}
+
+html[data-preset="cyberpunk"] .sheet-select-option {
+  border-radius: var(--gkd-radius-control, 2px);
+}
+
+html[data-preset="cyberpunk"] .sheet-select-indicator,
+html[data-preset="cyberpunk"] .sheet-select-current {
+  border-radius: var(--gkd-radius-chip, 2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-select-backdrop,
+  .sheet-select-sheet,
+  .sheet-select-option {
+    transition: none;
+  }
+}

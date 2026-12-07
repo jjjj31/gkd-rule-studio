@@ -16,10 +16,7 @@ import {
   ClipboardCopy,
   Copy,
   Download,
-  Eye,
-  EyeOff,
   FileText,
-  KeyRound,
   Layers,
   ListChecks,
   ListOrdered,
@@ -29,6 +26,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  ScanLine,
   Settings,
   SlidersHorizontal,
   Smartphone,
@@ -89,14 +87,17 @@ import { getCandidateGuidance } from "../lib/candidateGuidance";
 import { describeRulePreview } from "../lib/authoringPreview";
 import { ruleContentKey } from "../lib/candidateIdentity";
 import { copyTextToClipboard } from "../lib/clipboard";
+import { redactSecrets } from "../lib/secretRedaction";
 import {
+  clearDebugLog,
+  collectConfiguredSecrets,
   debugLog,
   exportDebugReport,
-  clearDebugLog,
   flushToAdbHelper,
   getDebugEntries,
 } from "../lib/debugLog";
 import {
+  appendLocalRulesWithUniqueNames,
   createDeviceApiClient,
   extractDeviceOrigins,
   type DeviceApiClient,
@@ -112,6 +113,7 @@ import {
 } from "../lib/flowDraft";
 import { buildHelpPrompt } from "../lib/helpPrompt";
 import {
+  applyAiProfileAutoTune,
   buildAiAutoRepairMessages,
   buildAiBatchFeedbackMessages,
   buildExternalFeedbackPrompt,
@@ -120,11 +122,13 @@ import {
   aiMessagesHaveImage,
   deleteAiProfile,
   getActiveAiProfile,
+  isSameAiModelTarget,
   loadAiProfileStore,
   loadAiConfig,
-  maskApiKey,
+  mergeSavedAiProfileConfig,
   normalizeAiConfig,
   parseAiCandidates,
+  pickAiAutoTunePatch,
   requestAiCandidates,
   saveAiProfileStore,
   setActiveAiProfile,
@@ -136,7 +140,6 @@ import {
   type AiCandidateFeedback,
   type AiChatMessage,
   type AiConnectionStatus,
-  type AiFeedbackResult,
   type AiModelConfig,
   type AiModelProfile,
   type AiModelProfileStore,
@@ -153,16 +156,17 @@ import { buildSnapshotExport, saveExportedFile } from "../lib/snapshotExport";
 import {
   loadSnapshotNames,
   persistSnapshotNames,
+  removeSnapshotName,
   snapshotOptionLabel,
   type SnapshotNameMap,
 } from "../lib/snapshotNames";
+import { readMirroredPref, writeMirroredPref } from "../lib/nativePrefs";
 import {
   assessAiAutoRepairNeed,
   verifyAiCandidates,
   rerankAiCandidates,
   buildAiStaticFailurePrompt,
   runAiAutoRepairLoop,
-  type AiCandidateVerification,
 } from "../lib/aiCandidateVerification";
 import { validateAiCandidateAgainstSnapshot } from "../lib/selectorMatcher";
 import {
@@ -229,8 +233,35 @@ import { SubscriptionLibrary } from "./SubscriptionLibrary";
 import { UserFeedbackPanel } from "./UserFeedbackPanel";
 import { AppearanceSheet } from "./AppearanceSheet";
 import { CandidateDrawer } from "./CandidateDrawer";
+import { SheetSelectHost, type SheetSelectHostHandle } from "./SheetSelectHost";
 import { SnapshotSelectionBar } from "./SnapshotSelectionBar";
+import { ScreenshotRedactDialog } from "./ScreenshotRedactDialog";
 import { SettingsTabView } from "./SettingsTabView";
+import {
+  AndroidAiConfigDialog,
+  type AndroidAiConfigDialogHandle,
+} from "./AndroidAiConfigDialog";
+import {
+  closeAllAndroidOverlays,
+  dismissPopStateTransientPicker,
+  dismissTopAndroidOverlay,
+  hasActiveAndroidOverlay,
+} from "./androidOverlayBack";
+import {
+  AndroidAiBatchFeedbackPanel,
+  AndroidAiCandidateCard,
+  AndroidAiPanel,
+} from "./AndroidAiPanel";
+import {
+  collectAiCandidateSelectors,
+  createEmptyAiModelConfig,
+  formatAiError,
+  isAiCandidateImported,
+  rulePrimarySelectorsForCheck,
+  type AiOperation,
+  type AiUiMessage,
+} from "./AndroidAiShared";
+import { inlineStatusLabel, renderInlineCandidateActions } from "./AndroidInlineActions";
 import {
   getResolvedAppearance,
   setFontScale,
@@ -251,7 +282,6 @@ import type { LibrarySelection, LibraryTest } from "../types/subscriptionLibrary
 const CUSTOM_SCENARIO_OPTION_ID = "__custom_scenario__";
 type AndroidMainView = "home" | "library" | "tests" | "settings" | "workspace";
 type AndroidWorkspaceTab = "scene" | "candidates" | "prompt" | "steps" | "ai";
-type AiOperation = "test" | "generate" | "feedback" | null;
 const INLINE_TESTING_STORAGE_KEY = "gkd-rule-studio-inline-testing";
 const SNAPSHOT_MEMORY_STORAGE_KEY = "gkd-rule-studio-snapshot-memory";
 
@@ -303,7 +333,7 @@ const MAIN_TRANSIENT_MS = 2500;
 export function AndroidLiteApp() {
   const [deviceUrl, setDeviceUrl] = useState(
     () => BROWSER_PREVIEW.fixtureUrl
-      || localStorage.getItem("gkd-rule-builder-device-url")
+      || readMirroredPref("gkd-rule-builder-device-url")
       || "",
   );
   const [connectEditorOpen, setConnectEditorOpen] = useState(false);
@@ -318,7 +348,14 @@ export function AndroidLiteApp() {
   viewRef.current = view;
   const [appearance, setAppearance] = useState<ResolvedAppearance>(() => getResolvedAppearance());
   const [appearanceSheetOpen, setAppearanceSheetOpen] = useState(false);
+  const [sheetSelectOpen, setSheetSelectOpen] = useState(false);
+  const sheetSelectRef = useRef<SheetSelectHostHandle | null>(null);
   const [candidateDrawerOpen, setCandidateDrawerOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deletingSnapshots, setDeletingSnapshots] = useState(false);
+  const [redactSnapshot, setRedactSnapshot] = useState<ParsedGkdSnapshot | null>(null);
+  const [redactLoading, setRedactLoading] = useState(false);
+  const redactRequestSeqRef = useRef(0);
   const [libraryTests, setLibraryTests] = useState<LibraryTest[]>([]);
   const libraryTestRef = useRef<LibraryTest | null>(null);
   const [snapshots, setSnapshots] = useState<DeviceSnapshotSummary[]>([]);
@@ -380,6 +417,8 @@ export function AndroidLiteApp() {
     useState<AiModelProfileStore>(loadAiProfileStore);
   const [aiConfig, setAiConfig] = useState<AiModelConfig>(loadAiConfig);
   const [aiConfigOpen, setAiConfigOpen] = useState(false);
+  const [aiModelPickerOpen, setAiModelPickerOpen] = useState(false);
+  const aiConfigDialogRef = useRef<AndroidAiConfigDialogHandle | null>(null);
   const [aiConnectionStatus, setAiConnectionStatus] =
     useState<AiConnectionStatus>(loadConnectionStatus);
   const [aiCandidates, setAiCandidates] = useState<AiRuleCandidate[]>([]);
@@ -390,7 +429,7 @@ export function AndroidLiteApp() {
   const [aiOperation, setAiOperation] = useState<AiOperation>(null);
   const [aiRequestStartedAt, setAiRequestStartedAt] = useState<number | null>(null);
   const [aiElapsedSeconds, setAiElapsedSeconds] = useState(0);
-  const [aiMessage, setAiMessage] = useState<string | null>(null);
+  const [aiMessage, setAiMessageState] = useState<AiUiMessage | null>(null);
   const [externalAiMessage, setExternalAiMessage] = useState<string | null>(null);
   const [externalAiStaticFailurePrompt, setExternalAiStaticFailurePrompt] = useState<string | null>(null);
   const [aiPasteText, setAiPasteText] = useState("");
@@ -649,15 +688,47 @@ export function AndroidLiteApp() {
     function handlePopState(event: PopStateEvent): void {
       if (!pushedWorkspaceHistoryRef.current) return;
       if (event.state?.gkdFeedbackMaskEditorBase) return;
+      if (
+        dismissPopStateTransientPicker({
+          dismissSheetSelect: () => Boolean(sheetSelectRef.current?.dismiss()),
+          dismissAiModelPicker: () =>
+            Boolean(aiConfigDialogRef.current?.dismissModelPicker()),
+        })
+      ) {
+        window.history.pushState(
+          {
+            ...(typeof window.history.state === "object" && window.history.state
+              ? window.history.state
+              : {}),
+            gkdRuleBuilderView: viewRef.current,
+          },
+          "",
+          window.location.href,
+        );
+        pushedWorkspaceHistoryRef.current = true;
+        return;
+      }
       if (event.state?.gkdRuleBuilderView === "library" && viewRef.current === "library") {
         setView("library");
         return;
       }
       pushedWorkspaceHistoryRef.current = false;
-      setCandidateDrawerOpen(false);
-      setAppearanceSheetOpen(false);
-      setCapabilitiesOpen(false);
-      setAnnouncementModalOpen(false);
+      closeAllAndroidOverlays({
+        cancelRedactLoading,
+        closeRedactSnapshot,
+        closeDeleteConfirm: () => setDeleteConfirmOpen(false),
+        closeCapabilities: () => setCapabilitiesOpen(false),
+        closeAppearanceSheet: () => setAppearanceSheetOpen(false),
+        closeCandidateDrawer: () => setCandidateDrawerOpen(false),
+        closeUserFeedback,
+        closeTestPage: () => setTestPageOpen(false),
+        closeAiSessionManager: () => setAiSessionManagerOpen(false),
+        closeLogPage: () => setLogPageOpen(false),
+        closeAiConfig: closeAiConfigDialog,
+        closeUpdatePanel: () => setUpdatePanelOpen(false),
+        closeAnnouncementModal: () => setAnnouncementModalOpen(false),
+        closeSupport: () => setSupportOpen(false),
+      });
       setView("home");
       setMessage(null);
     }
@@ -671,6 +742,7 @@ export function AndroidLiteApp() {
 
   useEffect(() => () => {
     feedbackSnapshotRequestRef.current += 1;
+    redactRequestSeqRef.current += 1;
     releaseFeedbackSnapshotUrl();
   }, []);
 
@@ -716,19 +788,24 @@ export function AndroidLiteApp() {
   }, [view]);
 
   useEffect(() => {
-    const hasOverlay = Boolean(
-      capabilitiesOpen ||
-        appearanceSheetOpen ||
-        candidateDrawerOpen ||
-        userFeedback ||
-        testPageOpen ||
-        aiSessionManagerOpen ||
-        logPageOpen ||
-        aiConfigOpen ||
-        updatePanelOpen ||
-        announcementModalOpen ||
-        supportOpen,
-    );
+    const hasOverlay = hasActiveAndroidOverlay({
+      sheetSelectOpen,
+      aiModelPickerOpen,
+      redactSnapshot: Boolean(redactSnapshot),
+      redactLoading,
+      deleteConfirmOpen,
+      capabilitiesOpen,
+      appearanceSheetOpen,
+      candidateDrawerOpen,
+      userFeedback: Boolean(userFeedback),
+      testPageOpen,
+      aiSessionManagerOpen,
+      logPageOpen,
+      aiConfigOpen,
+      updatePanelOpen,
+      announcementModalOpen,
+      supportOpen,
+    });
     window.GkdAndroidBridge?.setBackVisible?.(view !== "home" || hasOverlay);
     window.__GkdAndroidBack = () => backHome();
     return () => {
@@ -737,6 +814,12 @@ export function AndroidLiteApp() {
     };
   }, [
     view,
+    sheetSelectOpen,
+    aiModelPickerOpen,
+    redactSnapshot,
+    redactLoading,
+    deleteConfirmOpen,
+    deletingSnapshots,
     capabilitiesOpen,
     appearanceSheetOpen,
     candidateDrawerOpen,
@@ -857,7 +940,13 @@ export function AndroidLiteApp() {
       setDeviceUrl(nextClient.origin);
       setConnectEditorOpen(false);
       setConnectError("");
-      if (!BROWSER_PREVIEW.fixtureUrl) localStorage.setItem("gkd-rule-builder-device-url", nextClient.origin);
+      if (!BROWSER_PREVIEW.fixtureUrl) {
+        try {
+          writeMirroredPref("gkd-rule-builder-device-url", nextClient.origin);
+        } catch {
+          // 记住设备地址失败不阻断已建立的连接。
+        }
+      }
       const connectedVersion = nextClient.serverInfo.gkdAppInfo?.versionName;
       showMainTransient(connectedVersion ? `已连接 GKD ${connectedVersion}` : "已连接 GKD");
       debugLog("network", "connect:ok", nextClient.origin, {
@@ -1540,16 +1629,14 @@ export function AndroidLiteApp() {
 
   function commitRenameSnapshot(id: number): void {
     const nextName = renameDraft.trim();
-    setSnapshotNames((current) => {
-      const next = { ...current };
-      if (nextName) {
-        next[String(id)] = nextName;
-      } else {
-        delete next[String(id)];
-      }
-      persistSnapshotNames(next);
-      return next;
-    });
+    const next = { ...snapshotNames };
+    if (nextName) {
+      next[String(id)] = nextName;
+    } else {
+      delete next[String(id)];
+    }
+    setSnapshotNames(next);
+    persistSnapshotNames(next);
     setRenamingSnapshotId(null);
     setRenameDraft("");
     showMainTransient(nextName ? `已命名为「${nextName}」` : "已恢复默认名称");
@@ -1864,17 +1951,22 @@ export function AndroidLiteApp() {
     beginLoading();
     setMessage(null);
     try {
-      const result = await client.appendLocalRules(item.app);
+      const { result, app: importedApp, renamedGroups } =
+        await appendLocalRulesWithUniqueNames(client, item.app);
       setTestSubscription((current) =>
-        markImportedAndClearBuffer(addAppDraftToTestSubscription(current, item.app)),
+        markImportedAndClearBuffer(addAppDraftToTestSubscription(current, importedApp)),
       );
       const nextTestingState = markInlineTestItemImported(
         inlineTestingRef.current,
         item.id,
       );
       commitInlineTestingState(nextTestingState);
+      const renameNote =
+        renamedGroups.length > 0
+          ? `（同名已自动命名为「${renamedGroups.map((group) => group.to).join("、")}」）`
+          : "";
       showMainTransient(
-        `已保存到 GKD 本地规则：新增 ${result.addedRules} 条`,
+        `已保存到 GKD 本地规则：新增 ${result.addedRules} 条${renameNote}`,
       );
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : "保存到 GKD 本地规则失败";
@@ -1886,68 +1978,119 @@ export function AndroidLiteApp() {
     }
   }
 
-  function clearCurrentAiConfigLocal(profile: AiModelProfile): void {
-    const nextProfile: AiModelProfile = {
-      ...profile,
-      config: {
-        baseURL: "",
-        apiKey: "",
-        model: "",
-        temperature: profile.config.temperature,
-        timeoutMs: profile.config.timeoutMs,
-        supportsMultimodal: profile.config.supportsMultimodal,
-      },
-    };
-    const nextStore = upsertAiProfile(aiProfileStore, nextProfile);
+  function commitAiProfileStore(
+    nextStore: AiModelProfileStore,
+    failLabel: string,
+  ): boolean {
+    try {
+      // 持久化成功后再更新界面状态，避免存储空间不足时内存态与磁盘分叉。
+      saveAiProfileStore(nextStore);
+    } catch {
+      setAiErrorMessage(`${failLabel}失败，请检查设备存储空间后重试。`);
+      return false;
+    }
     const active = getActiveAiProfile(nextStore);
     setAiProfileStore(nextStore);
     if (active) setAiConfig(active.config);
-    saveAiProfileStore(nextStore);
+    return true;
+  }
+
+  function clearCurrentAiConfigLocal(profile: AiModelProfile): void {
+    const latestStore = loadAiProfileStore();
+    const nextProfile: AiModelProfile = {
+      ...profile,
+      config: createEmptyAiModelConfig(profile.config),
+    };
+    const nextStore = upsertAiProfile(latestStore, nextProfile);
+    if (!commitAiProfileStore(nextStore, "清空模型配置")) return;
     showAiTransient("当前模型配置已清空");
   }
 
   function saveAiProfileLocal(profile: AiModelProfile): void {
-    const nextStore = upsertAiProfile(aiProfileStore, profile);
+    const latestStore = loadAiProfileStore();
+    const existing =
+      latestStore.profiles.find((item) => item.id === profile.id) ??
+      aiProfileStore.profiles.find((item) => item.id === profile.id);
+    const nextProfile: AiModelProfile = existing
+      ? {
+          ...profile,
+          config: mergeSavedAiProfileConfig(existing.config, profile.config),
+        }
+      : profile;
+    const nextStore = upsertAiProfile(latestStore, nextProfile);
+    if (!commitAiProfileStore(nextStore, "保存模型配置")) return;
     const active = getActiveAiProfile(nextStore);
+    showAiTransient(`模型配置已保存：${active?.name ?? nextProfile.name}`);
+  }
+
+  function applyAiConfigAdjustment(
+    targetProfileId: string,
+    originConfig: AiModelConfig,
+    patch: Partial<AiModelConfig>,
+  ): void {
+    const currentStore = loadAiProfileStore();
+    const { store: nextStore, updatedProfile, skippedReason } =
+      applyAiProfileAutoTune(currentStore, targetProfileId, originConfig, patch);
+    if (skippedReason === "empty-patch") return;
+    if (!updatedProfile) {
+      appendAiDebugLog(
+        `config:adjustment-skipped reason=${skippedReason ?? "unknown"} id=${targetProfileId}`,
+      );
+      return;
+    }
+
     setAiProfileStore(nextStore);
-    if (active) setAiConfig(active.config);
-    saveAiProfileStore(nextStore);
-    showAiTransient(`模型配置已保存：${active?.name ?? profile.name}`);
+    try {
+      saveAiProfileStore(nextStore);
+    } catch {
+      // 后台自愈写盘失败时保留本次内存状态，不中断主请求返回。
+    }
+
+    if (currentStore.activeId === targetProfileId) {
+      setAiConfig((current) =>
+        isSameAiModelTarget(current, originConfig)
+          ? updatedProfile.config
+          : current,
+      );
+    }
+    appendAiDebugLog(
+      `config:adjusted profile=${targetProfileId} ${redactSecrets(JSON.stringify(pickAiAutoTunePatch(patch)))}`,
+      [updatedProfile.config.apiKey],
+    );
   }
 
   function selectAiProfileLocal(profileId: string): void {
-    const nextStore = setActiveAiProfile(aiProfileStore, profileId);
-    const active = getActiveAiProfile(nextStore);
-    setAiProfileStore(nextStore);
-    if (active) setAiConfig(active.config);
-    saveAiProfileStore(nextStore);
-    setAiMessage(null);
+    const latestStore = loadAiProfileStore();
+    const nextStore = setActiveAiProfile(latestStore, profileId);
+    if (!commitAiProfileStore(nextStore, "切换模型配置")) return;
+    clearAiMessage();
   }
 
   function deleteAiProfileLocal(profileId: string): void {
-    const nextStore = deleteAiProfile(aiProfileStore, profileId);
-    const active = getActiveAiProfile(nextStore);
-    setAiProfileStore(nextStore);
-    if (active) setAiConfig(active.config);
-    saveAiProfileStore(nextStore);
+    const latestStore = loadAiProfileStore();
+    const nextStore = deleteAiProfile(latestStore, profileId);
+    if (!commitAiProfileStore(nextStore, "删除模型配置")) return;
     showAiTransient("模型配置已删除");
   }
 
-  async function testAiConfigLocal(): Promise<void> {
+  async function testAiConfigLocal(configOverride?: AiModelConfig): Promise<void> {
+    const targetConfig = normalizeAiConfig(configOverride ?? aiConfig);
     startAiOperation("test");
-    setAiMessage(null);
+    clearAiMessage();
     setAiConnectionStatus({ status: "testing" });
     try {
-      appendAiDebugLog("test:start");
-      const result = await testAiConnection(aiConfig, appendAiDebugLog);
+      appendAiDebugLog("test:start", [targetConfig.apiKey]);
+      const result = await testAiConnection(targetConfig, (line) =>
+        appendAiDebugLog(line, [targetConfig.apiKey]),
+      );
       showAiTransient(result);
-      appendAiDebugLog(`test:done ${result}`);
+      appendAiDebugLog(`test:done ${result}`, [targetConfig.apiKey]);
       saveConnectionStatus({ status: "connected", lastTested: Date.now() });
       setAiConnectionStatus({ status: "connected", lastTested: Date.now() });
     } catch (cause) {
-      const errMsg = formatAiError(cause, aiConfig.apiKey);
-      setAiMessage(errMsg);
-      appendAiDebugLog(`test:error ${errMsg}`);
+      const errMsg = formatAiError(cause, targetConfig.apiKey);
+      setAiErrorMessage(errMsg);
+      appendAiDebugLog(`test:error ${errMsg}`, [targetConfig.apiKey]);
       const diagnosis = categorizeAiError(cause);
       const failedStatus: AiConnectionStatus = {
         status: "failed",
@@ -1965,32 +2108,45 @@ export function AndroidLiteApp() {
   async function generateAiRules(): Promise<void> {
     const mode = workspaceMode;
     if (mode === "single" && (!snapshot || !pickResult)) {
-      setAiMessage("请先在截图上选择目标控件");
+      setAiNoticeMessage("请先在截图上选择目标控件");
       return;
     }
     if (mode === "flow" && flowSteps.length === 0) {
-      setAiMessage("流程里还没有步骤");
+      setAiNoticeMessage("流程里还没有步骤");
       return;
     }
     if (!canGenerateAiRules) {
-      setAiMessage("当前 session 已有候选或正在测试，请先开启新 session");
+      setAiNoticeMessage("当前 session 已有候选或正在测试，请先开启新 session");
       setActiveTab("ai");
       return;
     }
 
     const requestSeq = ++aiRequestSeqRef.current;
+    const targetProfileId = aiProfileStore.activeId;
+    const originConfig = normalizeAiConfig(aiConfig);
+    let requestConfig = withAiGenerationTimeout(aiConfig);
+    const handleConfigAdjusted = (patch: Partial<AiModelConfig>): void => {
+      const autoTunePatch = pickAiAutoTunePatch(patch);
+      if (Object.keys(autoTunePatch).length > 0) {
+        requestConfig = normalizeAiConfig({ ...requestConfig, ...autoTunePatch });
+      }
+      applyAiConfigAdjustment(targetProfileId, originConfig, patch);
+    };
+    const logAiRequest = (line: string): void => {
+      appendAiDebugLog(line, [originConfig.apiKey]);
+    };
     startAiOperation("generate");
-    setAiMessage(null);
+    clearAiMessage();
     debugLog("ai", "generate:start", `mode=${mode}`, {
       mode,
       snapshotId: mode === "flow" ? activeFlowStep?.snapshot.id : snapshot?.id,
-      multimodal: aiConfig.supportsMultimodal,
-      model: aiConfig.model,
+      multimodal: originConfig.supportsMultimodal,
+      model: originConfig.model,
     });
     try {
-      appendAiDebugLog(`generate:start mode=${mode}`);
+      logAiRequest(`generate:start mode=${mode}`);
       const originalPrompt = mode === "flow" ? flowPrompt : singleAiPrompt;
-      const imageUrl = aiConfig.supportsMultimodal
+      const imageUrl = originConfig.supportsMultimodal
         ? await createAiImageForMode(mode).catch(() => undefined)
         : undefined;
       const messages = buildAiGenerateMessages({
@@ -1998,21 +2154,21 @@ export function AndroidLiteApp() {
         prompt: originalPrompt,
         imageUrl,
       });
-      appendAiDebugLog(
+      logAiRequest(
         `generate:messages count=${messages.length} chars=${messages.reduce(
           (sum, item) => sum + aiMessageTextContent(item.content).length,
           0,
         )} multimodal=${Boolean(imageUrl)}`,
       );
-      const requestConfig = withAiGenerationTimeout(aiConfig);
-      appendAiDebugLog(
-        `generate:timeout savedMs=${aiConfig.timeoutMs} effectiveMs=${requestConfig.timeoutMs}`,
+      logAiRequest(
+        `generate:timeout savedMs=${originConfig.timeoutMs} effectiveMs=${requestConfig.timeoutMs}`,
       );
       const nextCandidates = await requestAiCandidatesWithTextFallback({
         config: requestConfig,
         messages,
         phase: "generate",
-        onDebugLog: appendAiDebugLog,
+        onDebugLog: logAiRequest,
+        onConfigAdjusted: handleConfigAdjusted,
       });
       const sessionInput = {
         mode,
@@ -2056,7 +2212,7 @@ export function AndroidLiteApp() {
             : null,
           options: { allowActionDelay },
           requestRepairCandidates: async (failurePrompt) => {
-            appendAiDebugLog("generate:auto-repair:start");
+            logAiRequest("generate:auto-repair:start");
             return requestAiCandidatesWithTextFallback({
               config: requestConfig,
               messages: buildAiAutoRepairMessages({
@@ -2065,7 +2221,8 @@ export function AndroidLiteApp() {
                 imageUrl,
               }),
               phase: "generate",
-              onDebugLog: appendAiDebugLog,
+              onDebugLog: logAiRequest,
+              onConfigAdjusted: handleConfigAdjusted,
             });
           },
         });
@@ -2125,18 +2282,18 @@ export function AndroidLiteApp() {
       } else {
         showAiTransient(`后台 AI 生成已完成（${finalCandidates.length} 个候选已写入原 session）`);
       }
-      appendAiDebugLog(`generate:done candidates=${finalCandidates.length}`);
+      logAiRequest(`generate:done candidates=${finalCandidates.length}`);
       debugLog("ai", "generate:ok", `${nextCandidates.length} candidates`, {
         mode,
         candidateCount: nextCandidates.length,
         sessionId,
       });
     } catch (cause) {
-      const errMsg = formatAiError(cause, aiConfig.apiKey);
+      const errMsg = formatAiError(cause, originConfig.apiKey);
       if (requestSeq === aiRequestSeqRef.current) {
-        setAiMessage(errMsg);
+        setAiErrorMessage(errMsg);
       }
-      appendAiDebugLog(`generate:error ${errMsg}`);
+      logAiRequest(`generate:error ${errMsg}`);
       debugLog("error", "ai:generate:fail", errMsg, { mode });
     } finally {
       finishAiOperation();
@@ -2145,7 +2302,7 @@ export function AndroidLiteApp() {
 
   async function createNewAiSession(): Promise<void> {
     if (aiLoading) {
-      setAiMessage("正在等待 AI 响应，请稍候再开启新 session");
+      setAiNoticeMessage("正在等待 AI 响应，请稍候再开启新 session");
       return;
     }
     const input = createCurrentAiSessionInput(
@@ -2188,7 +2345,7 @@ export function AndroidLiteApp() {
 
   async function selectAiSession(sessionId: string): Promise<void> {
     if (aiLoading) {
-      setAiMessage("正在等待 AI 响应，请稍候切换 session");
+      setAiNoticeMessage("正在等待 AI 响应，请稍候切换 session");
       return;
     }
     const session = inlineTestingRef.current.aiSessions.find((item) => item.id === sessionId);
@@ -2576,7 +2733,7 @@ export function AndroidLiteApp() {
   function createCurrentAiSessionInput(
     focusAiTabOnError = true,
     thumbnailUrl?: string,
-    onError: (msg: string) => void = setAiMessage,
+    onError: (msg: string) => void = setAiNoticeMessage,
   ): Parameters<typeof addAiSession>[1] | null {
     const mode = workspaceMode;
     if (mode === "single" && (!snapshot || !pickResult)) {
@@ -2609,13 +2766,13 @@ export function AndroidLiteApp() {
 
   function addAiCandidateToTestZone(candidate: AiRuleCandidate): void {
     if (!activeAiSession) {
-      setAiMessage("请先生成一个 AI 会话");
+      setAiNoticeMessage("请先生成一个 AI 会话");
       return;
     }
     if (
       !verifyCandidateBeforeTestZone(
         candidate,
-        setAiMessage,
+        setAiNoticeMessage,
         activeAiSession.snapshotId,
         activeAiSession.nodeId,
         activeAiSession.mode,
@@ -2695,7 +2852,7 @@ export function AndroidLiteApp() {
 
   async function sendAiFeedback(feedbacks: AiCandidateFeedback[]): Promise<void> {
     if (feedbacks.length === 0) {
-      setAiMessage("请先填写至少一条测试反馈");
+      setAiNoticeMessage("请先填写至少一条测试反馈");
       return;
     }
     const requestSeq = ++aiRequestSeqRef.current;
@@ -2721,12 +2878,24 @@ export function AndroidLiteApp() {
     );
     const originalPrompt =
       session?.originalPrompt ?? (mode === "flow" ? flowPrompt : singleAiPrompt);
-    const requestConfig = withAiGenerationTimeout(aiConfig);
+    const targetProfileId = aiProfileStore.activeId;
+    const originConfig = normalizeAiConfig(aiConfig);
+    let requestConfig = withAiGenerationTimeout(aiConfig);
+    const handleConfigAdjusted = (patch: Partial<AiModelConfig>): void => {
+      const autoTunePatch = pickAiAutoTunePatch(patch);
+      if (Object.keys(autoTunePatch).length > 0) {
+        requestConfig = normalizeAiConfig({ ...requestConfig, ...autoTunePatch });
+      }
+      applyAiConfigAdjustment(targetProfileId, originConfig, patch);
+    };
+    const logAiRequest = (line: string): void => {
+      appendAiDebugLog(line, [originConfig.apiKey]);
+    };
     startAiOperation("feedback");
-    setAiMessage(null);
+    clearAiMessage();
     try {
       const canAttachImage =
-        aiConfig.supportsMultimodal && (mode === "flow" || snapshotMatchesSession);
+        originConfig.supportsMultimodal && (mode === "flow" || snapshotMatchesSession);
       const imageUrl = canAttachImage
         ? await createAiImageForMode(mode, session?.nodeId ?? null).catch(() => undefined)
         : undefined;
@@ -2738,14 +2907,15 @@ export function AndroidLiteApp() {
         imageUrl,
         feedbackHistory: session?.feedbackHistory,
       });
-      appendAiDebugLog(
+      logAiRequest(
         `feedback:start mode=${mode} round=${originRound} count=${feedbacks.length} multimodal=${Boolean(imageUrl)} snapshotMatch=${snapshotMatchesSession}`,
       );
       const nextCandidates = await requestAiCandidatesWithTextFallback({
         config: requestConfig,
         messages,
         phase: "feedback",
-        onDebugLog: appendAiDebugLog,
+        onDebugLog: logAiRequest,
+        onConfigAdjusted: handleConfigAdjusted,
       });
       let finalCandidates = nextCandidates;
       let autoRepaired = false;
@@ -2787,7 +2957,7 @@ export function AndroidLiteApp() {
             : null,
           options: { allowActionDelay },
           requestRepairCandidates: async (failurePrompt) => {
-            appendAiDebugLog("feedback:auto-repair:start");
+            logAiRequest("feedback:auto-repair:start");
             return requestAiCandidatesWithTextFallback({
               config: requestConfig,
               messages: buildAiAutoRepairMessages({
@@ -2796,7 +2966,8 @@ export function AndroidLiteApp() {
                 imageUrl,
               }),
               phase: "feedback",
-              onDebugLog: appendAiDebugLog,
+              onDebugLog: logAiRequest,
+              onConfigAdjusted: handleConfigAdjusted,
             });
           },
         });
@@ -2889,13 +3060,13 @@ export function AndroidLiteApp() {
           `后台第 ${originRound + 1} 轮反馈已完成（${finalCandidates.length} 个候选已写入原 session）`,
         );
       }
-      appendAiDebugLog(`feedback:done round=${originRound + 1} candidates=${finalCandidates.length}`);
+      logAiRequest(`feedback:done round=${originRound + 1} candidates=${finalCandidates.length}`);
     } catch (cause) {
-      const errMsg = formatAiError(cause, aiConfig.apiKey);
+      const errMsg = formatAiError(cause, originConfig.apiKey);
       if (requestSeq === aiRequestSeqRef.current) {
-        setAiMessage(errMsg);
+        setAiErrorMessage(errMsg);
       }
-      appendAiDebugLog(`feedback:error ${errMsg}`);
+      logAiRequest(`feedback:error ${errMsg}`);
     } finally {
       finishAiOperation();
     }
@@ -2913,26 +3084,34 @@ export function AndroidLiteApp() {
     messages,
     phase,
     onDebugLog,
+    onConfigAdjusted,
   }: {
     config: AiModelConfig;
     messages: AiChatMessage[];
     phase: "generate" | "feedback";
     onDebugLog: (line: string) => void;
+    onConfigAdjusted?: (patch: Partial<AiModelConfig>) => void;
   }): Promise<AiRuleCandidate[]> {
     try {
-      return await requestAiCandidates({ config, messages, onDebugLog });
+      return await requestAiCandidates({
+        config,
+        messages,
+        onDebugLog,
+        onConfigAdjusted,
+      });
     } catch (cause) {
       if (!aiMessagesHaveImage(messages) || !shouldRetryTextOnlyAfterMultimodalError(cause)) {
         throw cause;
       }
       const textOnlyMessages = stripAiMessageImages(messages);
       onDebugLog(
-        `${phase}:multimodal:fallback text-only reason=${formatAiError(cause, aiConfig.apiKey)}`,
+        `${phase}:multimodal:fallback text-only reason=${formatAiError(cause, config.apiKey)}`,
       );
       return requestAiCandidates({
         config,
         messages: textOnlyMessages,
         onDebugLog,
+        onConfigAdjusted,
       });
     }
   }
@@ -2948,9 +3127,28 @@ export function AndroidLiteApp() {
     });
   }
 
-  function appendAiDebugLog(line: string): void {
+  function collectAiLogSecrets(extraSecrets?: readonly string[]): string[] {
+    const values = [
+      ...collectConfiguredSecrets(),
+      aiConfig.apiKey,
+      ...aiProfileStore.profiles.map((profile) => profile.config.apiKey),
+      ...(extraSecrets ?? []),
+    ];
+    return values
+      .map((value) => (typeof value === "string" ? value.trim() : ""))
+      .filter((value) => value.length >= 4);
+  }
+
+  function appendAiDebugLog(
+    line: string,
+    extraSecrets?: readonly string[],
+  ): void {
     const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
-    setAiDebugLogs((current) => [...current.slice(-79), `[${time}] ${line}`]);
+    const secrets = collectAiLogSecrets(extraSecrets);
+    setAiDebugLogs((current) => [
+      ...current.slice(-79),
+      `[${time}] ${redactSecrets(line, { secrets })}`,
+    ]);
   }
 
   function clearTransientAiMessage(): void {
@@ -3009,12 +3207,27 @@ export function AndroidLiteApp() {
     setMessage(null);
   }
 
+  function clearAiMessage(): void {
+    clearTransientAiMessage();
+    setAiMessageState(null);
+  }
+
+  function setAiErrorMessage(text: string): void {
+    clearTransientAiMessage();
+    setAiMessageState({ text, isError: true });
+  }
+
+  function setAiNoticeMessage(text: string): void {
+    clearTransientAiMessage();
+    setAiMessageState({ text, isError: false });
+  }
+
   function showAiTransient(text: string): void {
     clearTransientAiMessage();
-    setAiMessage(text);
+    setAiMessageState({ text, isError: false });
     aiMessageTimerRef.current = window.setTimeout(() => {
       aiMessageTimerRef.current = null;
-      setAiMessage(null);
+      setAiMessageState(null);
     }, MAIN_TRANSIENT_MS);
   }
 
@@ -3099,49 +3312,143 @@ export function AndroidLiteApp() {
     }
   }
 
+  function cancelRedactLoading(): void {
+    redactRequestSeqRef.current += 1;
+    setRedactLoading(false);
+  }
+
+  function closeRedactSnapshot(): void {
+    setRedactSnapshot((current) => {
+      if (current?.screenshotUrl?.startsWith("blob:")) {
+        URL.revokeObjectURL(current.screenshotUrl);
+      }
+      return null;
+    });
+  }
+
+  function closeAiConfigDialog(): void {
+    setAiModelPickerOpen(false);
+    setAiConfigOpen(false);
+    const active = getActiveAiProfile(loadAiProfileStore());
+    if (active) setAiConfig(active.config);
+  }
+
+  async function openRedactSelectedSnapshot(): Promise<void> {
+    if (!client) {
+      setMessage("请先连接 GKD。");
+      return;
+    }
+    if (selectedSnapshotList.length !== 1) {
+      setMessage("编辑截图一次只能选 1 条快照。");
+      return;
+    }
+    const requestId = redactRequestSeqRef.current + 1;
+    redactRequestSeqRef.current = requestId;
+    setRedactLoading(true);
+    try {
+      const parsed = await client.loadSnapshot(selectedSnapshotList[0].id);
+      if (requestId !== redactRequestSeqRef.current) {
+        if (parsed.screenshotUrl?.startsWith("blob:")) {
+          URL.revokeObjectURL(parsed.screenshotUrl);
+        }
+        return;
+      }
+      setRedactSnapshot(parsed);
+    } catch (cause) {
+      if (requestId !== redactRequestSeqRef.current) return;
+      setMessage(cause instanceof Error ? cause.message : "读取快照失败。");
+    } finally {
+      if (requestId === redactRequestSeqRef.current) {
+        setRedactLoading(false);
+      }
+    }
+  }
+
+  async function confirmDeleteSelectedSnapshots(): Promise<void> {
+    if (!client) {
+      setMessage("请先连接 GKD。");
+      return;
+    }
+    const targets = selectedSnapshotList;
+    if (targets.length === 0) return;
+    setDeletingSnapshots(true);
+    const deletedIds: number[] = [];
+    const failed: string[] = [];
+    for (const item of targets) {
+      try {
+        await client.deleteSnapshot(item.id);
+        deletedIds.push(item.id);
+      } catch (cause) {
+        failed.push(
+          `${item.appInfo?.name ?? item.appId}: ${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+      }
+    }
+    setDeletingSnapshots(false);
+    setDeleteConfirmOpen(false);
+    if (deletedIds.length > 0) {
+      const deletedSet = new Set(deletedIds);
+      setSelectedSnapshotIds((current) => {
+        const next = new Set(current);
+        for (const id of deletedSet) next.delete(id);
+        return next;
+      });
+      let nextSnapshotNames = snapshotNames;
+      for (const id of deletedIds) {
+        nextSnapshotNames = removeSnapshotName(id, nextSnapshotNames);
+      }
+      setSnapshotNames(nextSnapshotNames);
+      persistSnapshotNames(nextSnapshotNames);
+    }
+    await refreshSnapshots();
+    if (failed.length > 0) {
+      const detail =
+        failed.length > 3
+          ? `${failed.slice(0, 3).join("；")}；另有 ${failed.length - 3} 条未列出（共失败 ${failed.length} 条）`
+          : failed.join("；");
+      setMessage(`已删除 ${deletedIds.length} 条，失败 ${failed.length} 条：${detail}`);
+    } else {
+      showMainTransient(`已从 GKD 删除 ${deletedIds.length} 条快照`);
+    }
+  }
+
   function backHome(): void {
-    if (capabilitiesOpen) {
-      setCapabilitiesOpen(false);
-      return;
-    }
-    if (appearanceSheetOpen) {
-      setAppearanceSheetOpen(false);
-      return;
-    }
-    if (candidateDrawerOpen) {
-      setCandidateDrawerOpen(false);
-      return;
-    }
-    if (userFeedback) {
-      closeUserFeedback();
-      return;
-    }
-    if (testPageOpen) {
-      setTestPageOpen(false);
-      return;
-    }
-    if (aiSessionManagerOpen) {
-      setAiSessionManagerOpen(false);
-      return;
-    }
-    if (logPageOpen) {
-      setLogPageOpen(false);
-      return;
-    }
-    if (aiConfigOpen) {
-      setAiConfigOpen(false);
-      return;
-    }
-    if (updatePanelOpen) {
-      setUpdatePanelOpen(false);
-      return;
-    }
-    if (announcementModalOpen) {
-      setAnnouncementModalOpen(false);
-      return;
-    }
-    if (supportOpen) {
-      setSupportOpen(false);
+    if (
+      dismissTopAndroidOverlay({
+        redactLoading,
+        cancelRedactLoading,
+        dismissSheetSelect: () => Boolean(sheetSelectRef.current?.dismiss()),
+        dismissAiModelPicker: () =>
+          Boolean(aiConfigDialogRef.current?.dismissModelPicker()),
+        redactSnapshot: Boolean(redactSnapshot),
+        closeRedactSnapshot,
+        deleteConfirmOpen,
+        deletingSnapshots,
+        closeDeleteConfirm: () => setDeleteConfirmOpen(false),
+        capabilitiesOpen,
+        closeCapabilities: () => setCapabilitiesOpen(false),
+        appearanceSheetOpen,
+        closeAppearanceSheet: () => setAppearanceSheetOpen(false),
+        candidateDrawerOpen,
+        closeCandidateDrawer: () => setCandidateDrawerOpen(false),
+        userFeedback: Boolean(userFeedback),
+        closeUserFeedback,
+        testPageOpen,
+        closeTestPage: () => setTestPageOpen(false),
+        aiSessionManagerOpen,
+        closeAiSessionManager: () => setAiSessionManagerOpen(false),
+        logPageOpen,
+        closeLogPage: () => setLogPageOpen(false),
+        aiConfigOpen,
+        closeAiConfig: closeAiConfigDialog,
+        updatePanelOpen,
+        closeUpdatePanel: () => setUpdatePanelOpen(false),
+        announcementModalOpen,
+        closeAnnouncementModal: () => setAnnouncementModalOpen(false),
+        supportOpen,
+        closeSupport: () => setSupportOpen(false),
+      })
+    ) {
       return;
     }
 
@@ -3310,7 +3617,6 @@ export function AndroidLiteApp() {
           </div>
         </header>
       )}
-
       {message && (
         <div aria-live="polite" className="android-message android-main-toast" role="status">
           <button
@@ -3863,12 +4169,111 @@ export function AndroidLiteApp() {
       {homeHasSelectionBar && (
         <SnapshotSelectionBar
           canRename={selectedSnapshotIds.size === 1 && renamingSnapshotId === null}
+          extraActions={
+            <>
+              <button
+                aria-label="编辑截图打码"
+                className="android-button"
+                disabled={
+                  selectedSnapshotIds.size !== 1 ||
+                  openingId !== null ||
+                  openingFlow ||
+                  redactLoading ||
+                  deletingSnapshots
+                }
+                title={
+                  selectedSnapshotIds.size === 1
+                    ? "编辑截图并本地打码导出"
+                    : "仅单选时支持编辑截图"
+                }
+                type="button"
+                onClick={() => void openRedactSelectedSnapshot()}
+              >
+                <ScanLine size={14} />
+                <span>{redactLoading ? "加载中…" : "打码"}</span>
+              </button>
+              <button
+                aria-label="删除选中快照"
+                className="android-button gkd-selection-danger-btn"
+                disabled={openingId !== null || openingFlow || deletingSnapshots}
+                type="button"
+                onClick={() => setDeleteConfirmOpen(true)}
+              >
+                <Trash2 size={14} />
+                <span>删除</span>
+              </button>
+            </>
+          }
           openMode={homeOpenMode.mode}
           opening={openingId !== null || openingFlow}
           selectedCount={selectedSnapshotIds.size}
           onClearSelection={() => setSelectedSnapshotIds(new Set())}
           onOpenWorkspace={() => void openSelectedSnapshots()}
           onRename={renameSingleSelectedSnapshot}
+        />
+      )}
+      {deleteConfirmOpen && (
+        <div className="android-dialog-backdrop" role="presentation">
+          <section
+            aria-labelledby="delete-snapshots-title"
+            aria-modal="true"
+            className="android-dialog"
+            role="dialog"
+          >
+            <div className="android-dialog-head">
+              <div>
+                <h2 id="delete-snapshots-title">删除快照</h2>
+                <span>将从 GKD 中永久删除以下 {selectedSnapshotList.length} 条快照</span>
+              </div>
+              <button
+                aria-label="关闭"
+                className="android-icon-button"
+                disabled={deletingSnapshots}
+                type="button"
+                onClick={() => setDeleteConfirmOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <ul className="snapshot-delete-list">
+              {selectedSnapshotList.slice(0, 8).map((item) => (
+                <li key={item.id}>
+                  <strong>{snapshotOptionLabel(item, snapshotNames[String(item.id)])}</strong>
+                  <span>{item.activityId ?? "未知页面"}</span>
+                </li>
+              ))}
+              {selectedSnapshotList.length > 8 && (
+                <li>…还有 {selectedSnapshotList.length - 8} 条</li>
+              )}
+            </ul>
+            <p className="snapshot-delete-warning">
+              删除后不可恢复；仅成功删除项的本地备注会同步清除。
+            </p>
+            <div className="snapshot-delete-actions">
+              <button
+                className="android-button"
+                disabled={deletingSnapshots}
+                type="button"
+                onClick={() => setDeleteConfirmOpen(false)}
+              >
+                取消
+              </button>
+              <button
+                className="android-button snapshot-delete-confirm"
+                disabled={deletingSnapshots}
+                type="button"
+                onClick={() => void confirmDeleteSelectedSnapshots()}
+              >
+                {deletingSnapshots ? "删除中…" : `确认删除 (${selectedSnapshotList.length})`}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {redactSnapshot && (
+        <ScreenshotRedactDialog
+          snapshot={redactSnapshot}
+          onClose={closeRedactSnapshot}
         />
       )}
       {showMainShellNav && (
@@ -3903,6 +4308,10 @@ export function AndroidLiteApp() {
         open={appearanceSheetOpen}
         onClose={() => setAppearanceSheetOpen(false)}
       />
+      <SheetSelectHost
+        ref={sheetSelectRef}
+        onOpenChange={setSheetSelectOpen}
+      />
       {view === "workspace" && (
         <CandidateDrawer
           candidates={candidates}
@@ -3926,24 +4335,24 @@ export function AndroidLiteApp() {
       )}
       {aiConfigOpen && (
         <AndroidAiConfigDialog
+          ref={aiConfigDialogRef}
           activeProfileId={aiProfileStore.activeId}
           loading={aiLoading}
           message={aiMessage}
           profiles={aiProfileStore.profiles}
-          onChangeDraft={(config) => {
-            setAiConfig(config);
-            setAiMessage(null);
+          onChangeDraft={() => {
+            clearAiMessage();
           }}
           onClearCurrent={clearCurrentAiConfigLocal}
-          onClose={() => setAiConfigOpen(false)}
+          onClose={closeAiConfigDialog}
           onDeleteProfile={deleteAiProfileLocal}
-          onDismissMessage={() => {
-            clearTransientAiMessage();
-            setAiMessage(null);
-          }}
+          onDismissMessage={clearAiMessage}
+          onModelPickerOpenChange={setAiModelPickerOpen}
           onSaveProfile={saveAiProfileLocal}
           onSelectProfile={selectAiProfileLocal}
-          onTestConfig={() => void testAiConfigLocal()}
+          onShowError={setAiErrorMessage}
+          onShowMessage={showAiTransient}
+          onTestConfig={(draftConfig) => void testAiConfigLocal(draftConfig)}
         />
       )}
       {view === "workspace" && aiSessionManagerOpen && (
@@ -3967,6 +4376,7 @@ export function AndroidLiteApp() {
         <AndroidLogPage
           debugReportText={exportDebugReport()}
           aiRequestLogs={aiDebugLogs}
+          aiLogSecrets={collectAiLogSecrets()}
           onClose={() => setLogPageOpen(false)}
           onCopyDebugReport={async () => {
             await copyTextToClipboard(exportDebugReport());
@@ -3977,7 +4387,11 @@ export function AndroidLiteApp() {
             showMainTransient("调试日志已清除");
           }}
           onCopyAiLogs={async () => {
-            await copyTextToClipboard(aiDebugLogs.join("\n"));
+            await copyTextToClipboard(
+              redactSecrets(aiDebugLogs.join("\n"), {
+                secrets: collectAiLogSecrets(),
+              }),
+            );
             showMainTransient("AI 请求日志已复制到剪贴板");
           }}
           onClearAiLogs={() => {
@@ -4112,7 +4526,7 @@ function applyScenarioToCandidates(args: {
 }
 
 function loadInlineTestingState(): InlineRuleTestingState {
-  const raw = localStorage.getItem(INLINE_TESTING_STORAGE_KEY);
+  const raw = readMirroredPref(INLINE_TESTING_STORAGE_KEY);
   if (!raw) return createEmptyInlineRuleTestingState();
   try {
     const parsed = JSON.parse(raw) as Partial<InlineRuleTestingState>;
@@ -4140,10 +4554,14 @@ function loadInlineTestingState(): InlineRuleTestingState {
 }
 
 function saveInlineTestingState(state: InlineRuleTestingState): void {
-  localStorage.setItem(
-    INLINE_TESTING_STORAGE_KEY,
-    JSON.stringify(prunePersistentInlineRuleTestingState(state)),
-  );
+  try {
+    writeMirroredPref(
+      INLINE_TESTING_STORAGE_KEY,
+      JSON.stringify(prunePersistentInlineRuleTestingState(state)),
+    );
+  } catch {
+    // localStorage 满或不可用时仅保留当前会话内存态，避免打断界面交互。
+  }
 }
 
 function loadSnapshotWorkspaceMemory(): Record<string, SnapshotWorkspaceMemory> {
@@ -4236,15 +4654,6 @@ async function renderScaledSnapshotDataUrl(
   });
 }
 
-function collectAiCandidateSelectors(candidate: AiRuleCandidate): string[] {
-  return candidate.app.groups.flatMap((group) =>
-    group.rules.flatMap((rule) => [
-      ...(rule.matches ?? []),
-      ...(rule.anyMatches ?? []),
-    ]),
-  );
-}
-
 function formatSnapshotAppName(snapshot: ParsedGkdSnapshot | null | undefined): string {
   return snapshot?.appInfo?.name || snapshot?.appId || "未知应用";
 }
@@ -4318,28 +4727,6 @@ function pointFromControlKey(controlKey: string | undefined): NodePoint | null {
   };
 }
 
-function rulePrimarySelectorsForCheck(rule: {
-  matches?: string[];
-  anyMatches?: string[];
-}): string[] {
-  if (Array.isArray(rule.matches) && rule.matches.length > 0) return rule.matches;
-  if (Array.isArray(rule.anyMatches) && rule.anyMatches.length > 0) return rule.anyMatches;
-  return [];
-}
-
-function isAiCandidateImported(
-  draft: TestSubscriptionDraft,
-  candidate: AiRuleCandidate,
-): boolean {
-  const rules = candidate.app.groups.flatMap((group) => group.rules);
-  return (
-    rules.length > 0 &&
-    rules.some((rule) =>
-      wasSelectorImported(draft, rulePrimarySelectorsForCheck(rule)),
-    )
-  );
-}
-
 function isInlineItemImported(
   draft: TestSubscriptionDraft,
   item: InlineRuleTestItem | null | undefined,
@@ -4355,20 +4742,17 @@ function isInlineItemImported(
   );
 }
 
-function formatAiError(cause: unknown, apiKey: string): string {
-  const message = cause instanceof Error ? cause.message : "模型请求失败";
-  const key = apiKey.trim();
-  const cleaned = key ? message.replaceAll(key, maskApiKey(key)) : message;
-  const diagnosis = categorizeAiError(cause);
-  if (diagnosis.category !== "unknown") {
-    return `${cleaned}\n${diagnosis.hint}`;
-  }
-  return cleaned;
+export function formatRedactedAiLogText(
+  aiRequestLogs: readonly string[],
+  secrets?: readonly string[],
+): string {
+  return redactSecrets(aiRequestLogs.join("\n"), { secrets });
 }
 
 function AndroidLogPage({
   debugReportText,
   aiRequestLogs,
+  aiLogSecrets,
   onClose,
   onCopyDebugReport,
   onClearDebugReport,
@@ -4377,6 +4761,7 @@ function AndroidLogPage({
 }: {
   debugReportText: string;
   aiRequestLogs: string[];
+  aiLogSecrets?: readonly string[];
   onClose: () => void;
   onCopyDebugReport: () => void;
   onClearDebugReport: () => void;
@@ -4385,7 +4770,7 @@ function AndroidLogPage({
 }) {
   const debugLineCount = debugReportText ? debugReportText.split("\n").length : 0;
   const aiLineCount = aiRequestLogs.length;
-  const aiLogText = aiRequestLogs.join("\n");
+  const aiLogText = formatRedactedAiLogText(aiRequestLogs, aiLogSecrets);
 
   return (
     <section className="android-manager-page" aria-label="日志">
@@ -5197,6 +5582,7 @@ function AndroidScenePanel({
         <h2>运行场景</h2>
       </div>
       <select
+        aria-label="运行场景"
         className="android-select"
         value={scenarioId}
         onChange={(event) => onScenarioChange(event.target.value)}
@@ -5402,880 +5788,6 @@ function AndroidAiSessionManagerPage({
       </div>
     </section>
   );
-}
-
-function AndroidAiPanel({
-  config,
-  canGenerate,
-  candidates,
-  workspaceMode,
-  generatedMode,
-  importingItemIds,
-  inlineTesting,
-  selectedAiCandidateId,
-  session,
-  sessionCount,
-  snapshot,
-  elapsedSeconds,
-  loading,
-  message,
-  operation,
-  testSubscription,
-  onGenerate,
-  onNewSession,
-  onOpenSessions,
-  onAddCandidate,
-  onEndCandidateTest,
-  onMarkCandidate,
-  onImportCandidate,
-  onSelectAiCandidate,
-  onSendFeedback,
-}: {
-  config: AiModelConfig;
-  canGenerate: boolean;
-  candidates: AiRuleCandidate[];
-  workspaceMode: "single" | "flow";
-  generatedMode: "single" | "flow" | null;
-  importingItemIds: Set<string>;
-  inlineTesting: InlineRuleTestingState;
-  selectedAiCandidateId: string | null;
-  session: InlineAiSession | null;
-  sessionCount: number;
-  snapshot: ParsedGkdSnapshot | null;
-  elapsedSeconds: number;
-  loading: boolean;
-  message: string | null;
-  operation: AiOperation;
-  testSubscription: TestSubscriptionDraft;
-  onGenerate: () => void;
-  onNewSession: () => void;
-  onOpenSessions: () => void;
-  onAddCandidate: (candidate: AiRuleCandidate) => void;
-  onEndCandidateTest: (itemId: string) => void;
-  onMarkCandidate: (
-    itemId: string,
-    status: Exclude<InlineTestStatus, "idle" | "testing">,
-  ) => void;
-  onImportCandidate: (item: InlineRuleTestItem) => void;
-  onSelectAiCandidate: (candidateId: string) => void;
-  onSendFeedback: (feedbacks: AiCandidateFeedback[]) => void;
-}) {
-  const hasConfig = Boolean(
-    config.baseURL.trim() && config.apiKey.trim() && config.model.trim(),
-  );
-  const feedbackMode = (generatedMode ?? workspaceMode) === "flow" ? "flow" : "single";
-  const currentGeneration = session?.generation ?? (candidates.length > 0 ? 1 : 0);
-  const sessionKey = `${session?.id ?? "no-session"}:${currentGeneration}`;
-  const candidateTestStatuses = useMemo(() => {
-    const map: Record<string, InlineTestStatus> = {};
-    if (!session) return map;
-    for (const candidate of candidates) {
-      const item = findInlineTestItem(
-        inlineTesting,
-        "ai-candidate",
-        session.mode,
-        session.snapshotId,
-        session.controlKey,
-        aiCandidateSourceKey(session.id, candidate.id, session.generation),
-      );
-      if (item) {
-        map[candidate.id] = item.status;
-      }
-    }
-    return map;
-  }, [candidates, inlineTesting, session]);
-
-  const primaryButtonLabel = loading
-    ? operation === "feedback"
-      ? "反馈修正中"
-      : "生成中"
-    : !canGenerate
-      ? "新 session 后生成"
-      : workspaceMode === "flow"
-        ? "生成流程规则"
-        : "生成 AI 规则";
-
-  return (
-    <div className="android-tab-content android-ai-panel">
-      <div className="android-ai-heading">
-        <div className="android-section-title">
-          <h2>AI 规则候选</h2>
-          <span>
-            当前模型：{config.model || "未配置"}
-            {session
-              ? ` · 当前会话：${
-                  currentGeneration > 0 ? `第 ${currentGeneration} 轮` : "新会话（待生成）"
-                }`
-              : ""}
-          </span>
-        </div>
-        <button
-          aria-label="管理 AI sessions"
-          className="android-button android-ai-session-trigger"
-          disabled={loading}
-          type="button"
-          onClick={onOpenSessions}
-        >
-          <ListChecks size={15} />
-          <span>会话 ({sessionCount})</span>
-        </button>
-      </div>
-
-      {session && (
-        <div className="android-target-summary android-ai-session-banner">
-          <strong>
-            {session.appName ? `${session.appName} · ` : ""}
-            {session.nodeId !== undefined ? `节点 #${session.nodeId} · ` : ""}
-            {currentGeneration > 0
-              ? `第 ${currentGeneration} 轮候选（共 ${candidates.length} 条）`
-              : "空白新会话（点击下方按钮开始生成）"}
-          </strong>
-          <span>
-            {session.contextSummary || session.title}
-            {session.feedbackHistory.length > 0
-              ? ` · 已完成 ${session.feedbackHistory.length} 轮反馈迭代（本轮已自动屏蔽旧轮次候选）`
-              : ""}
-          </span>
-          {session.feedbackHistory.length > 0 && (
-            <details className="android-ai-history-details">
-              <summary>
-                查看前 {session.feedbackHistory.length} 轮反馈记录（已与当前第 {currentGeneration} 轮隔离）
-              </summary>
-              <div className="inline-test-feedback-list">
-                {session.feedbackHistory.map((entry, idx) => (
-                  <div
-                    key={`${entry.at}-${idx}`}
-                    className="inline-test-feedback-entry"
-                  >
-                    <small>
-                      第 {entry.generation ?? idx + 1} 轮反馈 ·{" "}
-                      {new Date(entry.at).toLocaleTimeString("zh-CN", {
-                        hour12: false,
-                      })}
-                    </small>
-                    <span>{entry.note}</span>
-                  </div>
-                ))}
-              </div>
-            </details>
-          )}
-        </div>
-      )}
-
-      <div className="android-ai-actions">
-        <button
-          className="android-button"
-          disabled={loading}
-          type="button"
-          onClick={onNewSession}
-        >
-          <Plus size={16} />
-          新 session
-        </button>
-        <button
-          className="android-button android-button-primary"
-          disabled={!hasConfig || loading || !canGenerate}
-          type="button"
-          onClick={onGenerate}
-        >
-          {loading ? <RefreshCw className="spin" size={16} /> : <Bot size={16} />}
-          {primaryButtonLabel}
-        </button>
-      </div>
-
-      {loading && (
-        <div className="android-ai-busy" role="status">
-          <RefreshCw className="spin" size={18} />
-          <span>{formatAiOperationStatus(operation, elapsedSeconds)}</span>
-        </div>
-      )}
-      {message && <p className="android-ai-message">{message}</p>}
-      {generatedMode && generatedMode !== workspaceMode && (
-        <p className="android-ai-warning">
-          当前显示的是{generatedMode === "flow" ? "流程" : "单步"}模式候选，重新生成后会更新。
-        </p>
-      )}
-
-      {candidates.length > 0 ? (
-        <div className="android-ai-candidate-list">
-          {candidates.map((candidate) => (
-            <AndroidAiCandidateCard
-              key={`${sessionKey}:${candidate.id}`}
-              candidate={candidate}
-              importingItemIds={importingItemIds}
-              inlineTesting={inlineTesting}
-              imported={isAiCandidateImported(testSubscription, candidate)}
-              isSelected={candidate.id === selectedAiCandidateId}
-              session={session}
-              snapshot={snapshot}
-              onAddCandidate={onAddCandidate}
-              onEndTest={onEndCandidateTest}
-              onImport={onImportCandidate}
-              onMarkTest={onMarkCandidate}
-              onSelect={onSelectAiCandidate}
-            />
-          ))}
-          <AndroidAiBatchFeedbackPanel
-            key={sessionKey}
-            actionLabel={`发送第 ${currentGeneration || 1} 轮反馈并生成第 ${(currentGeneration || 1) + 1} 轮候选`}
-            candidateTestStatuses={candidateTestStatuses}
-            candidates={candidates}
-            flowMode={feedbackMode === "flow"}
-            generation={currentGeneration || 1}
-            loading={loading}
-            sessionKey={sessionKey}
-            onSubmit={onSendFeedback}
-          />
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function AndroidAiCandidateCard({
-  candidate,
-  imported,
-  importingItemIds,
-  inlineTesting,
-  isSelected,
-  session,
-  snapshot,
-  onAddCandidate,
-  onEndTest,
-  onMarkTest,
-  onImport,
-  onSelect,
-}: {
-  candidate: AiRuleCandidate;
-  imported: boolean;
-  importingItemIds?: Set<string>;
-  inlineTesting: InlineRuleTestingState;
-  isSelected: boolean;
-  session: InlineAiSession | null;
-  snapshot: ParsedGkdSnapshot | null;
-  onAddCandidate: (candidate: AiRuleCandidate) => void;
-  onEndTest: (itemId: string) => void;
-  onMarkTest: (
-    itemId: string,
-    status: Exclude<InlineTestStatus, "idle" | "testing">,
-  ) => void;
-  onImport: (item: InlineRuleTestItem) => void;
-  onSelect: (candidateId: string) => void;
-}) {
-  const selectors = collectAiCandidateSelectors(candidate);
-  const [copiedJson5, setCopiedJson5] = useState(false);
-  const testItem = session
-    ? findInlineTestItem(
-        inlineTesting,
-        "ai-candidate",
-        session.mode,
-        session.snapshotId,
-        session.controlKey,
-        aiCandidateSourceKey(session.id, candidate.id, session.generation),
-      )
-    : null;
-  const isImported = imported || Boolean(testItem?.importedAt);
-
-  const candidateValidation = useMemo(() => {
-    if (!snapshot) return null;
-    return validateAiCandidateAgainstSnapshot(candidate, snapshot);
-  }, [candidate, snapshot]);
-  const pickedNode = useMemo(() => {
-    if (!snapshot || session?.nodeId === undefined || session.nodeId === null) {
-      return null;
-    }
-    const nodeId =
-      typeof session.nodeId === "number"
-        ? session.nodeId
-        : Number(session.nodeId);
-    return Number.isFinite(nodeId) ? snapshot.nodeById.get(nodeId) ?? null : null;
-  }, [session?.nodeId, snapshot]);
-  const candidateVerification = useMemo(() => {
-    if (!snapshot) return null;
-    return verifyAiCandidates(snapshot, [candidate], pickedNode)[0] ?? null;
-  }, [candidate, pickedNode, snapshot]);
-  const verificationPassed =
-    candidateVerification?.status === "pass" &&
-    candidateVerification.allRulesPass;
-
-  async function copyCandidateJson5(
-    event: MouseEvent<HTMLButtonElement>,
-  ): Promise<void> {
-    event.stopPropagation();
-    await copyTextToClipboard(stringifyRuleDraft(candidate.app));
-    setCopiedJson5(true);
-    window.setTimeout(() => setCopiedJson5(false), 1300);
-  }
-
-  const unparsed = candidateValidation?.unparsedMatches ?? [];
-
-  return (
-    <article
-      className={`android-ai-candidate-card${isSelected ? " selected" : ""}`}
-      role="button"
-      tabIndex={0}
-      onClick={() => onSelect(candidate.id)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") onSelect(candidate.id);
-      }}
-    >
-      <div className="android-ai-candidate-head">
-        <div>
-          <strong>
-            {candidate.title}
-            {session && session.generation > 1
-              ? `（第 ${session.generation} 轮）`
-              : ""}
-          </strong>
-          <span>{candidate.summary || "AI 未提供验证说明"}</span>
-        </div>
-        {isImported && <em>已导入</em>}
-      </div>
-      {candidate.risk && <p className="android-ai-risk">{candidate.risk}</p>}
-      {unparsed.length > 0 ? (
-        <p className="android-ai-warning">
-          ⚠️ {unparsed.length} 条 selector 本工具无法预览，需人工验证：
-          {unparsed.slice(0, 2).map((match) => (
-            <code key={match}>{match}</code>
-          ))}
-          {unparsed.length > 2 ? " …" : null}
-        </p>
-      ) : null}
-      {candidateVerification && unparsed.length === 0 ? (
-        <p
-          className={
-            verificationPassed ? "android-ai-message" : "android-ai-warning"
-          }
-        >
-          {verificationPassed
-            ? `本地验证：${formatAiVerificationSummary(candidateVerification)}`
-            : candidateVerification.status === "pass"
-              ? `本地验证部分通过：${formatAiVerificationSummary(candidateVerification)}`
-              : `本地验证未通过：${formatAiVerificationSummary(candidateVerification)}`}
-        </p>
-      ) : null}
-      <div className="android-ai-selector-list">
-        {selectors.slice(0, 4).map((selector, index) => (
-          <code key={`${candidate.id}-${index}`}>{selector}</code>
-        ))}
-      </div>
-      <div className="android-action-row">
-        <span className={`inline-test-status status-${testItem?.status ?? "idle"}`}>
-          {inlineStatusLabel(testItem?.status ?? "idle")}
-        </span>
-        <button
-          className="android-candidate-detail"
-          type="button"
-          onClick={(event) => void copyCandidateJson5(event)}
-        >
-          {copiedJson5 ? "已复制 JSON5" : "复制 JSON5"}
-        </button>
-        {renderInlineCandidateActions({
-          item: testItem,
-          imported: isImported,
-          importing: Boolean(testItem && importingItemIds?.has(testItem.id)),
-          feedbackActions: true,
-          targetLabel: "测试",
-          onStart: () => onAddCandidate(candidate),
-          onEnd: onEndTest,
-          onMark: onMarkTest,
-          onImport,
-        })}
-      </div>
-    </article>
-  );
-}
-
-function formatAiVerificationSummary(
-  verification: AiCandidateVerification,
-): string {
-  const passedRule = verification.rules.find((rule) => rule.status === "pass");
-  const hit = passedRule?.hitNodes[0];
-  if (verification.status === "pass" && hit) {
-    const label = hit.text || hit.desc;
-    const className = hit.className.split(".").at(-1) || hit.className;
-    const failedRules = verification.rules.filter(
-      (rule) => rule.status !== "pass",
-    ).length;
-    const suffix =
-      !verification.allRulesPass && failedRules > 0
-        ? `；另有 ${failedRules} 条规则未通过`
-        : "";
-    return `唯一命中 #${hit.id} ${className}${label ? ` ${JSON.stringify(label)}` : ""}${suffix}`;
-  }
-  if (verification.diagnostics.length > 0) {
-    const extra =
-      verification.diagnostics.length > 1
-        ? `；另有 ${verification.diagnostics.length - 1} 条问题`
-        : "";
-    return `${verification.diagnostics[0]}${extra}`;
-  }
-  if (verification.status === "unknown") {
-    return "缺少可对照的用户选点，只能确认命中数量。";
-  }
-  return "没有规则同时满足解析、唯一命中和目标一致。";
-}
-
-type AiFeedbackDraft = Record<
-  string,
-  {
-    enabled: boolean;
-    result: Exclude<AiFeedbackResult, "success">;
-    note: string;
-  }
->;
-
-function AndroidAiBatchFeedbackPanel({
-  actionLabel,
-  candidates,
-  candidateTestStatuses,
-  flowMode,
-  generation,
-  loading,
-  sessionKey,
-  onSubmit,
-}: {
-  actionLabel: string;
-  candidates: AiRuleCandidate[];
-  candidateTestStatuses?: Record<string, InlineTestStatus>;
-  flowMode: boolean;
-  generation?: number;
-  loading: boolean;
-  sessionKey: string;
-  onSubmit: (feedbacks: AiCandidateFeedback[]) => void;
-}) {
-  const [drafts, setDrafts] = useState<AiFeedbackDraft>({});
-  const manualUncheckedRef = useRef<Set<string>>(new Set());
-  const lastSessionKeyRef = useRef<string>(sessionKey);
-
-  useEffect(() => {
-    const sessionKeyChanged = lastSessionKeyRef.current !== sessionKey;
-    if (sessionKeyChanged) {
-      lastSessionKeyRef.current = sessionKey;
-      manualUncheckedRef.current.clear();
-    }
-    setDrafts((current) => {
-      const base = sessionKeyChanged ? {} : current;
-      const next: AiFeedbackDraft = {};
-      for (const candidate of candidates) {
-        const existing = base[candidate.id];
-        const cardStatus = candidateTestStatuses?.[candidate.id];
-        const cardMarkedFailed =
-          cardStatus === "invalid" ||
-          cardStatus === "mistouch" ||
-          cardStatus === "other";
-        const cardMarkedValid = cardStatus === "valid";
-        const autoEnable =
-          cardMarkedFailed && !manualUncheckedRef.current.has(candidate.id);
-        next[candidate.id] = {
-          enabled: cardMarkedValid
-            ? false
-            : existing
-              ? existing.enabled || autoEnable
-              : autoEnable,
-          result:
-            existing?.result ??
-            (cardStatus === "mistouch" ? "mistouch" : "not-triggered"),
-          note: existing?.note ?? "",
-        };
-      }
-      return next;
-    });
-  }, [candidates, candidateTestStatuses, sessionKey]);
-
-  const selectedFeedbacks = candidates
-    .map((candidate) => {
-      const draft = drafts[candidate.id];
-      if (!draft?.enabled) return null;
-      return {
-        candidate,
-        result: flowMode ? "flow-note" : draft.result,
-        note: draft.note,
-      } satisfies AiCandidateFeedback;
-    })
-    .filter((item): item is AiCandidateFeedback => item !== null);
-
-  return (
-    <section className="android-ai-feedback-summary">
-      <div className="android-section-title">
-        <h2>
-          测试反馈汇总
-          {generation && generation > 0 ? `（当前第 ${generation} 轮）` : ""}
-        </h2>
-        <span>
-          在上方候选点「无效」会自动勾选此项；勾选未生效的候选并选好现象后发送，即可进入下一轮修正。
-        </span>
-      </div>
-      <div className="android-ai-feedback-list">
-        {candidates.map((candidate) => {
-          const draft = drafts[candidate.id] ?? {
-            enabled: false,
-            result: "not-triggered",
-            note: "",
-          };
-          return (
-            <div key={`${sessionKey}:${candidate.id}`} className="android-ai-feedback-row">
-              <label className="android-ai-feedback-check">
-                <input
-                  checked={draft.enabled}
-                  disabled={loading}
-                  type="checkbox"
-                  onChange={(event) => {
-                    const checked = event.target.checked;
-                    if (!checked) {
-                      manualUncheckedRef.current.add(candidate.id);
-                    } else {
-                      manualUncheckedRef.current.delete(candidate.id);
-                    }
-                    setDrafts((current) => ({
-                      ...current,
-                      [candidate.id]: {
-                        ...draft,
-                        enabled: checked,
-                      },
-                    }));
-                  }}
-                />
-                <strong>{candidate.title}</strong>
-              </label>
-              {!flowMode && (
-                <select
-                  disabled={!draft.enabled || loading}
-                  value={draft.result}
-                  onChange={(event) =>
-                    setDrafts((current) => ({
-                      ...current,
-                      [candidate.id]: {
-                        ...draft,
-                        result: event.target.value as Exclude<AiFeedbackResult, "success">,
-                      },
-                    }))
-                  }
-                >
-                  <option value="not-triggered">未触发</option>
-                  <option value="triggered-no-close">触发但没关闭</option>
-                  <option value="mistouch">误触广告</option>
-                  <option value="other">其他</option>
-                </select>
-              )}
-              <textarea
-                className="android-textarea android-ai-note"
-                disabled={!draft.enabled || loading}
-                placeholder={
-                  flowMode
-                    ? "写流程测试结果：停在哪一步、是否误触、需要什么延迟"
-                    : "补充说明，可留空"
-                }
-                rows={1}
-                value={draft.note}
-                onChange={(event) =>
-                  setDrafts((current) => ({
-                    ...current,
-                    [candidate.id]: {
-                      ...draft,
-                      note: event.target.value,
-                    },
-                  }))
-                }
-              />
-            </div>
-          );
-        })}
-      </div>
-      <button
-        className="android-button android-button-primary"
-        disabled={loading || selectedFeedbacks.length === 0}
-        type="button"
-        onClick={() => {
-          onSubmit(selectedFeedbacks);
-        }}
-      >
-        {loading ? <RefreshCw className="spin" size={16} /> : <ClipboardCopy size={16} />}
-        {loading
-          ? "正在发送反馈并生成新一轮候选..."
-          : selectedFeedbacks.length > 0
-            ? `${actionLabel}（已选 ${selectedFeedbacks.length} 条）`
-            : "请先勾选未生效的候选后再发送反馈"}
-      </button>
-    </section>
-  );
-}
-
-function AndroidAiConfigDialog({
-  profiles,
-  activeProfileId,
-  loading,
-  message,
-  onChangeDraft,
-  onSaveProfile,
-  onSelectProfile,
-  onDeleteProfile,
-  onClearCurrent,
-  onTestConfig,
-  onDismissMessage,
-  onClose,
-}: {
-  profiles: AiModelProfile[];
-  activeProfileId: string;
-  loading: boolean;
-  message: string | null;
-  onChangeDraft: (config: AiModelConfig) => void;
-  onSaveProfile: (profile: AiModelProfile) => void;
-  onSelectProfile: (profileId: string) => void;
-  onDeleteProfile: (profileId: string) => void;
-  onClearCurrent: (profile: AiModelProfile) => void;
-  onTestConfig: () => void;
-  onDismissMessage: () => void;
-  onClose: () => void;
-}) {
-  const NEW_PROFILE_ID_PREFIX = "ai-profile-new-";
-  const activeProfile = profiles.find((profile) => profile.id === activeProfileId) ?? profiles[0];
-  const [draft, setDraft] = useState<AiModelProfile>(
-    activeProfile ?? {
-      id: `ai-profile-${Date.now()}`,
-      name: "",
-      config: normalizeAiConfig({}),
-    },
-  );
-  const [showKey, setShowKey] = useState(false);
-  const draftIsNewProfile = !profiles.some((profile) => profile.id === draft.id);
-
-  useEffect(() => {
-    if (!activeProfile) return;
-    setDraft(activeProfile);
-  }, [activeProfile?.id]);
-
-  function updateDraftConfig(patch: Partial<AiModelConfig>): void {
-    const nextDraft = {
-      ...draft,
-      config: normalizeAiDraftConfig({
-        ...draft.config,
-        ...patch,
-      }),
-    };
-    setDraft(nextDraft);
-    onChangeDraft(nextDraft.config);
-  }
-
-  function createNewProfile(): void {
-    const nextDraft: AiModelProfile = {
-      id: `${NEW_PROFILE_ID_PREFIX}${Date.now()}`,
-      name: "",
-      config: {
-        baseURL: "",
-        apiKey: "",
-        model: "",
-        temperature: 0.2,
-        timeoutMs: 120000,
-        supportsMultimodal: false,
-      },
-    };
-    setDraft(nextDraft);
-    onChangeDraft(nextDraft.config);
-  }
-
-  function clearCurrentDraft(): void {
-    const nextDraft: AiModelProfile = {
-      ...draft,
-      config: {
-        baseURL: "",
-        apiKey: "",
-        model: "",
-        temperature: draft.config.temperature,
-        timeoutMs: draft.config.timeoutMs,
-        supportsMultimodal: draft.config.supportsMultimodal,
-      },
-    };
-    setDraft(nextDraft);
-    onChangeDraft(nextDraft.config);
-    onClearCurrent(nextDraft);
-  }
-
-  return (
-    <div className="android-dialog-backdrop" role="presentation">
-      <section aria-modal="true" className="android-dialog" role="dialog">
-        <div className="android-dialog-head">
-          <div>
-            <h2>模型配置</h2>
-          </div>
-          <button
-            aria-label="关闭"
-            className="android-icon-button"
-            type="button"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        </div>
-        <div className="android-ai-profile-list">
-          {profiles.map((profile) => (
-            <button
-              key={profile.id}
-              className={[
-                "android-ai-profile-chip",
-                profile.id === draft.id ? "android-ai-profile-active" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              type="button"
-              onClick={() => {
-                setDraft(profile);
-                onChangeDraft(profile.config);
-                onSelectProfile(profile.id);
-              }}
-            >
-              <strong>{profile.name}</strong>
-              <span>{profile.config.model}</span>
-            </button>
-          ))}
-          <button
-            className={[
-              "android-ai-profile-chip",
-              draftIsNewProfile ? "android-ai-profile-active" : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            type="button"
-            onClick={createNewProfile}
-          >
-            <strong>新配置</strong>
-            <span>添加</span>
-          </button>
-        </div>
-        <div className="android-ai-config-form">
-          <label>
-            <span>名称</span>
-            <input
-              className="android-input"
-              value={draft.name}
-              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-            />
-          </label>
-          <label>
-            <span>Base URL</span>
-            <input
-              className="android-input"
-              value={draft.config.baseURL}
-              onChange={(event) => updateDraftConfig({ baseURL: event.target.value })}
-            />
-          </label>
-          <label>
-            <span>API Key</span>
-            <div className="android-ai-key-row">
-              <input
-                className="android-input"
-                type={showKey ? "text" : "password"}
-                value={draft.config.apiKey}
-                onChange={(event) => updateDraftConfig({ apiKey: event.target.value })}
-              />
-              <button
-                aria-label={showKey ? "隐藏 API Key" : "显示 API Key"}
-                className="android-icon-button"
-                type="button"
-                onClick={() => setShowKey((current) => !current)}
-              >
-                {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
-              </button>
-            </div>
-          </label>
-          <div className="android-ai-config-grid">
-            <label>
-              <span>Model</span>
-              <input
-                className="android-input"
-                value={draft.config.model}
-                onChange={(event) => updateDraftConfig({ model: event.target.value })}
-              />
-            </label>
-            <label>
-              <span>Temperature</span>
-              <input
-                className="android-input"
-                inputMode="decimal"
-                value={String(draft.config.temperature)}
-                onChange={(event) =>
-                  updateDraftConfig({ temperature: Number(event.target.value) })
-                }
-              />
-            </label>
-            <label>
-              <span>Timeout(ms)</span>
-              <input
-                className="android-input"
-                inputMode="numeric"
-                value={String(draft.config.timeoutMs)}
-                onChange={(event) =>
-                  updateDraftConfig({ timeoutMs: Number(event.target.value) })
-                }
-              />
-            </label>
-          </div>
-          <label className="android-ai-toggle-row">
-            <input
-              checked={draft.config.supportsMultimodal}
-              type="checkbox"
-              onChange={(event) =>
-                updateDraftConfig({ supportsMultimodal: event.target.checked })
-              }
-            />
-            <span>支持多模态</span>
-          </label>
-        </div>
-        <div className="android-action-row">
-          <button
-            className="android-button android-button-primary"
-            type="button"
-            onClick={() => onSaveProfile(draft)}
-          >
-            <KeyRound size={16} />
-            保存
-          </button>
-          <button className="android-button" disabled={loading} type="button" onClick={onTestConfig}>
-            {loading ? <RefreshCw className="spin" size={16} /> : <RefreshCw size={16} />}
-            测试连接
-          </button>
-          <button
-            className="android-button"
-            disabled={profiles.length <= 1}
-            type="button"
-            onClick={() => onDeleteProfile(draft.id)}
-          >
-            <Trash2 size={16} />
-            删除当前
-          </button>
-          <button className="android-button" type="button" onClick={clearCurrentDraft}>
-            <Trash2 size={16} />
-            清空当前
-          </button>
-        </div>
-      </section>
-      {message && (
-        <div
-          aria-live="polite"
-          className="android-message android-main-toast android-ai-config-toast"
-          role="status"
-        >
-          <span className="android-main-toast-body">{message}</span>
-          <button
-            aria-label="关闭模型配置提示"
-            className="android-main-toast-close"
-            type="button"
-            onClick={onDismissMessage}
-          >
-            <X size={15} />
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function normalizeAiDraftConfig(input: Partial<AiModelConfig>): AiModelConfig {
-  const normalized = normalizeAiConfig(input);
-  return {
-    ...normalized,
-    baseURL: typeof input.baseURL === "string" ? input.baseURL : normalized.baseURL,
-  };
 }
 
 function AndroidPromptPanel({
@@ -6786,6 +6298,7 @@ function AndroidFlowEditor({
             }
           />
           <select
+            aria-label="步骤运行场景"
             className="android-select"
             value={activeStep.scenarioId}
             onChange={(event) =>
@@ -7055,152 +6568,6 @@ function CandidateSummary({
   );
 }
 
-function renderInlineCandidateActions({
-  item,
-  imported = false,
-  importing = false,
-  feedbackActions,
-  targetLabel,
-  onStart,
-  onEnd,
-  onMark,
-  onImport,
-}: {
-  item: InlineRuleTestItem | null;
-  imported?: boolean;
-  importing?: boolean;
-  feedbackActions: boolean;
-  targetLabel: string;
-  onStart: () => void;
-  onEnd: (itemId: string) => void;
-  onMark: (
-    itemId: string,
-    status: Exclude<InlineTestStatus, "idle" | "testing">,
-  ) => void;
-  onImport: (item: InlineRuleTestItem) => void;
-}) {
-  if (!item || item.status === "idle") {
-    return (
-      <button
-        className="android-candidate-add"
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          onStart();
-        }}
-      >
-        {targetLabel}
-      </button>
-    );
-  }
-
-  if (item.status === "testing") {
-    if (!feedbackActions) {
-      return (
-        <button
-          className="android-candidate-detail"
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onEnd(item.id);
-          }}
-        >
-          结束测试
-        </button>
-      );
-    }
-    return (
-      <>
-        <button
-          className="android-candidate-add"
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onMark(item.id, "valid");
-          }}
-        >
-          有效
-        </button>
-        <button
-          className="android-candidate-detail"
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onMark(item.id, "invalid");
-          }}
-        >
-          无效
-        </button>
-        <button
-          className="android-candidate-detail"
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onEnd(item.id);
-          }}
-        >
-          结束
-        </button>
-      </>
-    );
-  }
-
-  const isImported = imported || Boolean(item.importedAt);
-
-  return (
-    <>
-      <button
-        className="android-candidate-detail"
-        disabled={importing}
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          onStart();
-        }}
-      >
-        重新测试
-      </button>
-      {feedbackActions && item.status === "tested" && (
-        <>
-          <button
-            className="android-candidate-detail"
-            disabled={importing}
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onMark(item.id, "valid");
-            }}
-          >
-            有效
-          </button>
-          <button
-            className="android-candidate-detail"
-            disabled={importing}
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onMark(item.id, "invalid");
-            }}
-          >
-            无效
-          </button>
-        </>
-      )}
-      <button
-        className="android-candidate-add"
-        disabled={!item.canImport || isImported || importing}
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          onImport(item);
-        }}
-      >
-        {isImported ? "已导入" : importing ? "导入中…" : "导入"}
-      </button>
-    </>
-  );
-}
-
 function sameRegionLabel(candidate: SelectorCandidate): string | null {
   const reason = candidate.debugReasons.find((item) => item.startsWith("同框节点 #"));
   return reason ? `同框候选：${reason.replace("同框节点 ", "")}` : null;
@@ -7230,20 +6597,6 @@ function riskLabel(level: SelectorCandidate["risk"]["level"]): string {
   if (level === "low") return "低风险";
   if (level === "medium") return "中风险";
   return "高风险";
-}
-
-function inlineStatusLabel(status: InlineTestStatus): string {
-  const labels: Record<InlineTestStatus, string> = {
-    idle: "未测试",
-    testing: "测试中",
-    tested: "已测试",
-    ended: "已结束",
-    valid: "有效",
-    invalid: "无效",
-    mistouch: "误触",
-    other: "其他",
-  };
-  return labels[status];
 }
 
 function humanStrategyTitle(strategyName: SelectorCandidate["strategyName"]): string {
@@ -7321,13 +6674,6 @@ function formatCandidateAction(candidate: SelectorCandidate): string {
   ].filter(Boolean);
 
   return parts.length ? parts.join(" / ") : "默认点击";
-}
-
-function formatAiOperationStatus(operation: AiOperation, elapsedSeconds: number): string {
-  const seconds = `${elapsedSeconds} 秒`;
-  if (operation === "test") return `正在测试连接，已等待 ${seconds}`;
-  if (operation === "feedback") return `正在发送测试反馈并等待模型修正，已等待 ${seconds}`;
-  return `模型正在生成规则候选，已等待 ${seconds}，长 prompt 可能需要 1-2 分钟`;
 }
 
 function RuntimeSummary({ settings }: { settings: RuleSettings }) {

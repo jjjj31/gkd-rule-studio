@@ -117,6 +117,11 @@ describe("ai model helpers", () => {
       temperature: 0.4,
       timeoutMs: 12000,
       supportsMultimodal: true,
+      thinkingLevel: "none",
+      maxTokens: 16384,
+      maxTokensCeiling: 0,
+      maxTokensField: "auto",
+      thinkingUnsupported: false,
     });
     expect(buildChatCompletionsUrl(config.baseURL)).toBe(
       "https://api.example.com/v1/chat/completions",
@@ -896,7 +901,7 @@ describe("ai model helpers", () => {
       url: "https://api.example.com/v1/chat/completions",
     });
     expect(JSON.parse(payload.body)).toMatchObject({
-      max_tokens: 8192,
+      max_tokens: 16384,
     });
     expect(JSON.stringify(JSON.parse(payload.body).messages)).toContain("image_url");
 

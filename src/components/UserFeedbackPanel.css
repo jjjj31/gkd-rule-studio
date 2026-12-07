@@ -1,4 +1,4 @@
-.user-feedback-backdrop { position: fixed; inset: 0; z-index: 2000; background: rgba(15, 23, 42, 0.48); display: flex; justify-content: center; padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
+.user-feedback-backdrop { position: fixed; inset: 0; z-index: 2000; background: rgba(15, 23, 42, 0.48); display: flex; justify-content: center; padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)); }
 html[data-mode="dark"] .user-feedback-backdrop, html[data-preset="cyberpunk"] .user-feedback-backdrop { background: rgba(0, 0, 0, 0.68); }
 .user-feedback-panel { background: var(--gkd-surface); color: var(--gkd-text); border: 1px solid var(--gkd-border); border-radius: var(--gkd-radius-sheet); width: min(100%, 520px); align-self: flex-start; max-height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px; display: flex; flex-direction: column; gap: 14px; font-family: "Noto Sans CJK SC", "Microsoft YaHei UI", sans-serif; box-shadow: var(--gkd-shadow-float); }
 .user-feedback-panel > * { flex-shrink: 0; min-width: 0; }
@@ -40,7 +40,7 @@ html[data-mode="dark"] .user-feedback-backdrop, html[data-preset="cyberpunk"] .u
 .user-feedback-screenshot-preview { display: block; max-width: 100%; max-height: 180px; object-fit: contain; user-select: none; }
 .user-feedback-screenshot-masks { position: absolute; inset: 0; width: 100%; height: 100%; }
 .user-feedback-screenshot-material .user-feedback-actions { justify-content: space-between; font-size: 13px; }
-.user-feedback-mask-editor { position: fixed; inset: 0; z-index: 2100; box-sizing: border-box; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px; padding: 12px 12px max(12px, env(safe-area-inset-bottom)); background: var(--gkd-stage-bg); color: #edf6fb; overscroll-behavior: none; font-family: "Noto Sans CJK SC", "Microsoft YaHei UI", sans-serif; }
+.user-feedback-mask-editor { position: fixed; inset: 0; z-index: 2100; box-sizing: border-box; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px; padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--gkd-stage-bg); color: #edf6fb; overscroll-behavior: none; font-family: "Noto Sans CJK SC", "Microsoft YaHei UI", sans-serif; }
 .user-feedback-mask-editor:focus { outline: none; }
 .user-feedback-mask-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .user-feedback-mask-head strong { font-size: 18px; }

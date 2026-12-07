@@ -11,12 +11,22 @@ import type {
 } from "../types/ruleDraft";
 import { scoreCandidate } from "./riskScoring";
 import { RULE_ACTION_NAMES } from "../data/ruleSettings";
+import { canSelectorFastQuery } from "./selectorAdapter";
 import { validateAppRuleAgainstSnapshot } from "./selectorMatcher";
 import { serializePlan } from "./selectorSerialize";
 
 type EditableAttr = "text" | "desc" | "id" | "vid";
-type EditableOperator = "eq" | "contains" | "startsWith" | "endsWith";
+type EditableOperator = "eq" | "contains" | "startsWith" | "endsWith" | "matches";
+let nextConditionRowId = 0;
+
+/** 生成在本次会话内唯一且稳定的条件行 ID，用于 React 列表 key。 */
+export function createConditionRowId(): string {
+  nextConditionRowId += 1;
+  return `cond-${nextConditionRowId}`;
+}
+
 export interface ConditionEditorCondition {
+  id?: string;
   attr: EditableAttr;
   op: EditableOperator;
   value: string;
@@ -193,7 +203,7 @@ export function selectorFromSnapshotNode(
   const conditions: ConditionEditorCondition[] = [];
   for (const attr of ["text", "desc", "id", "vid"] as const) {
     const value = node.attr[attr];
-    if (value) conditions.push({ attr, op: "eq", value });
+    if (value) conditions.push({ id: createConditionRowId(), attr, op: "eq", value });
   }
   return {
     typeName: shortTypeName(node),
@@ -243,7 +253,15 @@ export function applyConditionEditorDraft(input: {
 
   const plan = planResult.plan;
   const matches = serializePlan(plan);
-  const rule = { ...candidate.rule, matches };
+  const allFastQuery = matches.length > 0 && matches.every(canSelectorFastQuery);
+  const rule: RuleDraft = { ...candidate.rule, matches };
+  const extraNotes: string[] = [];
+  if (rule.fastQuery === true && !allFastQuery) {
+    delete rule.fastQuery;
+    extraNotes.push(
+      "当前选择器不支持 fastQuery（如纯正则匹配），已自动关闭 fastQuery；如需保留 fastQuery，建议改用「开头是 / 结尾是」或搭配稳定 vid/id。",
+    );
+  }
 
   const validation = validateAppRuleAgainstSnapshot(snapshot, {
     id: snapshot.appId,
@@ -264,10 +282,11 @@ export function applyConditionEditorDraft(input: {
     ),
   });
   const content = JSON.stringify({ plan, rule, actionPlan });
+  const allNormalizations = [...normalized.notes, ...extraNotes];
   const debugReasons = [
     ...candidate.debugReasons.filter((reason) => !reason.startsWith("matches: ")),
     `matches: ${matches.join(" && ")}`,
-    ...normalized.notes,
+    ...allNormalizations,
   ];
   const readOnlyRuleFields = preservedRuleFieldsForPlan(candidate, plan);
   const previewCandidate: SelectorCandidate = {
@@ -293,7 +312,7 @@ export function applyConditionEditorDraft(input: {
     ...(!canApply ? { error: validation.diagnostics?.[0] || "当前规则没有点击目标，不能应用。" } : {}),
     preservedRuleFields: readOnlyRuleFields,
     preservedActionPlanFields: preservedActionPlanFields(candidate),
-    ...(normalized.notes.length > 0 ? { normalizations: normalized.notes } : {}),
+    ...(allNormalizations.length > 0 ? { normalizations: allNormalizations } : {}),
   };
 }
 
@@ -403,7 +422,12 @@ function selectorFromSimple(selector: SimpleSelector): ConditionEditorSelector |
       isEditableStringOperator(condition.op) &&
       typeof condition.value === "string"
     ) {
-      conditions.push({ attr: condition.attr, op: condition.op, value: condition.value });
+      conditions.push({
+        id: createConditionRowId(),
+        attr: condition.attr,
+        op: condition.op,
+        value: condition.value,
+      });
       continue;
     }
     if (
@@ -450,7 +474,7 @@ function normalizeSelector(
       const countdown = countdownPattern(condition.value);
       if (condition.attr === "text" && condition.op === "eq" && countdown) {
         notes.push('倒计时文本已改为包含“跳过”，避免锁定秒数。');
-        return { attr: "text", op: "contains", value: countdown };
+        return { ...condition, attr: "text", op: "contains", value: countdown };
       }
       return { ...condition, value: condition.value };
     }),
@@ -566,12 +590,13 @@ function isEditableStringOperator(
     op === "eq" ||
     op === "contains" ||
     op === "startsWith" ||
-    op === "endsWith"
+    op === "endsWith" ||
+    op === "matches"
   );
 }
 
 function shortTypeName(node: NormalizedSnapshotNode): string {
-  const short = node.attr.name.split(".").at(-1);
+  const short = node.attr.name.slice(node.attr.name.lastIndexOf(".") + 1);
   return !short || short === "View" ? "" : short;
 }
 
@@ -613,7 +638,9 @@ function executionValueSupported(field: string, value: unknown): boolean {
     return typeof value === "string" ||
       (Array.isArray(value) && value.every((item) => typeof item === "string"));
   }
-  if (field === "action") return typeof value === "string" && Object.hasOwn(RULE_ACTION_NAMES, value);
+  if (field === "action") {
+    return typeof value === "string" && Object.prototype.hasOwnProperty.call(RULE_ACTION_NAMES, value);
+  }
   if (field === "resetMatch") return typeof value === "string" && ["app", "activity", "match"].includes(value);
   if (field === "fastQuery" || field === "matchRoot") return typeof value === "boolean";
   return typeof value === "number" && Number.isFinite(value) && value >= 0 &&

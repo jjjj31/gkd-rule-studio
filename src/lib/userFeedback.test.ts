@@ -1,13 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import envContract from "../../server/feedback/app/context_env_contract.json";
 import type {
   ParsedGkdSnapshot,
   SnapshotNode,
   SnapshotNodeAttr,
 } from "../types/gkdSnapshot";
 import {
+  collectDomLayoutAudit,
+  collectFeedbackEnvDiagnostics,
   createFeedbackId,
   deleteFeedbackDraft,
   loadFeedbackDraft,
+  mergeFeedbackSystemVersion,
+  parseUaChromeMajor,
   redactFeedbackNodes,
   renderRedactedScreenshot,
   sanitizeFeedbackText,
@@ -57,6 +62,29 @@ describe("user feedback privacy", () => {
     expect(result).toContain("tokenCount=4");
     expect(result).toContain('passwordHint="remember"');
     expect(result).toContain("[已隐藏]");
+  });
+
+  it("redacts unconfigured standalone tokens, PEM keys, and vendor API key headers", () => {
+    const text = [
+      "pasted bare sk-proj-abcd1234efgh5678ijkl90",
+      "gemini key AIzaSyD1234567890abcdefghijklmnopqr",
+      "pat ghp_1234567890abcdef1234567890abcdef1234",
+      "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.signaturepart123",
+      "anthropic-api-key=secret-vendor-value x-goog-api-key=goog-secret-value",
+      "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQE\n-----END PRIVATE KEY-----",
+      "selector=[text='跳过'][left=10][top=20]",
+    ].join("\n");
+
+    const result = sanitizeFeedbackText(text);
+
+    expect(result).not.toContain("sk-proj-abcd1234efgh5678ijkl90");
+    expect(result).not.toContain("AIzaSyD1234567890abcdefghijklmnopqr");
+    expect(result).not.toContain("ghp_1234567890abcdef1234567890abcdef1234");
+    expect(result).not.toContain("eyJhbGciOiJIUzI1NiJ9");
+    expect(result).not.toContain("secret-vendor-value");
+    expect(result).not.toContain("goog-secret-value");
+    expect(result).not.toContain("MIIEvQIBADANBgkqhkiG9w0BAQE");
+    expect(result).toContain("selector=[text='跳过'][left=10][top=20]");
   });
 
   it("redacts selected and edge-intersecting nodes without mutating the snapshot", () => {
@@ -513,6 +541,284 @@ function fakeImage(width: number, height: number): new () => HTMLImageElement {
   } as unknown as new () => HTMLImageElement;
 }
 
+describe("feedback env diagnostics", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("preserves WebView version when merging native systemVersion with UA", () => {
+    const ua =
+      "Mozilla/5.0 (Linux; Android 13; 22041211AC) AppleWebKit/537.36 Chrome/104.0.5112.97 Mobile Safari/537.36";
+    expect(parseUaChromeMajor(ua)).toBe(104);
+
+    expect(
+      mergeFeedbackSystemVersion(ua, {
+        systemVersion: "Xiaomi 22041211AC; Android 13 (SDK 33)",
+        webViewVersion: "119.0.6045.193",
+        webViewMajor: 119,
+      }),
+    ).toBe("Xiaomi 22041211AC; Android 13 (SDK 33) · WebView 119.0.6045.193");
+
+    // Older native payload without webViewVersion still keeps Chrome/xx from UA.
+    expect(
+      mergeFeedbackSystemVersion(ua, {
+        systemVersion: "Xiaomi 22041211AC; Android 13 (SDK 33)",
+      }),
+    ).toBe("Xiaomi 22041211AC; Android 13 (SDK 33) · Chrome/104");
+
+    // Without native diagnostics, keeps UA untouched.
+    expect(mergeFeedbackSystemVersion(ua, null)).toBe(ua);
+  });
+
+  it("collects structured env diagnostics with redaction, caps, and zero page text", () => {
+    const env = collectFeedbackEnvDiagnostics({
+      nativeDiagnostics: {
+        webViewPackage: "com.google.android.webview",
+        webViewVersion: "119.0.6045.193",
+        webViewMajor: 119,
+        fontScale: 1.15,
+        densityDpi: 440,
+        smallestScreenWidthDp: 320,
+      },
+      userAgent: "Mozilla/5.0 Chrome/119.0.6045.193 Mobile",
+      viewportWidth: 300.4,
+      viewportHeight: 640.2,
+      devicePixelRatio: 2.751,
+      appearance: {
+        preset: "m3-sky",
+        colorMode: "system",
+        resolvedMode: "dark",
+        font: "large",
+      },
+      cssSupports: {
+        flexGap: true,
+        inset: true,
+        has: true,
+        dvh: false,
+        overflowClip: true,
+      },
+      recentErrors: [
+        "err-1",
+        "err-2",
+        "err-3",
+        "err-4",
+        "err-5",
+        "err-6 api_key=sk-secret-value 张三",
+      ],
+      layoutAudit: Array.from({ length: 12 }, (_, idx) => ({
+        tag: "SPAN",
+        className: `gkd-settings-value item-${idx}`,
+        width: 0,
+        height: 20,
+        scrollWidth: 120,
+        clientWidth: 0,
+      })),
+      secrets: ["sk-secret-value"],
+      sensitiveTexts: ["张三"],
+    });
+
+    expect(env.webViewPackage).toBe("com.google.android.webview");
+    expect(env.webViewVersion).toBe("119.0.6045.193");
+    expect(env.webViewMajor).toBe(119);
+    expect(env.uaChromeMajor).toBe(119);
+    expect(env.viewportWidth).toBe(300);
+    expect(env.viewportHeight).toBe(640);
+    expect(env.devicePixelRatio).toBe(2.75);
+    expect(env.fontScale).toBe(1.15);
+    expect(env.densityDpi).toBe(440);
+    expect(env.smallestScreenWidthDp).toBe(320);
+    expect(env.appearance).toEqual({
+      preset: "m3-sky",
+      colorMode: "system",
+      resolvedMode: "dark",
+      font: "large",
+    });
+    expect(env.cssSupports).toEqual({
+      flexGap: true,
+      inset: true,
+      has: true,
+      dvh: false,
+      overflowClip: true,
+    });
+    expect(env.recentErrors).toHaveLength(5);
+    expect(env.recentErrors?.[4]).not.toContain("sk-secret-value");
+    expect(env.recentErrors?.[4]).not.toContain("张三");
+    expect(env.recentErrors?.[4]).toContain("[REDACTED]");
+    expect(env.layoutAudit).toHaveLength(10);
+    expect(env.layoutAudit?.[0].tag).toBe("span");
+  });
+
+  it("collectDomLayoutAudit records only tag/className/dimensions and never text", () => {
+    const makeEl = (spec: {
+      tag: string;
+      className: string;
+      text: string;
+      width: number;
+      height: number;
+      scrollWidth: number;
+      clientWidth: number;
+      textOverflow?: string;
+      overflowX?: string;
+      inBackdrop?: boolean;
+      display?: string;
+    }) => ({
+      tagName: spec.tag.toUpperCase(),
+      className: spec.className,
+      childNodes: spec.text ? [{ nodeType: 3, nodeValue: spec.text }] : [],
+      parentElement: null,
+      scrollWidth: spec.scrollWidth,
+      clientWidth: spec.clientWidth,
+      closest: (sel: string) => (spec.inBackdrop && sel === ".user-feedback-backdrop" ? {} : null),
+      getBoundingClientRect: () => ({ width: spec.width, height: spec.height }),
+      __style: {
+        display: spec.display ?? "block",
+        visibility: "visible",
+        textOverflow: spec.textOverflow ?? "clip",
+        overflowX: spec.overflowX ?? "visible",
+      },
+    });
+
+    const elements = [
+      makeEl({
+        tag: "span",
+        className: "gkd-settings-value",
+        text: "绝密账号余额 99999",
+        width: 0,
+        height: 20,
+        scrollWidth: 160,
+        clientWidth: 0,
+      }),
+      makeEl({
+        tag: "strong",
+        className: "truncated-label",
+        text: "隐私标题",
+        width: 48,
+        height: 18,
+        scrollWidth: 140,
+        clientWidth: 48,
+        textOverflow: "ellipsis",
+        overflowX: "hidden",
+      }),
+      makeEl({
+        tag: "span",
+        className: "inside-feedback-modal",
+        text: "反馈弹窗内部",
+        width: 0,
+        height: 0,
+        scrollWidth: 50,
+        clientWidth: 0,
+        inBackdrop: true,
+      }),
+      makeEl({
+        tag: "span",
+        className: "healthy-label",
+        text: "正常文本",
+        width: 100,
+        height: 20,
+        scrollWidth: 100,
+        clientWidth: 100,
+      }),
+    ];
+
+    const fakeDoc = {
+      querySelectorAll: () => elements,
+      defaultView: {
+        getComputedStyle: (el: { __style: Record<string, string> }) => el.__style,
+      },
+    } as unknown as Document;
+
+    const audit = collectDomLayoutAudit(fakeDoc);
+    expect(audit).toEqual([
+      {
+        tag: "span",
+        className: "gkd-settings-value",
+        width: 0,
+        height: 20,
+        scrollWidth: 160,
+        clientWidth: 0,
+      },
+      {
+        tag: "strong",
+        className: "truncated-label",
+        width: 48,
+        height: 18,
+        scrollWidth: 140,
+        clientWidth: 48,
+      },
+    ]);
+    expect(JSON.stringify(audit)).not.toContain("绝密账号余额");
+    expect(JSON.stringify(audit)).not.toContain("隐私标题");
+  });
+
+  it("validates optional context.env and accepts payloads with or without env", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ id: "fb-env-ok" }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const basePayload: FeedbackPayload = {
+      version: 1,
+      clientId: "11111111-1111-4111-8111-111111111111",
+      category: "tool",
+      description: "测试反馈",
+      contact: "",
+      context: {
+        appVersion: "0.2.7",
+        systemVersion: "Android 13",
+        gkdVersion: "",
+        gkdChannel: "未确认",
+        page: "设置",
+        error: "",
+      },
+      attachments: [],
+    };
+
+    // Missing env still submits cleanly.
+    const withoutEnv = await submitUserFeedback(basePayload, "https://example.invalid/api/feedback");
+    expect(withoutEnv.id).toBe("fb-env-ok");
+
+    // Valid env submits cleanly.
+    const withEnv: FeedbackPayload = {
+      ...basePayload,
+      context: {
+        ...basePayload.context,
+        env: {
+          webViewPackage: "com.google.android.webview",
+          webViewVersion: "119.0.6045.193",
+          webViewMajor: 119,
+          viewportWidth: 300,
+          viewportHeight: 640,
+          cssSupports: { flexGap: true, has: true },
+        },
+      },
+    };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: "fb-env-2" }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const result = await submitUserFeedback(withEnv, "https://example.invalid/api/feedback");
+    expect(result.id).toBe("fb-env-2");
+
+    // Unknown key in env is rejected before network call.
+    const invalidEnv = {
+      ...basePayload,
+      context: {
+        ...basePayload.context,
+        env: { unexpectedKey: "nope" } as unknown as FeedbackPayload["context"]["env"],
+      },
+    };
+    await expect(
+      submitUserFeedback(invalidEnv, "https://example.invalid/api/feedback"),
+    ).rejects.toThrow("上下文格式无效");
+  });
+});
+
 class MemoryIndexedDb {
   private values = new Map<string, unknown>();
   private initialized = false;
@@ -594,4 +900,31 @@ class MemoryIndexedDb {
     } as unknown as IDBObjectStore;
   }
 }
+
+describe("feedback env contract", () => {
+  it("enforces shared contract limits and allows -1 unknown major version", () => {
+    const oversizedErrors = Array.from(
+      { length: envContract.maxRecentErrors + 2 },
+      (_, idx) => `err-${idx}-${"x".repeat(envContract.maxRecentErrorLength + 20)}`,
+    );
+    const env = collectFeedbackEnvDiagnostics({
+      nativeDiagnostics: {
+        webViewPackage: "com.android.webview",
+        webViewVersion: "unknown",
+        webViewMajor: -1,
+      },
+      appearance: {
+        preset: "m3-sky",
+        colorMode: "system",
+        resolvedMode: "dark",
+        font: "large",
+      },
+      recentErrors: oversizedErrors,
+    });
+    expect(env.webViewMajor).toBe(-1);
+    expect(env.appearance?.font).toBe("large");
+    expect(env.recentErrors?.length).toBe(envContract.maxRecentErrors);
+    expect(env.recentErrors?.[0].length).toBeLessThanOrEqual(envContract.maxRecentErrorLength);
+  });
+});
 

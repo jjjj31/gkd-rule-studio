@@ -8,6 +8,8 @@ FastAPI + SQLite 的小型反馈接收器和私有管理后台。公开入口只
 
 本次升级保留了原有 `.env`、管理员配置和反馈数据。旧 SQLite 已迁移到支持 `tool/rule/feature` 的分类约束；公网服务契约 10 项和真实 Firefox 后台 14 项通过，真机新版材料流程仍待验收。部署摘要见仓库 `docs/verification/user-feedback-deployment.json`。
 
+只读排查生产反馈数据时，优先通过 `my-server2`（见 `server-ledger` 技能）以只读模式查询容器内 `/data/feedback.sqlite3`（如 `file:/data/feedback.sqlite3?mode=ro`），不要直接修改线上数据库。
+
 ## 目录与数据
 
 - app/main.py：API、校验、SQLite、登录会话、后台、通知 outbox、限流和定期维护。
@@ -200,4 +202,4 @@ docker start gkd-feedback
 - GET/PATCH/DELETE /admin/api/feedback/{id}
 - GET /admin/api/feedback/{id}/attachments/{attachmentId}
 
-公开提交使用合同 version 1。description 最长 4000、contact 最长 200；context 接受 appVersion、systemVersion、page、error，并可附带 gkdVersion、gkdChannel，长度上限依次为 200、500、200、4000、200、20。附件接受 image/png、text/plain、application/json、application/zip；PNG 检查文件签名，JSON 必须是 UTF-8 合法 JSON，ZIP 检查 PK 文件签名。服务器只使用随机磁盘文件名；下载始终带 attachment Content-Disposition 和 sandbox CSP。
+公开提交使用合同 version 1。description 最长 4000、contact 最长 200；context 接受 appVersion、systemVersion、page、error，并可附带 gkdVersion、gkdChannel（长度上限依次为 200、500、200、4000、200、20）以及可选结构化诊断对象 env（权威契约见 `app/context_env_contract.json`，白名单键覆盖 WebView/UA 版本、视口与显示密度、外观档位、CSS.supports、最多 5 条脱敏近期报错、最多 10 条仅含标签/类名/尺寸且不含文本的布局自检，序列化总长上限 4096 字节；其中 `webViewMajor` / `uaChromeMajor` 为 `-1` 时表示未能识别出 Chromium 主版本的未知状态，`appearance.font` 保存字号缩放档位 `standard` / `large`；旧客户端不传 env 仍完全兼容）。附件接受 image/png、text/plain、application/json、application/zip；PNG 检查文件签名，JSON 必须是 UTF-8 合法 JSON，ZIP 检查 PK 文件签名。服务器只使用随机磁盘文件名；下载始终带 attachment Content-Disposition 和 sandbox CSP。

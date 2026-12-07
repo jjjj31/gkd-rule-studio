@@ -6,13 +6,31 @@ interface Window {
     openExternalUrl?: (url: string) => void;
     openDouyinSearch?: () => void;
     setBackVisible?: (visible: boolean) => void;
+    isSystemDarkMode?: () => boolean;
+    getDynamicColors?: () => string;
+    setSystemBarAppearance?: (
+      surfaceBgHex: string,
+      navBarBgHex: string,
+      lightStatusIcons: boolean,
+      lightNavIcons: boolean,
+    ) => void;
+    getNativeUiPref?: (key: string) => string | null;
+    setNativeUiPref?: (key: string, value: string) => void;
+    removeNativeUiPref?: (key: string) => void;
     saveFile?: (fileName: string, mimeType: string, base64: string) => void;
     getFeedbackDiagnostics?: () => string;
+    getWebViewCompatInfo?: () => string;
     postJson?: (
       requestId: string,
       url: string,
       headersJson: string,
       bodyJson: string,
+      timeoutMs: number,
+    ) => void;
+    getJson?: (
+      requestId: string,
+      url: string,
+      headersJson: string,
       timeoutMs: number,
     ) => void;
     getAppUpdateInfo?: (requestId: string) => void;
@@ -41,6 +59,8 @@ interface Window {
     progress: { percent: number; received: number; total: number },
   ) => void;
   __GkdAndroidBack?: () => void;
+  __GkdAppMounted?: boolean;
+  __GkdShowBootFallback?: (reason?: string) => void;
   __NetworkExtension__?: {
     GM_xmlhttpRequest?: (options: GmXmlHttpRequestOptions) => {
       abort: () => void;
