@@ -464,7 +464,12 @@ def main():
         default="all",
         help="逗号分隔的页面分组（all 或 home,workspace,library,tests,settings）",
     )
-    args = parser.parse_args()
+    # pnpm v9 在 `pnpm run check:layout -- --dir dist` 下会原样透传前导 "--"，
+    # 先剥离以免 argparse 将后续具名参数误判为位置参数。
+    raw_argv = sys.argv[1:]
+    while raw_argv and raw_argv[0] == "--":
+        raw_argv = raw_argv[1:]
+    args = parser.parse_args(raw_argv)
 
     try:
         only_groups = parse_only_groups(args.only)
