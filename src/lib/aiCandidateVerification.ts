@@ -565,7 +565,7 @@ function formatNodeList(nodes: NormalizedSnapshotNode[]): string {
 
 function formatNode(node: NormalizedSnapshotNode): string {
   const label = node.attr.text || node.attr.desc || node.attr.vid || node.attr.id;
-  const className = node.attr.name.split(".").at(-1) || node.attr.name;
+  const className = node.attr.name.slice(node.attr.name.lastIndexOf(".") + 1) || node.attr.name;
   return `#${node.id} ${className}${label ? ` ${JSON.stringify(label)}` : ""}`;
 }
 
@@ -593,7 +593,7 @@ function uniqueSorted(values: number[]): number[] {
 }
 
 function shortName(name: string): string {
-  return name.split(".").at(-1) ?? name;
+  return name.slice(name.lastIndexOf(".") + 1);
 }
 
 function nodeAreaRatio(

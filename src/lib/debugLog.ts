@@ -7,6 +7,8 @@
  *    can `curl http://127.0.0.1:18741/api/adb/debug-report` to retrieve.
  */
 
+import { redactSecretValue, redactSecrets } from "./secretRedaction";
+
 export type DebugLogCategory =
   | "snapshot"
   | "pick"
@@ -28,10 +30,73 @@ export interface DebugLogEntry {
 const MAX_ENTRIES = 500;
 const STORAGE_KEY = "gkd-rule-studio-debug-log";
 const ADB_HELPER_DEBUG_URL = "http://127.0.0.1:18741/api/adb/debug-log";
+const AI_CONFIG_STORAGE_KEY = "gkd-rule-studio-ai-config";
+const AI_PROFILES_STORAGE_KEY = "gkd-rule-studio-ai-profiles";
+const MIN_LITERAL_SECRET_LENGTH = 8;
 
 let entries: DebugLogEntry[] = [];
 let flushSeq = 0;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function readApiKeyCandidate(value: unknown, acc: string[]): void {
+  if (typeof value !== "string") return;
+  const trimmed = value.trim();
+  if (trimmed.length >= MIN_LITERAL_SECRET_LENGTH) {
+    acc.push(trimmed);
+  }
+}
+
+export function collectConfiguredSecrets(): string[] {
+  const secrets: string[] = [];
+  if (typeof localStorage === "undefined") return secrets;
+
+  try {
+    const rawConfig = localStorage.getItem(AI_CONFIG_STORAGE_KEY);
+    if (rawConfig) {
+      const parsed = JSON.parse(rawConfig) as { apiKey?: unknown } | null;
+      readApiKeyCandidate(parsed?.apiKey, secrets);
+    }
+  } catch {
+    /* ignore malformed storage */
+  }
+
+  try {
+    const rawProfiles = localStorage.getItem(AI_PROFILES_STORAGE_KEY);
+    if (rawProfiles) {
+      const parsed = JSON.parse(rawProfiles) as {
+        profiles?: Array<{ config?: { apiKey?: unknown } }>;
+      } | null;
+      if (Array.isArray(parsed?.profiles)) {
+        for (const profile of parsed.profiles) {
+          readApiKeyCandidate(profile?.config?.apiKey, secrets);
+        }
+      }
+    }
+  } catch {
+    /* ignore malformed storage */
+  }
+
+  return secrets;
+}
+
+function redactDebugEntry(
+  entry: DebugLogEntry,
+  secrets: readonly string[],
+): DebugLogEntry {
+  return {
+    ts: entry.ts,
+    category: entry.category,
+    action: redactSecrets(String(entry.action ?? ""), { secrets }),
+    detail:
+      entry.detail !== undefined
+        ? redactSecrets(String(entry.detail), { secrets })
+        : undefined,
+    payload:
+      entry.payload !== undefined
+        ? redactSecretValue(entry.payload, { secrets })
+        : undefined,
+  };
+}
 
 /** Append a debug log entry. Also writes to console for DevTools/logcat. */
 export function debugLog(
@@ -40,12 +105,13 @@ export function debugLog(
   detail?: string,
   payload?: unknown,
 ): void {
+  const secrets = collectConfiguredSecrets();
   const entry: DebugLogEntry = {
     ts: new Date().toISOString(),
     category,
-    action,
-    detail,
-    payload: payload !== undefined ? safePayload(payload) : undefined,
+    action: redactSecrets(action, { secrets }),
+    detail: detail !== undefined ? redactSecrets(detail, { secrets }) : undefined,
+    payload: payload !== undefined ? safePayload(payload, secrets) : undefined,
   };
   entries.push(entry);
   if (entries.length > MAX_ENTRIES) {
@@ -54,25 +120,29 @@ export function debugLog(
 
   // Also emit to console so adb logcat / DevTools can see it live
   const tag = `[GKD-DEBUG][${category}]`;
-  console.log(tag, action, detail ?? "", payload ?? "");
+  console.log(tag, entry.action, entry.detail ?? "", entry.payload ?? "");
 
   persistEntries();
   scheduleFlush();
 }
 
-function safePayload(value: unknown): unknown {
+function safePayload(value: unknown, secrets: readonly string[]): unknown {
   try {
-    const json = JSON.stringify(value);
+    const redacted = redactSecretValue(value, { secrets });
+    const json = JSON.stringify(redacted);
+    if (json === undefined) {
+      return redactSecrets(String(value), { secrets });
+    }
     if (json.length > 2000) {
       return {
         __truncated: true,
-        preview: json.slice(0, 2000),
+        preview: redactSecrets(json.slice(0, 2000), { secrets }),
         originalLength: json.length,
       };
     }
     return JSON.parse(json); // deep-clone
   } catch {
-    return String(value);
+    return redactSecrets(String(value), { secrets });
   }
 }
 
@@ -93,7 +163,12 @@ export function loadPersistedEntries(): DebugLogEntry[] {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) return parsed as DebugLogEntry[];
+    if (Array.isArray(parsed)) {
+      const secrets = collectConfiguredSecrets();
+      return parsed
+        .filter((item): item is DebugLogEntry => Boolean(item) && typeof item === "object")
+        .map((entry) => redactDebugEntry(entry, secrets));
+    }
   } catch {
     /* ignore */
   }
@@ -102,17 +177,23 @@ export function loadPersistedEntries(): DebugLogEntry[] {
 
 /** Merge persisted entries with in-memory entries, dedupe by ts+action. */
 export function getDebugEntries(): DebugLogEntry[] {
+  const secrets = collectConfiguredSecrets();
   const persisted = loadPersistedEntries();
+  const current = entries.map((entry) => redactDebugEntry(entry, secrets));
   const seen = new Set<string>();
-  for (const e of entries) {
+  for (const e of current) {
     seen.add(`${e.ts}|${e.category}|${e.action}`);
   }
-  const merged = [...persisted.filter((e) => !seen.has(`${e.ts}|${e.category}|${e.action}`)), ...entries];
+  const merged = [
+    ...persisted.filter((e) => !seen.has(`${e.ts}|${e.category}|${e.action}`)),
+    ...current,
+  ];
   return merged.slice(-MAX_ENTRIES);
 }
 
 /** Export a human-readable markdown debug report. */
 export function exportDebugReport(): string {
+  const secrets = collectConfiguredSecrets();
   const all = getDebugEntries();
   const byCategory: Record<string, DebugLogEntry[]> = {};
   for (const e of all) {
@@ -155,13 +236,17 @@ export function exportDebugReport(): string {
     md += "\n";
   }
 
-  return md;
+  return redactSecrets(md, { secrets });
 }
 
 /** Clear all in-memory and persisted log entries. */
 export function clearDebugLog(): void {
   entries = [];
   flushSeq = 0;
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {
@@ -185,25 +270,29 @@ function scheduleFlush(): void {
 export async function flushToAdbHelper(): Promise<boolean> {
   if (entries.length <= flushSeq) return true;
 
-  const newEntries = entries.slice(flushSeq);
-  const body = JSON.stringify({ entries: newEntries });
+  const secrets = collectConfiguredSecrets();
+  const newEntries = entries
+    .slice(flushSeq)
+    .map((entry) => redactDebugEntry(entry, secrets));
+  const body = redactSecrets(JSON.stringify({ entries: newEntries }), { secrets });
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3000);
     const response = await fetch(ADB_HELPER_DEBUG_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body,
       signal: controller.signal,
     });
-    clearTimeout(timeout);
     if (response.ok) {
       flushSeq = entries.length;
       return true;
     }
   } catch {
     /* ADB helper not reachable — logs stay in memory + localStorage */
+  } finally {
+    clearTimeout(timeout);
   }
   return false;
 }

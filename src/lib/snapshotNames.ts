@@ -4,6 +4,7 @@
  */
 import type { DeviceSnapshotSummary } from "../types/gkdSnapshot";
 import { formatSnapshotOption } from "./deviceApi";
+import { readMirroredPref, writeMirroredPref } from "./nativePrefs";
 
 const SNAPSHOT_NAMES_STORAGE_KEY = "gkd-rule-studio-snapshot-names";
 
@@ -11,7 +12,7 @@ export type SnapshotNameMap = Record<string, string>;
 
 export function loadSnapshotNames(): SnapshotNameMap {
   try {
-    const raw = localStorage.getItem(SNAPSHOT_NAMES_STORAGE_KEY);
+    const raw = readMirroredPref(SNAPSHOT_NAMES_STORAGE_KEY);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -32,10 +33,25 @@ export function loadSnapshotNames(): SnapshotNameMap {
 
 export function persistSnapshotNames(names: SnapshotNameMap): void {
   try {
-    localStorage.setItem(SNAPSHOT_NAMES_STORAGE_KEY, JSON.stringify(names));
+    writeMirroredPref(SNAPSHOT_NAMES_STORAGE_KEY, JSON.stringify(names));
   } catch {
     /* localStorage 满或不可用，改名仅本次会话生效 */
   }
+}
+
+/**
+ * 移除一条快照自定义名，返回新表（不修改入参，也不自动写回存储）。
+ * names 省略时读取当前本机存储的快照名表，方便删除快照后一步清理：
+ *   persistSnapshotNames(removeSnapshotName(id))
+ */
+export function removeSnapshotName(
+  id: number | string,
+  names?: SnapshotNameMap,
+): SnapshotNameMap {
+  const source = names ?? loadSnapshotNames();
+  const next: SnapshotNameMap = { ...source };
+  delete next[String(id).trim()];
+  return next;
 }
 
 /** 列表行文案：有自定义名时前置并括注时间与应用名。 */

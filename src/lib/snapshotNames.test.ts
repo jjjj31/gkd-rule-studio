@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   loadSnapshotNames,
   persistSnapshotNames,
+  removeSnapshotName,
   sanitizeSnapshotFileName,
   snapshotOptionLabel,
 } from "./snapshotNames";
@@ -67,7 +68,45 @@ describe("snapshotNames", () => {
       (globalThis as { localStorage?: Storage }).localStorage = original;
     }
   });
+
+  it("removes a single custom name and keeps the input map untouched", () => {
+    const names = { "1786809355977": "微信开屏", "2": "淘宝首页" };
+    const next = removeSnapshotName(1786809355977, names);
+    expect(next).toEqual({ "2": "淘宝首页" });
+    expect(names).toEqual({ "1786809355977": "微信开屏", "2": "淘宝首页" });
+    expect(removeSnapshotName("2", next)).toEqual({});
+    expect(removeSnapshotName("missing", next)).toEqual({ "2": "淘宝首页" });
+  });
+
+  it("falls back to the current local store and does not persist by itself", () => {
+    const storage = installMemoryStorage();
+    try {
+      persistSnapshotNames({ "1786809355977": "微信开屏", "2": "淘宝首页" });
+      expect(removeSnapshotName("1786809355977")).toEqual({ "2": "淘宝首页" });
+      expect(loadSnapshotNames()).toEqual({ "1786809355977": "微信开屏", "2": "淘宝首页" });
+    } finally {
+      storage.restore();
+    }
+  });
 });
+
+function installMemoryStorage(): { restore: () => void } {
+  const original = (globalThis as { localStorage?: Storage }).localStorage;
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: Storage }).localStorage = {
+    length: 0,
+    clear: () => store.clear(),
+    getItem: (key) => store.get(key) ?? null,
+    key: () => null,
+    removeItem: (key) => void store.delete(key),
+    setItem: (key, value) => void store.set(key, value),
+  };
+  return {
+    restore: () => {
+      (globalThis as { localStorage?: Storage }).localStorage = original;
+    },
+  };
+}
 
 function summary(): DeviceSnapshotSummary {
   return {
