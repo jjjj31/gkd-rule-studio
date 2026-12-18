@@ -1,0 +1,1686 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PROTOTYPE — 滑动规则创建入口与截图双轨交互原型（变体 A / B / C）</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--background, #f8fafc);
+    color: var(--foreground, #0f172a);
+    font-family: var(--font-sans, "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  /* 顶部原型说明与场景切换（非产品 UI） */
+  .proto-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border-radius: var(--radius, 10px);
+    background: var(--muted, #eef2f7);
+    border: 1px dashed var(--border, #cbd5e1);
+  }
+  .proto-banner-left {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .proto-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--primary, #2563eb);
+    letter-spacing: 0.02em;
+  }
+  .proto-hint {
+    font-size: 12px;
+    color: var(--muted-foreground, #475569);
+  }
+  .snapshot-switcher {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .snap-btn {
+    border: 1px solid var(--border, #cbd5e1);
+    background: var(--card, #ffffff);
+    color: var(--card-foreground, #0f172a);
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  .snap-btn.active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb);
+  }
+
+  /* 主体双栏：左手机模拟器（真实 Android 工作区密度），右实时状态与 JSON5 */
+  .proto-grid {
+    display: grid;
+    grid-template-columns: minmax(300px, 376px) minmax(260px, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 720px) {
+    .proto-grid { grid-template-columns: 1fr; }
+  }
+
+  /* 手机工作区容器 */
+  .phone-shell {
+    background: var(--card, #ffffff);
+    color: var(--card-foreground, #0f172a);
+    border: 1px solid var(--border, #cbd5e1);
+    border-radius: 18px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .phone-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .phone-title {
+    font-size: 13px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .app-chip {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--secondary, #e2e8f0);
+    color: var(--secondary-foreground, #334155);
+  }
+
+  /* 分段开关 */
+  .segmented {
+    display: inline-flex;
+    background: var(--muted, #f1f5f9);
+    border: 1px solid var(--border, #cbd5e1);
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .segmented button {
+    border: none;
+    background: transparent;
+    color: var(--muted-foreground, #475569);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .segmented button.active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+  }
+
+  /* 变体 C 两步向导条 */
+  .wizard-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .wizard-step {
+    border: 1px solid var(--border, #cbd5e1);
+    background: var(--muted, #f1f5f9);
+    color: var(--muted-foreground, #475569);
+    border-radius: 10px;
+    padding: 6px 8px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .wizard-step.active {
+    border-color: var(--primary, #2563eb);
+    background: var(--accent, #eff6ff);
+    color: var(--accent-foreground, #1e3a8a);
+    font-weight: 600;
+  }
+  .wizard-num {
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    background: var(--border, #cbd5e1);
+    color: var(--foreground, #0f172a);
+    flex-shrink: 0;
+  }
+  .wizard-step.active .wizard-num {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+  }
+  .wizard-step.done .wizard-num {
+    background: #16a34a;
+    color: #ffffff;
+  }
+
+  /* 截图画布（独立固定暗色 App 模拟区） */
+  .stage-wrap {
+    position: relative;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #0b1220;
+    border: 1px solid #1e293b;
+    aspect-ratio: 9 / 15.5;
+    width: 100%;
+    user-select: none;
+    touch-action: none;
+  }
+  .stage-wrap.cursor-crosshair { cursor: crosshair; }
+  .stage-wrap.cursor-pick { cursor: pointer; }
+  .stage-wrap.is-locked {
+    outline: 2px solid #f59e0b;
+    outline-offset: -2px;
+  }
+
+  /* 模拟手机 App 屏幕底图 */
+  .mock-app-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  /* 可选节点热区 */
+  .mock-node {
+    position: absolute;
+    border: 1px dashed rgba(148, 163, 184, 0.35);
+    border-radius: 6px;
+    pointer-events: none;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .mock-node.is-picked {
+    border: 2px solid #38bdf8;
+    background: rgba(56, 189, 248, 0.16);
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.6);
+  }
+  .mock-node-badge {
+    position: absolute;
+    top: -18px;
+    left: 0;
+    background: #0284c7;
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  /* 系统边缘手势警示区 */
+  .edge-zone {
+    position: absolute;
+    background: rgba(239, 68, 68, 0.18);
+    border: 1px dashed rgba(248, 113, 113, 0.6);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .edge-zone.visible { opacity: 1; }
+  .edge-left { top: 0; bottom: 0; left: 0; width: 10%; }
+  .edge-right { top: 0; bottom: 0; right: 0; width: 10%; }
+  .edge-top { top: 0; left: 0; right: 0; height: 8%; }
+  .edge-bottom { bottom: 0; left: 0; right: 0; height: 8%; }
+
+  /* SVG 轨迹层（pointer-events: none，只让圆点手柄响应） */
+  .trajectory-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  /* 可拖动起终点圆点手柄（独立 touch-action: none，模拟 stopPropagation 隔离） */
+  .swipe-handle {
+    position: absolute;
+    width: 34px;
+    height: 34px;
+    margin-left: -17px;
+    margin-top: -17px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 800;
+    color: #ffffff;
+    cursor: grab;
+    touch-action: none;
+    pointer-events: auto;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    border: 2.5px solid #ffffff;
+    z-index: 6;
+  }
+  .swipe-handle:active { cursor: grabbing; transform: scale(1.12); }
+  .swipe-handle.is-start { background: #16a34a; }
+  .swipe-handle.is-end { background: #ea580c; }
+  .swipe-handle.is-readonly {
+    width: 22px;
+    height: 22px;
+    margin-left: -11px;
+    margin-top: -11px;
+    font-size: 9px;
+    pointer-events: none;
+    opacity: 0.92;
+  }
+
+  /* 画布内角标（变体 B 锁屏微调开关 / 变体 C 划一笔提示） */
+  .stage-float-bar {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 8;
+    display: flex;
+    gap: 6px;
+  }
+  .stage-float-btn {
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(15, 23, 42, 0.84);
+    color: #f8fafc;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+  }
+  .stage-float-btn.is-active {
+    background: #d97706;
+    border-color: #fde68a;
+    color: #ffffff;
+  }
+  .stage-draw-banner {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    z-index: 7;
+    background: rgba(15, 23, 42, 0.82);
+    color: #e2e8f0;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 11px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  /* 画布底部图例 */
+  .stage-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .legend-group {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .legend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--muted-foreground, #475569);
+    background: var(--muted, #f1f5f9);
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .legend-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+  }
+
+  /* 紧凑轨迹控制条 / 面板 */
+  .swipe-controls {
+    background: var(--muted, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 12px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ctrl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ctrl-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground, #475569);
+  }
+  .dir-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+    width: 100%;
+  }
+  .dir-btn {
+    border: 1px solid var(--border, #cbd5e1);
+    background: var(--card, #ffffff);
+    color: var(--card-foreground, #0f172a);
+    border-radius: 8px;
+    padding: 6px 4px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+  }
+  .dir-btn:hover {
+    background: var(--accent, #eff6ff);
+    color: var(--accent-foreground, #1d4ed8);
+  }
+  .dir-btn.active {
+    border-color: var(--primary, #2563eb);
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+  }
+
+  /* 高级参数折叠 */
+  details.adv-box {
+    border-top: 1px solid var(--border, #e2e8f0);
+    padding-top: 6px;
+  }
+  details.adv-box summary {
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground, #475569);
+    user-select: none;
+  }
+  .adv-fields {
+    margin-top: 8px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .adv-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .adv-field.full { grid-column: 1 / -1; }
+  .adv-field label {
+    font-size: 10px;
+    color: var(--muted-foreground, #64748b);
+  }
+  .adv-field input {
+    width: 100%;
+    padding: 4px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--input, #cbd5e1);
+    background: var(--card, #ffffff);
+    color: var(--card-foreground, #0f172a);
+    font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+    font-size: 11px;
+  }
+  .adv-field input.is-error {
+    border-color: var(--destructive, #dc2626);
+  }
+  .field-error {
+    color: var(--destructive, #dc2626);
+    font-size: 10px;
+  }
+
+  /* 模拟现有 Android 工作区 Tabs */
+  .ws-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    background: var(--muted, #f1f5f9);
+    padding: 3px;
+    border-radius: 10px;
+  }
+  .ws-tab {
+    border: none;
+    background: transparent;
+    color: var(--muted-foreground, #475569);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 4px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .ws-tab.active {
+    background: var(--card, #ffffff);
+    color: var(--primary, #2563eb);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+  }
+
+  .tab-body {
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .select-input {
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--input, #cbd5e1);
+    background: var(--card, #ffffff);
+    color: var(--card-foreground, #0f172a);
+    font-size: 12px;
+  }
+
+  /* 右侧状态与输出面板 */
+  .inspector-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .panel-card {
+    background: var(--card, #ffffff);
+    color: var(--card-foreground, #0f172a);
+    border: 1px solid var(--border, #cbd5e1);
+    border-radius: var(--radius, 12px);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .panel-title {
+    font-size: 13px;
+    font-weight: 700;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .variant-explainer {
+    font-size: 12px;
+    color: var(--muted-foreground, #475569);
+    margin: 0;
+  }
+  .state-kv {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 5px 10px;
+    font-size: 12px;
+  }
+  .state-k {
+    color: var(--muted-foreground, #64748b);
+    white-space: nowrap;
+  }
+  .state-v {
+    font-weight: 600;
+    word-break: break-all;
+  }
+  .code-pre {
+    margin: 0;
+    padding: 10px;
+    border-radius: 8px;
+    background: var(--muted, #f1f5f9);
+    border: 1px solid var(--border, #e2e8f0);
+    font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+    font-size: 11px;
+    line-height: 1.5;
+    overflow-x: auto;
+    white-space: pre;
+  }
+  .warn-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .warn-item {
+    font-size: 11px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: var(--foreground, #0f172a);
+  }
+  .warn-item.is-ok {
+    background: rgba(22, 163, 74, 0.12);
+    border-color: rgba(22, 163, 74, 0.35);
+  }
+  .event-log {
+    font-size: 11px;
+    color: var(--muted-foreground, #475569);
+    background: var(--muted, #f1f5f9);
+    padding: 6px 8px;
+    border-radius: 8px;
+    font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  }
+
+  /* 底部浮动变体切换栏（遵循 prototype/UI.md 规范） */
+  .switcher-bar-wrap {
+    margin-top: 14px;
+    display: flex;
+    justify-content: center;
+  }
+  .prototype-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: #0f172a;
+    color: #f8fafc;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .prototype-switcher button {
+    border: none;
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .prototype-switcher button:hover {
+    background: rgba(255, 255, 255, 0.26);
+  }
+  .switcher-label {
+    font-size: 12px;
+    font-weight: 700;
+    min-width: 210px;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+  <div class="proto-banner">
+    <div class="proto-banner-left">
+      <span class="proto-tag">PROTOTYPE · 滑动规则创建入口与截图双轨交互（← / → 切换变体）</span>
+      <span class="proto-hint">可直接在左侧手机画布点选节点、点方向预设、拖动绿/橙圆点微调轨迹（变体 C 第 2 步可直接在画布一笔画线），右侧实时输出 GKD v1.13+ 规则。</span>
+    </div>
+    <div class="snapshot-switcher">
+      <button type="button" class="snap-btn active" data-snap="video">快照 1：短视频广告</button>
+      <button type="button" class="snap-btn" data-snap="card">快照 2：列表广告卡片</button>
+    </div>
+  </div>
+
+  <div class="proto-grid">
+    <!-- 左列：模拟 Android GKD Rule Studio 工作区 -->
+    <div class="phone-shell" id="phoneShell"></div>
+
+    <!-- 右列：明面状态 + 实时 GKD v1.13+ 输出 + 冲突检验 -->
+    <div class="inspector-col">
+      <div class="panel-card">
+        <h3 class="panel-title">
+          <span id="variantHeading">变体 A</span>
+          <span class="app-chip" id="variantModeChip">双轨同屏</span>
+        </h3>
+        <p class="variant-explainer" id="variantDesc"></p>
+        <div class="state-kv" id="stateKv"></div>
+        <div class="event-log" id="eventLog">操作日志：就绪（拖圆点会隔离放大镜与 2 秒滚屏冷却）</div>
+      </div>
+
+      <div class="panel-card">
+        <h3 class="panel-title">
+          <span>实时生成的 GKD v1.13+ 规则片段</span>
+          <span class="app-chip" id="anchorChip">按屏幕滑动</span>
+        </h3>
+        <pre class="code-pre" id="jsonPreview"></pre>
+        <div class="warn-list" id="warnList"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="switcher-bar-wrap">
+    <div class="prototype-switcher" role="region" aria-label="原型变体切换">
+      <button type="button" id="prevVariantBtn" title="上一个变体 (←)">‹</button>
+      <span class="switcher-label" id="switcherLabel">A — 顶部分段 + 紧凑轨迹条</span>
+      <button type="button" id="nextVariantBtn" title="下一个变体 (→)">›</button>
+    </div>
+  </div>
+
+<script>
+/* ============================================================================
+ * 可移植纯逻辑模块（不碰 DOM）：坐标换算、方向预设、GKD v1.13+ 表达式校验与生成
+ * 对应 ADR-0005：无 eval、9 变量白名单、无 null 键、正整数 duration
+ * ============================================================================ */
+const SwipeProtoLogic = (() => {
+  const ALLOWED_VARS = new Set([
+    "left", "top", "right", "bottom", "width", "height",
+    "screenWidth", "screenHeight", "random"
+  ]);
+
+  function round2(n) {
+    return Math.round(n * 100) / 100;
+  }
+
+  function formatRatio(n) {
+    const v = round2(n);
+    return Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0$/, "");
+  }
+
+  // 安全轻量 GKD v1.13+ 表达式解析/求值器（拒绝 ^、函数、.5、2.、隐式乘法）
+  function evaluateV113Expression(raw, env) {
+    const src = String(raw ?? "").trim();
+    if (!src) return { ok: false, error: "表达式不能为空" };
+    if (/\^|\*\*/.test(src)) return { ok: false, error: "GKD v1.13+ 禁止幂运算 ^ / **" };
+    if (/(^|[^\d])\.\d|\d\.([^\d]|$)/.test(src)) {
+      return { ok: false, error: "小数必须写完整（如 0.5，不能写 .5 或 2.）" };
+    }
+    const tokens = [];
+    let i = 0;
+    while (i < src.length) {
+      const ch = src[i];
+      if (/\s/.test(ch)) { i++; continue; }
+      if ("+-*/%()".includes(ch)) { tokens.push({ t: "op", v: ch }); i++; continue; }
+      if (/\d/.test(ch)) {
+        let j = i;
+        while (j < src.length && /[\d.]/.test(src[j])) j++;
+        const numStr = src.slice(i, j);
+        if (!/^\d+(\.\d+)?$/.test(numStr)) return { ok: false, error: `非法数字: ${numStr}` };
+        tokens.push({ t: "num", v: Number(numStr) });
+        i = j;
+        continue;
+      }
+      if (/[A-Za-z_]/.test(ch)) {
+        let j = i;
+        while (j < src.length && /[A-Za-z0-9_]/.test(src[j])) j++;
+        const id = src.slice(i, j);
+        // 检查函数调用
+        let k = j;
+        while (k < src.length && /\s/.test(src[k])) k++;
+        if (src[k] === "(") return { ok: false, error: `GKD v1.13+ 不支持函数调用: ${id}()` };
+        if (!ALLOWED_VARS.has(id)) return { ok: false, error: `未知变量: ${id}` };
+        tokens.push({ t: "var", v: id });
+        i = j;
+        continue;
+      }
+      return { ok: false, error: `非法字符: ${ch}` };
+    }
+
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const eat = () => tokens[pos++];
+
+    function parseExpr() {
+      let left = parseTerm();
+      while (peek() && peek().t === "op" && (peek().v === "+" || peek().v === "-")) {
+        const op = eat().v;
+        const right = parseTerm();
+        left = op === "+" ? left + right : left - right;
+      }
+      return left;
+    }
+    function parseTerm() {
+      let left = parseUnary();
+      while (peek() && peek().t === "op" && (peek().v === "*" || peek().v === "/" || peek().v === "%")) {
+        const op = eat().v;
+        const right = parseUnary();
+        if ((op === "/" || op === "%") && right === 0) throw new Error("除数不能为 0");
+        if (op === "*") left = left * right;
+        else if (op === "/") left = left / right;
+        else left = left % right;
+      }
+      return left;
+    }
+    function parseUnary() {
+      if (peek() && peek().t === "op" && (peek().v === "+" || peek().v === "-")) {
+        const op = eat().v;
+        if (peek() && peek().t === "op" && (peek().v === "+" || peek().v === "-")) {
+          throw new Error("不支持连续正负号");
+        }
+        const val = parsePrimary();
+        return op === "-" ? -val : val;
+      }
+      return parsePrimary();
+    }
+    function parsePrimary() {
+      const tok = peek();
+      if (!tok) throw new Error("表达式不完整");
+      if (tok.t === "num") { eat(); return tok.v; }
+      if (tok.t === "var") { eat(); return env[tok.v]; }
+      if (tok.t === "op" && tok.v === "(") {
+        eat();
+        const v = parseExpr();
+        if (!peek() || peek().t !== "op" || peek().v !== ")") throw new Error("缺少右括号");
+        eat();
+        return v;
+      }
+      throw new Error(`意外符号: ${tok.v}`);
+    }
+
+    try {
+      const value = parseExpr();
+      if (pos !== tokens.length) return { ok: false, error: "存在多余符号或隐式乘法" };
+      if (!Number.isFinite(value)) return { ok: false, error: "求值结果为非有限数" };
+      return { ok: true, value };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  }
+
+  function makePresetPoints(direction, anchor, snapshot, node) {
+    if (anchor === "node" && node) {
+      const b = node.bounds;
+      const w = b.right - b.left;
+      const h = b.bottom - b.top;
+      const map = {
+        up:    { sx: b.left + w * 0.5,  sy: b.top + h * 0.82, ex: b.left + w * 0.5,  ey: b.top + h * 0.18 },
+        down:  { sx: b.left + w * 0.5,  sy: b.top + h * 0.18, ex: b.left + w * 0.5,  ey: b.top + h * 0.82 },
+        left:  { sx: b.left + w * 0.82, sy: b.top + h * 0.5,  ex: b.left + w * 0.18, ey: b.top + h * 0.5  },
+        right: { sx: b.left + w * 0.18, sy: b.top + h * 0.5,  ex: b.left + w * 0.82, ey: b.top + h * 0.5  },
+      };
+      return map[direction];
+    }
+    const W = snapshot.screenWidth;
+    const H = snapshot.screenHeight;
+    const map = {
+      up:    { sx: W * 0.5,  sy: H * 0.72, ex: W * 0.5,  ey: H * 0.28 },
+      down:  { sx: W * 0.5,  sy: H * 0.28, ex: W * 0.5,  ey: H * 0.72 },
+      left:  { sx: W * 0.82, sy: H * 0.5,  ex: W * 0.18, ey: H * 0.5  },
+      right: { sx: W * 0.18, sy: H * 0.5,  ex: W * 0.82, ey: H * 0.5  },
+    };
+    return map[direction];
+  }
+
+  function pixelToSwipeArg(pts, anchor, snapshot, node, duration) {
+    if (anchor === "node" && node) {
+      const b = node.bounds;
+      const w = Math.max(1, b.right - b.left);
+      const h = Math.max(1, b.bottom - b.top);
+      return {
+        start: {
+          left: `width * ${formatRatio((pts.sx - b.left) / w)}`,
+          top: `height * ${formatRatio((pts.sy - b.top) / h)}`
+        },
+        end: {
+          left: `width * ${formatRatio((pts.ex - b.left) / w)}`,
+          top: `height * ${formatRatio((pts.ey - b.top) / h)}`
+        },
+        duration
+      };
+    }
+    return {
+      start: {
+        x: `screenWidth * ${formatRatio(pts.sx / snapshot.screenWidth)}`,
+        y: `screenHeight * ${formatRatio(pts.sy / snapshot.screenHeight)}`
+      },
+      end: {
+        x: `screenWidth * ${formatRatio(pts.ex / snapshot.screenWidth)}`,
+        y: `screenHeight * ${formatRatio(pts.ey / snapshot.screenHeight)}`
+      },
+      duration
+    };
+  }
+
+  function detectEdgeWarnings(pts, snapshot, anchor, node, duration) {
+    const warnings = [];
+    const W = snapshot.screenWidth;
+    const H = snapshot.screenHeight;
+    const sxR = pts.sx / W, syR = pts.sy / H;
+    const exR = pts.ex / W, eyR = pts.ey / H;
+    if (sxR < 0.10 || sxR > 0.90) {
+      warnings.push("起点落在左右 10% 系统返回手势边缘区，真机容易被全面屏返回拦截。");
+    }
+    if (syR < 0.08 || syR > 0.92) {
+      warnings.push("起点落在顶部状态栏或底部 Home 条边缘区（8%），可能被系统手势接管。");
+    }
+    if (sxR < 0 || sxR > 1 || syR < 0 || syR > 1 || exR < 0 || exR > 1 || eyR < 0 || eyR > 1) {
+      warnings.push("起终点超出屏幕范围，GKD v1.13+ 运行时会报 COORDINATE_OUT_OF_BOUNDS。");
+    }
+    const dist = Math.hypot(pts.ex - pts.sx, pts.ey - pts.sy);
+    if (dist < Math.min(W, H) * 0.08) {
+      warnings.push(`滑动距离过短（${Math.round(dist)}px），可能无法触发翻页或侧滑关闭。`);
+    }
+    if (anchor === "node" && node) {
+      const b = node.bounds;
+      if (pts.sx < b.left || pts.sx > b.right || pts.sy < b.top || pts.sy > b.bottom) {
+        warnings.push("当前「按节点滑动」的起点已超出触发节点边界（比例在 0~1 之外），请确认是否为预期。");
+      }
+    }
+    if (!Number.isInteger(duration) || duration <= 0) {
+      warnings.push("duration 必须是大于 0 的整数毫秒（GKD 解析与运行期强校验）。");
+    } else if (duration < 100) {
+      warnings.push("duration < 100ms 采样点偏少，部分机型可能划不动。");
+    } else if (duration > 500) {
+      warnings.push("duration > 500ms 接近系统长按阈值，翻页场景易回弹或误触发长按。");
+    }
+    return warnings;
+  }
+
+  return {
+    evaluateV113Expression,
+    makePresetPoints,
+    pixelToSwipeArg,
+    detectEdgeWarnings
+  };
+})();
+
+/* ============================================================================
+ * 原型演示数据与三种截然不同的结构变体（A / B / C）
+ * ============================================================================ */
+const SNAPSHOTS = {
+  video: {
+    id: "video",
+    appName: "某短视频",
+    activity: ".main.MainActivity",
+    screenWidth: 1080,
+    screenHeight: 2340,
+    defaultAnchor: "screen",
+    defaultDir: "up",
+    defaultNodeId: "ad_tag",
+    nodes: [
+      {
+        id: "ad_tag",
+        label: '广告标签 [text="广告"]',
+        selector: '[text="广告"][visibleToUser=true]',
+        clickable: false,
+        bounds: { left: 48, top: 1840, right: 170, bottom: 1912 }
+      },
+      {
+        id: "cta_btn",
+        label: '立即下载按钮',
+        selector: '[text="立即下载"][visibleToUser=true]',
+        clickable: true,
+        bounds: { left: 48, top: 1945, right: 640, bottom: 2055 }
+      },
+      {
+        id: "title_text",
+        label: '推广文案节点',
+        selector: '[vid="desc"][text*="限时特惠"][visibleToUser=true]',
+        clickable: false,
+        bounds: { left: 48, top: 1710, right: 790, bottom: 1815 }
+      }
+    ]
+  },
+  card: {
+    id: "card",
+    appName: "某邮件列表",
+    activity: ".ui.InboxActivity",
+    screenWidth: 1080,
+    screenHeight: 2340,
+    defaultAnchor: "node",
+    defaultDir: "right",
+    defaultNodeId: "ad_card",
+    nodes: [
+      {
+        id: "ad_card",
+        label: '推广邮件整行卡片',
+        selector: '[vid="ad_row_container"][visibleToUser=true]',
+        clickable: true,
+        bounds: { left: 40, top: 430, right: 1040, bottom: 720 }
+      },
+      {
+        id: "ad_badge",
+        label: '卡片内「广告」角标',
+        selector: '[text="广告"][visibleToUser=true]',
+        clickable: false,
+        bounds: { left: 82, top: 472, right: 190, bottom: 534 }
+      }
+    ]
+  }
+};
+
+const VARIANTS = [
+  {
+    key: "A",
+    label: "A — 顶部分段 + 紧凑轨迹条",
+    modeChip: "双轨同屏（推荐）",
+    desc: "画布顶部直接放「点击 | 滑动」分段切换；切到滑动后，画布下方展开紧凑轨迹条（方向预设 + 按屏幕/按节点 + 折叠高级项）。选点走空白画布，拖起终点圆点独立隔离事件，全程同屏无需切 Tab。"
+  },
+  {
+    key: "B",
+    label: "B — 场景 Tab 驱动 + 微调轨迹锁",
+    modeChip: "零侵入点击主路径",
+    desc: "不改动画布顶部结构，保持现有点击工作区 100% 干净；在下方「场景」Tab 选择滑动预设后激活滑动轨迹。画布默认只读显示箭头（防止误拖），点击右上角「微调轨迹」进入锁定态后再拖圆点。"
+  },
+  {
+    key: "C",
+    label: "C — 两步向导 + 画布一笔画线",
+    modeChip: "新手引导心智",
+    desc: "切到滑动后，画布上方显示两步引导条：① 先点选触发节点 → ② 直接在截图上一笔划出滑动轨迹（或点方向预设/拖两端圆点微调）。天然教懂“认特征”和“划路线”是两件事。"
+  }
+];
+
+const state = {
+  variantIndex: 0,
+  snapshotId: "video",
+  actionMode: "swipe", // "click" | "swipe"
+  wsTab: "scene",      // "scene" | "candidates" | "prompt" | "ai"
+  pickedNodeId: "ad_tag",
+  anchor: "screen",    // "screen" | "node"
+  activeDir: "up",     // "up" | "down" | "left" | "right" | "custom"
+  duration: 280,
+  pts: null,
+  customExprError: "",
+  // 变体 B 专用：显式轨迹编辑锁
+  variantBLocked: false,
+  // 变体 C 专用：步骤 1 选触发节点 / 步骤 2 划轨迹
+  variantCStep: 2,
+  // 正在拖动状态
+  dragging: null, // null | "start" | "end" | "stroke"
+  lastEvent: "就绪：点击节点选触发特征，或拖动绿/橙圆点微调轨迹"
+};
+
+function currentSnapshot() { return SNAPSHOTS[state.snapshotId]; }
+function currentNode() {
+  const s = currentSnapshot();
+  return s.nodes.find(n => n.id === state.pickedNodeId) || s.nodes[0];
+}
+
+function resetForSnapshot(snapId) {
+  state.snapshotId = snapId;
+  const s = currentSnapshot();
+  state.pickedNodeId = s.defaultNodeId;
+  state.anchor = s.defaultAnchor;
+  state.activeDir = s.defaultDir;
+  state.duration = snapId === "card" ? 200 : 280;
+  state.pts = SwipeProtoLogic.makePresetPoints(state.activeDir, state.anchor, s, currentNode());
+  state.customExprError = "";
+  state.variantBLocked = false;
+  state.lastEvent = `切换到「${s.appName}」快照（默认：${state.anchor === "screen" ? "按屏幕滑动" : "按节点滑动"}）`;
+  render();
+}
+
+function setDirection(dir) {
+  state.activeDir = dir;
+  state.pts = SwipeProtoLogic.makePresetPoints(dir, state.anchor, currentSnapshot(), currentNode());
+  state.customExprError = "";
+  const names = { up: "上滑", down: "下滑", left: "左滑", right: "右滑" };
+  state.lastEvent = `应用快捷预设：${names[dir]}（${state.anchor === "screen" ? "按屏幕" : "按节点"}）`;
+  render();
+}
+
+function setAnchor(nextAnchor) {
+  if (state.anchor === nextAnchor) return;
+  state.anchor = nextAnchor;
+  state.customExprError = "";
+  // 按 ADR-0005：手动切换基准时保持当前箭头视觉位置不变，仅反算新表达式
+  state.lastEvent = `坐标基准切至「${nextAnchor === "screen" ? "按屏幕滑动" : "按节点滑动"}」，视觉起终点保持不动`;
+  render();
+}
+
+function renderMockAppSvg(snap) {
+  if (snap.id === "video") {
+    return `
+      <svg viewBox="0 0 1080 2340" preserveAspectRatio="none" style="width:100%;height:100%;display:block">
+        <defs>
+          <linearGradient id="vidBg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#1e293b"/>
+            <stop offset="55%" stop-color="#0f172a"/>
+            <stop offset="100%" stop-color="#020617"/>
+          </linearGradient>
+        </defs>
+        <rect width="1080" height="2340" fill="url(#vidBg)"/>
+        <text x="540" y="130" fill="#94a3b8" font-size="44" text-anchor="middle" font-weight="600">关注    推荐    商城</text>
+        <circle cx="540" cy="940" r="140" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.14)" stroke-width="4"/>
+        <polygon points="505,875 610,940 505,1005" fill="rgba(255,255,255,0.22)"/>
+        <text x="540" y="1160" fill="#64748b" font-size="38" text-anchor="middle">短视频推广内容播放区</text>
+        <!-- 右侧点赞评论图标 -->
+        <circle cx="965" cy="1280" r="46" fill="rgba(255,255,255,0.16)"/>
+        <circle cx="965" cy="1440" r="46" fill="rgba(255,255,255,0.16)"/>
+        <circle cx="965" cy="1600" r="46" fill="rgba(255,255,255,0.16)"/>
+        <!-- 文案 -->
+        <rect x="48" y="1710" width="742" height="105" rx="14" fill="rgba(255,255,255,0.08)"/>
+        <text x="72" y="1778" fill="#e2e8f0" font-size="42">@某品牌旗舰店 · 限时特惠秒杀</text>
+        <!-- 广告标签 -->
+        <rect x="48" y="1840" width="122" height="72" rx="12" fill="rgba(255,255,255,0.22)"/>
+        <text x="109" y="1891" fill="#ffffff" font-size="38" text-anchor="middle" font-weight="700">广告</text>
+        <!-- 下载按钮 -->
+        <rect x="48" y="1945" width="592" height="110" rx="20" fill="#e11d48"/>
+        <text x="344" y="2015" fill="#ffffff" font-size="42" text-anchor="middle" font-weight="700">立即下载查看详情</text>
+        <!-- 底部导航 -->
+        <rect x="0" y="2165" width="1080" height="175" fill="#020617"/>
+        <text x="540" y="2265" fill="#64748b" font-size="38" text-anchor="middle">首页      朋友      +      消息      我</text>
+      </svg>
+    `;
+  }
+  return `
+    <svg viewBox="0 0 1080 2340" preserveAspectRatio="none" style="width:100%;height:100%;display:block">
+      <rect width="1080" height="2340" fill="#0f172a"/>
+      <rect x="48" y="140" width="984" height="130" rx="65" fill="#1e293b"/>
+      <text x="120" y="220" fill="#94a3b8" font-size="42">搜索邮件</text>
+      <text x="64" y="375" fill="#94a3b8" font-size="36" font-weight="600">收件箱</text>
+      <!-- 推广广告卡片 -->
+      <rect x="40" y="430" width="1000" height="290" rx="28" fill="#1e293b" stroke="#334155" stroke-width="3"/>
+      <rect x="82" y="472" width="108" height="62" rx="12" fill="#0284c7"/>
+      <text x="136" y="516" fill="#ffffff" font-size="34" text-anchor="middle" font-weight="700">广告</text>
+      <text x="218" y="518" fill="#f8fafc" font-size="42" font-weight="700">某云盘年卡 3 折限时领</text>
+      <text x="82" y="610" fill="#94a3b8" font-size="36">右滑此卡片即可快速忽略推广条目 →</text>
+      <!-- 普通邮件行 -->
+      <rect x="40" y="770" width="1000" height="240" rx="22" fill="rgba(255,255,255,0.04)"/>
+      <text x="82" y="860" fill="#cbd5e1" font-size="40" font-weight="600">GitHub Notifications</text>
+      <text x="82" y="940" fill="#64748b" font-size="34">[gkd-rule-studio] New issue comment...</text>
+      <rect x="40" y="1050" width="1000" height="240" rx="22" fill="rgba(255,255,255,0.04)"/>
+      <text x="82" y="1140" fill="#cbd5e1" font-size="40" font-weight="600">教务处通知</text>
+      <text x="82" y="1220" fill="#64748b" font-size="34">关于本学期实验报告提交时间调整说明</text>
+      <rect x="40" y="1330" width="1000" height="240" rx="22" fill="rgba(255,255,255,0.04)"/>
+      <text x="82" y="1420" fill="#cbd5e1" font-size="40" font-weight="600">快递提醒</text>
+      <text x="82" y="1500" fill="#64748b" font-size="34">您的包裹已放至菜鸟驿站...</text>
+    </svg>
+  `;
+}
+
+function renderSwipeControlsHtml(showCompactHint) {
+  const snap = currentSnapshot();
+  const node = currentNode();
+  const arg = SwipeProtoLogic.pixelToSwipeArg(state.pts, state.anchor, snap, node, state.duration);
+  const dirs = [
+    { id: "up", label: "↑ 上滑" },
+    { id: "down", label: "↓ 下滑" },
+    { id: "left", label: "← 左滑" },
+    { id: "right", label: "→ 右滑" }
+  ];
+  const hKey = state.anchor === "screen" ? "x" : "left";
+  const vKey = state.anchor === "screen" ? "y" : "top";
+
+  return `
+    <div class="swipe-controls">
+      <div class="ctrl-row">
+        <span class="ctrl-label">快捷方向预设</span>
+        <div class="segmented" role="group" aria-label="坐标基准">
+          <button type="button" data-anchor="screen" class="${state.anchor === "screen" ? "active" : ""}">按屏幕</button>
+          <button type="button" data-anchor="node" class="${state.anchor === "node" ? "active" : ""}">按节点</button>
+        </div>
+      </div>
+      <div class="dir-grid">
+        ${dirs.map(d => `
+          <button type="button" class="dir-btn ${state.activeDir === d.id ? "active" : ""}" data-dir="${d.id}">${d.label}</button>
+        `).join("")}
+      </div>
+      ${showCompactHint ? `<div class="ctrl-label" style="font-weight:400;">提示：直接拖动截图中绿「起」/ 橙「终」圆点可微调落点</div>` : ""}
+      <details class="adv-box">
+        <summary>高级设置：时长（${state.duration}ms）与坐标表达式</summary>
+        <div class="adv-fields">
+          <div class="adv-field full">
+            <label>持续时长 duration (ms，正整数)</label>
+            <input type="number" id="durationInput" value="${state.duration}" min="50" max="3000" step="20" />
+          </div>
+          <div class="adv-field">
+            <label>起点 ${hKey}</label>
+            <input type="text" data-expr="sx" value="${arg.start[hKey]}" />
+          </div>
+          <div class="adv-field">
+            <label>起点 ${vKey}</label>
+            <input type="text" data-expr="sy" value="${arg.start[vKey]}" />
+          </div>
+          <div class="adv-field">
+            <label>终点 ${hKey}</label>
+            <input type="text" data-expr="ex" value="${arg.end[hKey]}" />
+          </div>
+          <div class="adv-field">
+            <label>终点 ${vKey}</label>
+            <input type="text" data-expr="ey" value="${arg.end[vKey]}" />
+          </div>
+          ${state.customExprError ? `<div class="adv-field full field-error">${state.customExprError}</div>` : ""}
+        </div>
+      </details>
+    </div>
+  `;
+}
+
+function renderStageHtml(variantKey) {
+  const snap = currentSnapshot();
+  const node = currentNode();
+  const isSwipe = state.actionMode === "swipe";
+  const showHandles = isSwipe && (
+    variantKey === "A" ||
+    (variantKey === "B" && state.variantBLocked) ||
+    (variantKey === "C" && state.variantCStep === 2)
+  );
+  const showTrajectory = isSwipe && (variantKey !== "C" || state.variantCStep === 2);
+  const canStrokeDraw = isSwipe && variantKey === "C" && state.variantCStep === 2;
+
+  const sxPct = (state.pts.sx / snap.screenWidth) * 100;
+  const syPct = (state.pts.sy / snap.screenHeight) * 100;
+  const exPct = (state.pts.ex / snap.screenWidth) * 100;
+  const eyPct = (state.pts.ey / snap.screenHeight) * 100;
+
+  const showEdgeZone = isSwipe && (
+    state.dragging !== null ||
+    sxPct < 10 || sxPct > 90 || syPct < 8 || syPct > 92
+  );
+
+  const stageClass = [
+    "stage-wrap",
+    canStrokeDraw ? "cursor-crosshair" : "cursor-pick",
+    variantKey === "B" && state.variantBLocked ? "is-locked" : ""
+  ].join(" ");
+
+  return `
+    <div class="${stageClass}" id="stageWrap">
+      <div class="mock-app-layer">${renderMockAppSvg(snap)}</div>
+
+      <!-- 边缘手势危险区提示（拖动或落入边缘时浮现） -->
+      <div class="edge-zone edge-left ${showEdgeZone ? "visible" : ""}"></div>
+      <div class="edge-zone edge-right ${showEdgeZone ? "visible" : ""}"></div>
+      <div class="edge-zone edge-top ${showEdgeZone ? "visible" : ""}"></div>
+      <div class="edge-zone edge-bottom ${showEdgeZone ? "visible" : ""}"></div>
+
+      <!-- 节点框 -->
+      ${snap.nodes.map(n => {
+        const l = (n.bounds.left / snap.screenWidth) * 100;
+        const t = (n.bounds.top / snap.screenHeight) * 100;
+        const w = ((n.bounds.right - n.bounds.left) / snap.screenWidth) * 100;
+        const h = ((n.bounds.bottom - n.bounds.top) / snap.screenHeight) * 100;
+        const picked = n.id === state.pickedNodeId;
+        return `
+          <div class="mock-node ${picked ? "is-picked" : ""}" style="left:${l}%;top:${t}%;width:${w}%;height:${h}%;">
+            ${picked ? `<span class="mock-node-badge">${isSwipe ? "触发节点" : "点击目标"}</span>` : ""}
+          </div>
+        `;
+      }).join("")}
+
+      <!-- 轨迹箭头 SVG -->
+      ${showTrajectory ? `
+        <svg class="trajectory-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <defs>
+            <marker id="arrowHead" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto">
+              <path d="M0,0 L6,3 L0,6 Z" fill="#f97316" />
+            </marker>
+          </defs>
+          <line x1="${sxPct}" y1="${syPct}" x2="${exPct}" y2="${eyPct}"
+                stroke="rgba(15,23,42,0.7)" stroke-width="2.6" stroke-linecap="round" />
+          <line x1="${sxPct}" y1="${syPct}" x2="${exPct}" y2="${eyPct}"
+                stroke="#f97316" stroke-width="1.35" stroke-dasharray="2.4 1.6" stroke-linecap="round"
+                marker-end="url(#arrowHead)" />
+        </svg>
+        <div class="swipe-handle is-start ${showHandles ? "" : "is-readonly"}"
+             data-handle="start" style="left:${sxPct}%;top:${syPct}%;">起</div>
+        <div class="swipe-handle is-end ${showHandles ? "" : "is-readonly"}"
+             data-handle="end" style="left:${exPct}%;top:${eyPct}%;">终</div>
+      ` : ""}
+
+      <!-- 变体 B：显式「微调轨迹」锁定开关 -->
+      ${variantKey === "B" && isSwipe ? `
+        <div class="stage-float-bar">
+          <button type="button" id="toggleLockBtn" class="stage-float-btn ${state.variantBLocked ? "is-active" : ""}">
+            ${state.variantBLocked ? "✓ 完成微调" : "✎ 微调轨迹"}
+          </button>
+        </div>
+      ` : ""}
+
+      <!-- 变体 C：步骤提示条 -->
+      ${variantKey === "C" && isSwipe ? `
+        <div class="stage-draw-banner">
+          ${state.variantCStep === 1
+            ? "第 1 步：点击截图里的特征元素（如「广告」标）作为触发节点"
+            : "第 2 步：直接在截图上划一笔，或拖绿/橙圆点微调轨迹"}
+        </div>
+      ` : ""}
+    </div>
+  `;
+}
+
+function renderPhoneWorkspace() {
+  const v = VARIANTS[state.variantIndex];
+  const snap = currentSnapshot();
+  const isSwipe = state.actionMode === "swipe";
+  const shell = document.getElementById("phoneShell");
+
+  let topControlHtml = "";
+  if (v.key === "A" || v.key === "C") {
+    topControlHtml = `
+      <div class="segmented" role="group" aria-label="规则动作模式">
+        <button type="button" data-mode="click" class="${!isSwipe ? "active" : ""}">点击</button>
+        <button type="button" data-mode="swipe" class="${isSwipe ? "active" : ""}">滑动</button>
+      </div>
+    `;
+  } else {
+    topControlHtml = `<span class="app-chip">${isSwipe ? "当前动作：滑动" : "当前动作：点击"}</span>`;
+  }
+
+  let wizardHtml = "";
+  if (v.key === "C" && isSwipe) {
+    wizardHtml = `
+      <div class="wizard-bar">
+        <button type="button" class="wizard-step ${state.variantCStep === 1 ? "active" : "done"}" data-wstep="1">
+          <span class="wizard-num">${state.variantCStep === 2 ? "✓" : "1"}</span>
+          <span>选触发节点</span>
+        </button>
+        <button type="button" class="wizard-step ${state.variantCStep === 2 ? "active" : ""}" data-wstep="2">
+          <span class="wizard-num">2</span>
+          <span>定滑动轨迹</span>
+        </button>
+      </div>
+    `;
+  }
+
+  const belowCanvasControls = (v.key === "A" && isSwipe) || (v.key === "C" && isSwipe && state.variantCStep === 2)
+    ? renderSwipeControlsHtml(v.key === "A")
+    : "";
+
+  const sceneTabContent = v.key === "B"
+    ? `
+      <div class="ctrl-row">
+        <span class="ctrl-label">运行场景（含滑动预设）</span>
+      </div>
+      <select class="select-input" id="variantBSceneSelect">
+        <option value="click-splash" ${!isSwipe ? "selected" : ""}>开屏广告（点击）</option>
+        <option value="swipe-feed" ${isSwipe && state.anchor === "screen" ? "selected" : ""}>短视频/信息流划走（滑动 · 按屏幕）</option>
+        <option value="swipe-card" ${isSwipe && state.anchor === "node" ? "selected" : ""}>广告卡片/通知侧滑（滑动 · 按节点）</option>
+      </select>
+      ${isSwipe ? renderSwipeControlsHtml(false) : `<div class="ctrl-label" style="font-weight:400;">选择任意滑动预设后，画布会叠出轨迹预览并显示「微调轨迹」按钮。</div>`}
+    `
+    : `
+      <div class="ctrl-row">
+        <span class="ctrl-label">运行场景预设</span>
+        <span class="app-chip">${isSwipe ? "防狂滑护栏已启用" : "点击预设"}</span>
+      </div>
+      <select class="select-input">
+        ${isSwipe
+          ? `<option selected>${snap.id === "card" ? "卡片/横幅侧滑关闭" : "信息流/短视频自动划走"}</option>
+             <option>开屏/引导页滑动跳过</option>`
+          : `<option selected>开屏广告</option><option>局部/信息流广告</option>`}
+      </select>
+      <div class="ctrl-label" style="font-weight:400;">
+        ${isSwipe ? "actionCd=1200ms · actionDelay=200ms · [visibleToUser=true]" : "matchTime=30000ms · actionMaximum=1 · resetMatch=app"}
+      </div>
+    `;
+
+  shell.innerHTML = `
+    <div class="phone-topbar">
+      <div class="phone-title">
+        <span>工作区</span>
+        <span class="app-chip">${snap.appName}</span>
+      </div>
+      ${topControlHtml}
+    </div>
+    ${wizardHtml}
+    ${renderStageHtml(v.key)}
+    <div class="stage-legend">
+      <div class="legend-group">
+        <span class="legend-pill"><span class="legend-dot" style="background:#38bdf8"></span>${isSwipe ? "触发节点" : "命中目标"}</span>
+        ${isSwipe ? `
+          <span class="legend-pill"><span class="legend-dot" style="background:#16a34a"></span>起点</span>
+          <span class="legend-pill"><span class="legend-dot" style="background:#ea580c"></span>终点 (${state.duration}ms)</span>
+        ` : `<span class="legend-pill"><span class="legend-dot" style="background:#a855f7"></span>支持节点</span>`}
+      </div>
+      <span class="ctrl-label">${snap.screenWidth}×${snap.screenHeight}</span>
+    </div>
+    ${belowCanvasControls}
+    <div class="ws-tabs">
+      <button type="button" class="ws-tab ${state.wsTab === "scene" ? "active" : ""}" data-tab="scene">场景</button>
+      <button type="button" class="ws-tab ${state.wsTab === "candidates" ? "active" : ""}" data-tab="candidates">候选</button>
+      <button type="button" class="ws-tab ${state.wsTab === "prompt" ? "active" : ""}" data-tab="prompt">Prompt</button>
+      <button type="button" class="ws-tab ${state.wsTab === "ai" ? "active" : ""}" data-tab="ai">AI</button>
+    </div>
+    <div class="tab-body">
+      ${state.wsTab === "scene" ? sceneTabContent : `
+        <div class="ctrl-label">
+          ${state.wsTab === "candidates"
+            ? (isSwipe ? "首选候选：命中触发节点后执行滑动（不可点击已豁免）" : "首选候选：点击规则候选列表")
+            : state.wsTab === "prompt"
+              ? (isSwipe ? "求助提示词已自动附带当前滑动轨迹与 v1.13+ swipeArg 契约" : "点击求助提示词")
+              : (isSwipe ? "内置 AI：支持同时建议触发节点与滑动轨迹，并在画布预览" : "内置 AI 点击生成")}
+        </div>
+      `}
+    </div>
+  `;
+
+  bindPhoneEvents();
+}
+
+function renderInspector() {
+  const v = VARIANTS[state.variantIndex];
+  const snap = currentSnapshot();
+  const node = currentNode();
+  const isSwipe = state.actionMode === "swipe";
+
+  document.getElementById("variantHeading").textContent = v.label;
+  document.getElementById("variantModeChip").textContent = v.modeChip;
+  document.getElementById("variantDesc").textContent = v.desc;
+  document.getElementById("switcherLabel").textContent = v.label;
+  document.getElementById("anchorChip").textContent = !isSwipe
+    ? "点击规则"
+    : (state.anchor === "screen" ? "按屏幕滑动" : "按节点滑动");
+
+  document.getElementById("stateKv").innerHTML = `
+    <span class="state-k">动作模式</span><span class="state-v">${isSwipe ? "滑动（action: \"swipe\"）" : "点击（click）"}</span>
+    <span class="state-k">触发节点</span><span class="state-v">${node.label}（clickable=${node.clickable}）</span>
+    <span class="state-k">画布交互态</span><span class="state-v">${
+      !isSwipe ? "普通选点（放大镜）" :
+      v.key === "A" ? "双轨并行：空白处选点 / 圆点独立拖拽" :
+      v.key === "B" ? (state.variantBLocked ? "已锁定画布：仅拖动起终点圆点" : "普通选点（轨迹只读预览）") :
+      (state.variantCStep === 1 ? "第 1 步：选触发节点" : "第 2 步：一笔画线 + 圆点微调")
+    }</span>
+    <span class="state-k">轨迹像素</span><span class="state-v">(${Math.round(state.pts.sx)}, ${Math.round(state.pts.sy)}) → (${Math.round(state.pts.ex)}, ${Math.round(state.pts.ey)}) · ${state.duration}ms</span>
+  `;
+  document.getElementById("eventLog").textContent = `操作日志：${state.lastEvent}`;
+
+  const ruleObj = isSwipe
+    ? {
+        key: 0,
+        activityIds: [snap.activity],
+        fastQuery: true,
+        matches: [node.selector],
+        action: "swipe",
+        actionDelay: 200,
+        actionCd: 1200,
+        swipeArg: SwipeProtoLogic.pixelToSwipeArg(state.pts, state.anchor, snap, node, state.duration)
+      }
+    : {
+        key: 0,
+        activityIds: [snap.activity],
+        fastQuery: true,
+        matches: [node.selector],
+        action: node.clickable ? "click" : "clickCenter"
+      };
+
+  document.getElementById("jsonPreview").textContent = JSON.stringify(ruleObj, null, 2);
+
+  const warnEl = document.getElementById("warnList");
+  if (!isSwipe) {
+    warnEl.innerHTML = `<div class="warn-item is-ok">当前为点击模式，未输出 swipeArg（保留滑动草稿不丢失）。</div>`;
+    return;
+  }
+  const warns = SwipeProtoLogic.detectEdgeWarnings(state.pts, snap, state.anchor, node, state.duration);
+  if (state.customExprError) warns.unshift(`高级表达式错误：${state.customExprError}`);
+  if (warns.length === 0) {
+    warnEl.innerHTML = `<div class="warn-item is-ok">✓ 通过 GKD v1.13+ 契约与边缘安全区检查（无 null 键、正整数 duration、避开系统手势区）。</div>`;
+  } else {
+    warnEl.innerHTML = warns.map(w => `<div class="warn-item">⚠️ ${w}</div>`).join("");
+  }
+}
+
+function clientToSnapshotPoint(stageEl, clientX, clientY) {
+  const rect = stageEl.getBoundingClientRect();
+  const snap = currentSnapshot();
+  const rx = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  const ry = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+  return { x: rx * snap.screenWidth, y: ry * snap.screenHeight };
+}
+
+function bindPhoneEvents() {
+  const shell = document.getElementById("phoneShell");
+  const v = VARIANTS[state.variantIndex];
+  const snap = currentSnapshot();
+
+  shell.querySelectorAll("[data-mode]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.actionMode = btn.dataset.mode;
+      state.lastEvent = `切换动作模式 → ${state.actionMode === "swipe" ? "滑动" : "点击"}（草稿保留）`;
+      render();
+    });
+  });
+
+  shell.querySelectorAll("[data-wstep]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.variantCStep = Number(btn.dataset.wstep);
+      state.lastEvent = `向导切到第 ${state.variantCStep} 步`;
+      render();
+    });
+  });
+
+  shell.querySelectorAll("[data-anchor]").forEach(btn => {
+    btn.addEventListener("click", () => setAnchor(btn.dataset.anchor));
+  });
+
+  shell.querySelectorAll("[data-dir]").forEach(btn => {
+    btn.addEventListener("click", () => setDirection(btn.dataset.dir));
+  });
+
+  shell.querySelectorAll("[data-tab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.wsTab = btn.dataset.tab;
+      render();
+    });
+  });
+
+  const lockBtn = document.getElementById("toggleLockBtn");
+  if (lockBtn) {
+    lockBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.variantBLocked = !state.variantBLocked;
+      state.lastEvent = state.variantBLocked
+        ? "进入「微调轨迹」锁定态（已冻结选点与页面滚动）"
+        : "退出微调态，恢复正常选点";
+      render();
+    });
+  }
+
+  const vbSelect = document.getElementById("variantBSceneSelect");
+  if (vbSelect) {
+    vbSelect.addEventListener("change", () => {
+      if (vbSelect.value === "click-splash") {
+        state.actionMode = "click";
+        state.variantBLocked = false;
+        state.lastEvent = "场景切回「开屏广告（点击）」";
+      } else if (vbSelect.value === "swipe-feed") {
+        state.actionMode = "swipe";
+        state.anchor = "screen";
+        state.activeDir = "up";
+        state.pts = SwipeProtoLogic.makePresetPoints("up", "screen", snap, currentNode());
+        state.lastEvent = "场景切至「短视频/信息流划走（按屏幕）」";
+      } else {
+        state.actionMode = "swipe";
+        state.anchor = "node";
+        state.activeDir = "right";
+        state.pts = SwipeProtoLogic.makePresetPoints("right", "node", snap, currentNode());
+        state.lastEvent = "场景切至「广告卡片/通知侧滑（按节点）」";
+      }
+      render();
+    });
+  }
+
+  const durInput = document.getElementById("durationInput");
+  if (durInput) {
+    durInput.addEventListener("change", () => {
+      state.duration = Math.round(Number(durInput.value));
+      state.lastEvent = `修改滑动时长 → ${state.duration}ms`;
+      render();
+    });
+  }
+
+  shell.querySelectorAll("[data-expr]").forEach(inp => {
+    inp.addEventListener("change", () => {
+      const node = currentNode();
+      const b = node.bounds;
+      const env = {
+        left: b.left, top: b.top, right: b.right, bottom: b.bottom,
+        width: b.right - b.left, height: b.bottom - b.top,
+        screenWidth: snap.screenWidth, screenHeight: snap.screenHeight,
+        random: 0.5
+      };
+      const res = SwipeProtoLogic.evaluateV113Expression(inp.value, env);
+      if (!res.ok) {
+        state.customExprError = res.error;
+        state.lastEvent = `表达式被 v1.13+ 校验器拦截：${res.error}`;
+        render();
+        return;
+      }
+      state.customExprError = "";
+      const field = inp.dataset.expr;
+      const val = state.anchor === "node"
+        ? (field === "sx" || field === "ex" ? b.left + res.value : b.top + res.value)
+        : res.value;
+      state.pts[field] = val;
+      state.activeDir = "custom";
+      state.lastEvent = `通过 v1.13+ 静态校验并更新预览（求值=${Math.round(val)}px）`;
+      render();
+    });
+  });
+
+  const stageEl = document.getElementById("stageWrap");
+  if (!stageEl) return;
+
+  // 独立起终点圆点拖拽（模拟 stopPropagation + 隔离放大镜/滚屏）
+  stageEl.querySelectorAll(".swipe-handle[data-handle]").forEach(handle => {
+    if (handle.classList.contains("is-readonly")) return;
+    handle.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      state.dragging = handle.dataset.handle;
+      handle.setPointerCapture?.(e.pointerId);
+      state.lastEvent = `拖动「${state.dragging === "start" ? "起点" : "终点"}」圆点（已隔离选点与滚屏）`;
+      renderInspector();
+      // 点亮边缘提示
+      stageEl.querySelectorAll(".edge-zone").forEach(z => z.classList.add("visible"));
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (state.dragging !== handle.dataset.handle) return;
+      e.stopPropagation();
+      const pt = clientToSnapshotPoint(stageEl, e.clientX, e.clientY);
+      if (state.dragging === "start") { state.pts.sx = pt.x; state.pts.sy = pt.y; }
+      else { state.pts.ex = pt.x; state.pts.ey = pt.y; }
+      state.activeDir = "custom";
+      updateLiveStageGeometry(stageEl);
+      renderInspector();
+    });
+    const endDrag = (e) => {
+      if (state.dragging !== handle.dataset.handle) return;
+      e.stopPropagation();
+      state.dragging = null;
+      state.lastEvent = "完成圆点微调（未误触发重新选点）";
+      render();
+    };
+    handle.addEventListener("pointerup", endDrag);
+    handle.addEventListener("pointercancel", endDrag);
+  });
+
+  // 画布点击选节点 / 变体 C 第 2 步一笔画线
+  stageEl.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".swipe-handle") || e.target.closest(".stage-float-btn")) return;
+    const isSwipe = state.actionMode === "swipe";
+    if (v.key === "B" && isSwipe && state.variantBLocked) {
+      state.lastEvent = "微调锁生效中：请直接拖动绿/橙圆点，或点右上角「完成微调」";
+      renderInspector();
+      return;
+    }
+    const pt = clientToSnapshotPoint(stageEl, e.clientX, e.clientY);
+    if (v.key === "C" && isSwipe && state.variantCStep === 2) {
+      e.preventDefault();
+      state.dragging = "stroke";
+      state.pts.sx = pt.x; state.pts.sy = pt.y;
+      state.pts.ex = pt.x; state.pts.ey = pt.y;
+      state.activeDir = "custom";
+      stageEl.setPointerCapture?.(e.pointerId);
+      state.lastEvent = "变体 C：正在画布上一笔划出滑动轨迹...";
+      stageEl.querySelectorAll(".edge-zone").forEach(z => z.classList.add("visible"));
+      updateLiveStageGeometry(stageEl);
+      renderInspector();
+      return;
+    }
+    // 选点命中节点
+    const hit = snap.nodes.find(n =>
+      pt.x >= n.bounds.left && pt.x <= n.bounds.right &&
+      pt.y >= n.bounds.top && pt.y <= n.bounds.bottom
+    );
+    if (hit) {
+      state.pickedNodeId = hit.id;
+      if (state.anchor === "node") {
+        state.pts = SwipeProtoLogic.makePresetPoints(state.activeDir === "custom" ? "right" : state.activeDir, "node", snap, hit);
+      }
+      if (v.key === "C" && isSwipe && state.variantCStep === 1) {
+        state.variantCStep = 2;
+        state.lastEvent = `已选触发节点「${hit.label}」，自动进入第 2 步定轨迹`;
+      } else {
+        state.lastEvent = `选点命中「${hit.label}」（${isSwipe ? "作为触发节点，轨迹保持不动" : "作为点击目标"}）`;
+      }
+      render();
+    } else {
+      state.lastEvent = `点击了空白区 (${Math.round(pt.x)}, ${Math.round(pt.y)})，请点在带虚线框的界面元素上`;
+      renderInspector();
+    }
+  });
+
+  stageEl.addEventListener("pointermove", (e) => {
+    if (state.dragging !== "stroke") return;
+    const pt = clientToSnapshotPoint(stageEl, e.clientX, e.clientY);
+    state.pts.ex = pt.x;
+    state.pts.ey = pt.y;
+    updateLiveStageGeometry(stageEl);
+    renderInspector();
+  });
+
+  const endStroke = () => {
+    if (state.dragging !== "stroke") return;
+    state.dragging = null;
+    state.lastEvent = "完成一笔画线，已自动换算为跨分辨率比例表达式";
+    render();
+  };
+  stageEl.addEventListener("pointerup", endStroke);
+  stageEl.addEventListener("pointercancel", endStroke);
+}
+
+function updateLiveStageGeometry(stageEl) {
+  const snap = currentSnapshot();
+  const sxPct = (state.pts.sx / snap.screenWidth) * 100;
+  const syPct = (state.pts.sy / snap.screenHeight) * 100;
+  const exPct = (state.pts.ex / snap.screenWidth) * 100;
+  const eyPct = (state.pts.ey / snap.screenHeight) * 100;
+  stageEl.querySelectorAll(".trajectory-svg line").forEach(line => {
+    line.setAttribute("x1", sxPct);
+    line.setAttribute("y1", syPct);
+    line.setAttribute("x2", exPct);
+    line.setAttribute("y2", eyPct);
+  });
+  const sH = stageEl.querySelector('.swipe-handle[data-handle="start"]');
+  const eH = stageEl.querySelector('.swipe-handle[data-handle="end"]');
+  if (sH) { sH.style.left = `${sxPct}%`; sH.style.top = `${syPct}%`; }
+  if (eH) { eH.style.left = `${exPct}%`; eH.style.top = `${eyPct}%`; }
+}
+
+function render() {
+  document.querySelectorAll(".snap-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.snap === state.snapshotId);
+  });
+  renderPhoneWorkspace();
+  renderInspector();
+}
+
+function switchVariant(delta) {
+  state.variantIndex = (state.variantIndex + delta + VARIANTS.length) % VARIANTS.length;
+  state.actionMode = "swipe";
+  state.lastEvent = `切换至 ${VARIANTS[state.variantIndex].label}`;
+  render();
+}
+
+document.getElementById("prevVariantBtn").addEventListener("click", () => switchVariant(-1));
+document.getElementById("nextVariantBtn").addEventListener("click", () => switchVariant(1));
+document.querySelectorAll(".snap-btn").forEach(btn => {
+  btn.addEventListener("click", () => resetForSnapshot(btn.dataset.snap));
+});
+document.addEventListener("keydown", (e) => {
+  const tag = (e.target && e.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") return;
+  if (e.key === "ArrowLeft") switchVariant(-1);
+  if (e.key === "ArrowRight") switchVariant(1);
+});
+
+resetForSnapshot("video");
+</script>
+</body>
+</html>
