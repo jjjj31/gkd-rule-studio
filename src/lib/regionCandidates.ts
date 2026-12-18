@@ -18,11 +18,18 @@ import {
   isHighCollisionGenericResource,
   isObfuscatedResourceId,
 } from "./selectorStrategies";
-import { validateSelectorPlan } from "./selectorMatcher";
+import { validateAppRuleAgainstSnapshot, validateSelectorPlan } from "./selectorMatcher";
+import { canSelectorFastQuery } from "./selectorAdapter";
 import {
   buildVisualTargetIds,
   isClickWithinVisualTarget,
 } from "./visualTarget";
+import { scoreCandidate } from "./riskScoring";
+import { serializePlan } from "./selectorSerialize";
+import {
+  evaluateSwipeGuardrails,
+  resolveSwipeDraftToArg,
+} from "./swipeGuardrails";
 
 /** 同框候选点击目标偏离用户所选控件时的排序降权分。 */
 const SAME_REGION_OFF_TARGET_PENALTY = 30;
@@ -47,46 +54,462 @@ const STRATEGY_STABILITY_TIER: Record<string, number> = {
   clickParentByChildIdVid: 2,
 };
 
+interface RegionCandidateCacheEntry {
+  candidates: SelectorCandidate[];
+  visualTargetIds: Set<number>;
+  clickIdsById: Map<string, number[]>;
+}
+
+const REGION_CANDIDATE_CACHE_LIMIT = 24;
+const regionCandidateCache = new WeakMap<
+  ParsedGkdSnapshot,
+  Map<string, RegionCandidateCacheEntry>
+>();
+
+function buildRegionCandidateCacheKey(
+  ruleSettings: RuleSettings,
+  pickResult: NodePickResult,
+  extraFeatureNodeIds: number[],
+): string {
+  return JSON.stringify([
+    pickResult.pickedNode.id,
+    pickResult.clickableAncestor?.id ?? -1,
+    extraFeatureNodeIds,
+    ruleSettings.groupName,
+    ruleSettings.activityIds,
+    ruleSettings.matchTime,
+    ruleSettings.actionMaximum,
+    ruleSettings.actionCd,
+    ruleSettings.resetMatch,
+    ruleSettings.action ?? "",
+    ruleSettings.actionDelay ?? null,
+    ruleSettings.forcedTime ?? null,
+    ruleSettings.matchRoot ?? null,
+  ]);
+}
+
+const extraFeatureSelectorCache = new WeakMap<
+  ParsedGkdSnapshot,
+  Map<number, string[]>
+>();
+
+/** 为单个补充特征节点挑选最稳的一组前置识别 selector（纯特征识别，不强求 clickable/@）。 */
+export function resolveBestExtraFeatureSelectors(
+  snapshot: ParsedGkdSnapshot,
+  featureNode: NormalizedSnapshotNode,
+  ruleSettings: RuleSettings,
+): string[] {
+  let perSnapshot = extraFeatureSelectorCache.get(snapshot);
+  const cached = perSnapshot?.get(featureNode.id);
+  if (cached) return cached;
+
+  const featurePick = pickExistingNode(snapshot, featureNode);
+  const featureSettings: RuleSettings = {
+    ...ruleSettings,
+    action: "swipe",
+    swipeDraft: undefined,
+  };
+  const candidates = generateSelectorCandidates({
+    snapshot,
+    ruleSettings: featureSettings,
+    pickedNode: featurePick.pickedNode,
+    ancestors: featurePick.ancestors,
+    siblings: featurePick.siblings,
+    clickableAncestor: featurePick.clickableAncestor,
+    nearbyTextNodes: featurePick.nearbyTextNodes,
+  });
+  const best = candidates[0];
+  const selectors = best ? best.rule.matches.filter(Boolean) : [];
+
+  if (!perSnapshot) {
+    perSnapshot = new Map<number, string[]>();
+    extraFeatureSelectorCache.set(snapshot, perSnapshot);
+  }
+  if (perSnapshot.size >= 64) {
+    const oldestKey = perSnapshot.keys().next().value;
+    if (oldestKey !== undefined) perSnapshot.delete(oldestKey);
+  }
+  perSnapshot.set(featureNode.id, selectors);
+  return selectors;
+}
+
+function normalizeExtraFeatureNodes(
+  pickResult: NodePickResult,
+  extraFeatureNodes?: NormalizedSnapshotNode[],
+): NormalizedSnapshotNode[] {
+  if (!extraFeatureNodes || extraFeatureNodes.length === 0) return [];
+  const seen = new Set<number>([pickResult.pickedNode.id]);
+  const list: NormalizedSnapshotNode[] = [];
+  for (let i = 0; i < extraFeatureNodes.length; i += 1) {
+    const node = extraFeatureNodes[i];
+    if (!node || seen.has(node.id)) continue;
+    seen.add(node.id);
+    list.push(node);
+  }
+  return list;
+}
+
+function applyExtraFeaturesToCandidates({
+  candidates,
+  snapshot,
+  ruleSettings,
+  extraFeatureNodes,
+}: {
+  candidates: SelectorCandidate[];
+  snapshot: ParsedGkdSnapshot;
+  ruleSettings: RuleSettings;
+  extraFeatureNodes: NormalizedSnapshotNode[];
+}): SelectorCandidate[] {
+  if (extraFeatureNodes.length === 0 || candidates.length === 0) {
+    return candidates;
+  }
+  const extraSelectors: string[] = [];
+  const extraSelectorSet = new Set<string>();
+  for (let i = 0; i < extraFeatureNodes.length; i += 1) {
+    const pickedSelectors = resolveBestExtraFeatureSelectors(
+      snapshot,
+      extraFeatureNodes[i],
+      ruleSettings,
+    );
+    for (let j = 0; j < pickedSelectors.length; j += 1) {
+      const sel = pickedSelectors[j];
+      if (!extraSelectorSet.has(sel)) {
+        extraSelectorSet.add(sel);
+        extraSelectors.push(sel);
+      }
+    }
+  }
+  if (extraSelectors.length === 0) {
+    return candidates;
+  }
+
+  const allowNoActivityIds =
+    ruleSettings.matchTime !== null &&
+    ruleSettings.matchTime <= 8000 &&
+    ruleSettings.actionMaximum === 1;
+  const extraLabels = extraFeatureNodes.map((n) => `#${n.id}`).join("、");
+
+  return candidates.map((candidate) => {
+    const mergedMatches: string[] = [];
+    const seenSel = new Set<string>();
+    for (let i = 0; i < extraSelectors.length; i += 1) {
+      const sel = extraSelectors[i];
+      if (!seenSel.has(sel)) {
+        seenSel.add(sel);
+        mergedMatches.push(sel);
+      }
+    }
+    for (let i = 0; i < candidate.rule.matches.length; i += 1) {
+      const sel = candidate.rule.matches[i];
+      if (!seenSel.has(sel)) {
+        seenSel.add(sel);
+        mergedMatches.push(sel);
+      }
+    }
+    // 如果主目标原本就在前置中重复出现，确保最后一项仍是主目标 selector，以保动作目标不变。
+    const primaryLast = candidate.rule.matches[candidate.rule.matches.length - 1];
+    if (
+      primaryLast &&
+      mergedMatches[mergedMatches.length - 1] !== primaryLast
+    ) {
+      const idx = mergedMatches.indexOf(primaryLast);
+      if (idx >= 0) mergedMatches.splice(idx, 1);
+      mergedMatches.push(primaryLast);
+    }
+
+    const canFastQuery =
+      candidate.rule.fastQuery === true &&
+      mergedMatches.every((sel) => canSelectorFastQuery(sel));
+    const nextRule = {
+      ...candidate.rule,
+      matches: mergedMatches,
+    };
+    if (canFastQuery) {
+      nextRule.fastQuery = true;
+    } else {
+      delete nextRule.fastQuery;
+    }
+    const nextActionPlan = {
+      ...candidate.actionPlan,
+      fastQuery: canFastQuery ? true : undefined,
+    };
+    const nextValidation = validateAppRuleAgainstSnapshot(snapshot, {
+      id: snapshot.appId,
+      name: snapshot.appInfo?.name ?? snapshot.appId,
+      groups: [{ key: 0, name: candidate.groupName, rules: [nextRule] }],
+    })[0];
+    const nextRisk = scoreCandidate({
+      baseScore: candidate.baseScore,
+      snapshot,
+      plan: candidate.plan,
+      rule: nextRule,
+      validation: nextValidation,
+      allowNoActivityIds,
+    });
+    return {
+      ...candidate,
+      rule: nextRule,
+      actionPlan: nextActionPlan,
+      validation: nextValidation,
+      risk: nextRisk,
+      debugReasons: [
+        `联合补充特征 ${extraLabels}（AND 必须同时出现）`,
+        ...candidate.debugReasons,
+      ],
+    };
+  });
+}
+
+function isSwipeRiskNote(note: string): boolean {
+  return (
+    note.startsWith("滑动硬阻断：") ||
+    note.startsWith("滑动风险：") ||
+    note.startsWith("滑动草稿尚不完整")
+  );
+}
+
+/**
+ * 仅滑动草稿（方向/基准/坐标/时长）变化时，以 O(N) 轻量更新已有候选的 swipeArg、风险说明与评分，
+ * 避免重跑全树 GKD selector 匹配导致切方向、切基准或拖圆点时主线程卡顿。
+ */
+export function reapplySwipeDraftToCandidates({
+  candidates,
+  snapshot,
+  ruleSettings,
+}: {
+  candidates: SelectorCandidate[];
+  snapshot: ParsedGkdSnapshot;
+  ruleSettings: RuleSettings;
+}): SelectorCandidate[] {
+  if (ruleSettings.action !== "swipe" || candidates.length === 0) {
+    return candidates.slice();
+  }
+  const resolved = resolveSwipeDraftToArg(ruleSettings.swipeDraft);
+  const allowNoActivityIds =
+    ruleSettings.matchTime !== null &&
+    ruleSettings.matchTime <= 8000 &&
+    ruleSettings.actionMaximum === 1;
+  const trimmedActivityIds = ruleSettings.activityIds.trim();
+  const invalidDraftNote = resolved.ok
+    ? null
+    : `滑动草稿尚不完整，暂不生成 swipeArg：${Object.keys(resolved.errors)
+        .map((key) => `${key}：${resolved.errors[key]}`)
+        .join("；")}`;
+
+  return candidates.map((candidate) => {
+    const baseRiskNotes = candidate.actionPlan.riskNotes.filter(
+      (note) => !isSwipeRiskNote(note),
+    );
+    const nextRiskNotes = baseRiskNotes.slice();
+    if (resolved.ok) {
+      const targetNode = candidate.validation.clickNodes[0] ?? null;
+      const report = evaluateSwipeGuardrails({
+        swipeArg: resolved.swipeArg,
+        snapshot,
+        triggerNode: targetNode,
+        rule: {
+          matches: candidate.rule.matches.length > 0
+            ? candidate.rule.matches
+            : serializePlan(candidate.plan),
+          activityIds: trimmedActivityIds ? ruleSettings.activityIds : undefined,
+          matchTime: ruleSettings.matchTime ?? undefined,
+          actionMaximum: ruleSettings.actionMaximum ?? undefined,
+          actionCd: ruleSettings.actionCd ?? undefined,
+        },
+      });
+      for (let i = 0; i < report.hardErrors.length; i += 1) {
+        nextRiskNotes.push(`滑动硬阻断：${report.hardErrors[i]}`);
+      }
+      for (let i = 0; i < report.softWarnings.length; i += 1) {
+        const warning = report.softWarnings[i];
+        nextRiskNotes.push(`滑动风险：${warning.label}（${warning.reason}）`);
+      }
+    } else if (invalidDraftNote) {
+      nextRiskNotes.push(invalidDraftNote);
+    }
+
+    const nextActionPlan = {
+      ...candidate.actionPlan,
+      action: "swipe",
+      riskNotes: nextRiskNotes,
+    };
+    if (resolved.ok) {
+      nextActionPlan.swipeArg = resolved.swipeArg;
+    } else {
+      delete nextActionPlan.swipeArg;
+    }
+
+    const nextRule = {
+      ...candidate.rule,
+      action: "swipe",
+    };
+    if (resolved.ok) {
+      nextRule.swipeArg = resolved.swipeArg;
+    } else {
+      delete nextRule.swipeArg;
+    }
+    delete nextRule.position;
+
+    const nextRisk = scoreCandidate({
+      baseScore: candidate.baseScore,
+      snapshot,
+      plan: candidate.plan,
+      rule: nextRule,
+      validation: candidate.validation,
+      allowNoActivityIds,
+    });
+
+    return {
+      ...candidate,
+      actionPlan: nextActionPlan,
+      rule: nextRule,
+      risk: nextRisk,
+      riskNotes: nextRiskNotes,
+    };
+  });
+}
+
 /** 主入口：生成、去重、排序所有候选，供前端 CandidateList / CandidateSummary 渲染。 */
 export function generateRegionSelectorCandidates({
   snapshot,
   ruleSettings,
   pickResult,
+  extraFeatureNodes,
 }: {
   snapshot: ParsedGkdSnapshot;
   ruleSettings: RuleSettings;
   pickResult: NodePickResult;
+  extraFeatureNodes?: NormalizedSnapshotNode[];
 }): SelectorCandidate[] {
-  const visualTargetIds = buildVisualTargetIds({
-    snapshot,
-    pickedNode: pickResult.pickedNode,
-    clickableAncestor: pickResult.clickableAncestor,
-  });
-  const primary = generateForPick(snapshot, ruleSettings, pickResult);
-  const sameRegionNodes = findSameRegionNodes(snapshot, pickResult.pickedNode);
-  const clickIdsCache = new WeakMap<SelectorCandidate, number[]>();
-  const sameRegionCandidates = sameRegionNodes.flatMap((node) => {
-    const nodePick = pickExistingNode(snapshot, node);
-    return generateForPick(snapshot, ruleSettings, nodePick).map((candidate) =>
-      markSameRegionCandidate(
-        snapshot,
-        candidate,
-        node,
-        pickResult,
-        visualTargetIds,
-        clickIdsCache,
-      ),
+  const isSwipeMode = ruleSettings.action === "swipe";
+  const normalizedExtras = normalizeExtraFeatureNodes(
+    pickResult,
+    extraFeatureNodes,
+  );
+  const extraIds = normalizedExtras.map((n) => n.id);
+  const cacheKey = buildRegionCandidateCacheKey(ruleSettings, pickResult, extraIds);
+  let snapshotCache = regionCandidateCache.get(snapshot);
+  const cached = snapshotCache?.get(cacheKey);
+  if (cached) {
+    if (!isSwipeMode) {
+      return cached.candidates.slice();
+    }
+    const patched = reapplySwipeDraftToCandidates({
+      candidates: cached.candidates,
+      snapshot,
+      ruleSettings,
+    });
+    const patchedClickIdsCache = new WeakMap<SelectorCandidate, number[]>();
+    for (let i = 0; i < patched.length; i += 1) {
+      const ids = cached.clickIdsById.get(patched[i].id);
+      if (ids) patchedClickIdsCache.set(patched[i], ids);
+    }
+    return sortCandidates(
+      snapshot,
+      patched,
+      cached.visualTargetIds,
+      pickResult.pickedNode.id,
+      !hasTargetSignal(pickResult.pickedNode),
+      patchedClickIdsCache,
+      isSwipeMode,
     );
+  }
+
+  let baseCandidates: SelectorCandidate[];
+  let visualTargetIds: Set<number>;
+  let clickIdsById: Map<string, number[]>;
+
+  const baseCacheKey =
+    extraIds.length > 0
+      ? buildRegionCandidateCacheKey(ruleSettings, pickResult, [])
+      : cacheKey;
+  const cachedBase = extraIds.length > 0 ? snapshotCache?.get(baseCacheKey) : undefined;
+  if (cachedBase) {
+    baseCandidates = isSwipeMode
+      ? reapplySwipeDraftToCandidates({
+          candidates: cachedBase.candidates,
+          snapshot,
+          ruleSettings,
+        })
+      : cachedBase.candidates;
+    visualTargetIds = cachedBase.visualTargetIds;
+    clickIdsById = cachedBase.clickIdsById;
+  } else {
+    visualTargetIds = buildVisualTargetIds({
+      snapshot,
+      pickedNode: pickResult.pickedNode,
+      clickableAncestor: pickResult.clickableAncestor,
+    });
+    const primary = generateForPick(snapshot, ruleSettings, pickResult);
+    const sameRegionNodes = findSameRegionNodes(snapshot, pickResult.pickedNode, isSwipeMode);
+    const clickIdsCache = new WeakMap<SelectorCandidate, number[]>();
+    const sameRegionCandidates = sameRegionNodes.flatMap((node) => {
+      const nodePick = pickExistingNode(snapshot, node);
+      return generateForPick(snapshot, ruleSettings, nodePick).map((candidate) =>
+        markSameRegionCandidate(
+          snapshot,
+          candidate,
+          node,
+          pickResult,
+          visualTargetIds,
+          clickIdsCache,
+        ),
+      );
+    });
+    baseCandidates = sortCandidates(
+      snapshot,
+      dedupeCandidates([...primary, ...sameRegionCandidates]),
+      visualTargetIds,
+      pickResult.pickedNode.id,
+      !hasTargetSignal(pickResult.pickedNode),
+      clickIdsCache,
+      isSwipeMode,
+    );
+    clickIdsById = new Map<string, number[]>();
+    for (let i = 0; i < baseCandidates.length; i += 1) {
+      const ids = clickIdsCache.get(baseCandidates[i]);
+      if (ids) clickIdsById.set(baseCandidates[i].id, ids);
+    }
+    if (extraIds.length > 0) {
+      if (!snapshotCache) {
+        snapshotCache = new Map<string, RegionCandidateCacheEntry>();
+        regionCandidateCache.set(snapshot, snapshotCache);
+      }
+      snapshotCache.set(baseCacheKey, {
+        candidates: baseCandidates,
+        visualTargetIds,
+        clickIdsById,
+      });
+    }
+  }
+
+  const finalCandidates =
+    normalizedExtras.length > 0
+      ? applyExtraFeaturesToCandidates({
+          candidates: baseCandidates,
+          snapshot,
+          ruleSettings,
+          extraFeatureNodes: normalizedExtras,
+        })
+      : baseCandidates;
+
+  if (!snapshotCache) {
+    snapshotCache = new Map<string, RegionCandidateCacheEntry>();
+    regionCandidateCache.set(snapshot, snapshotCache);
+  }
+  if (snapshotCache.size >= REGION_CANDIDATE_CACHE_LIMIT) {
+    const oldestKey = snapshotCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      snapshotCache.delete(oldestKey);
+    }
+  }
+  snapshotCache.set(cacheKey, {
+    candidates: finalCandidates,
+    visualTargetIds,
+    clickIdsById,
   });
 
-  return sortCandidates(
-    snapshot,
-    dedupeCandidates([...primary, ...sameRegionCandidates]),
-    visualTargetIds,
-    pickResult.pickedNode.id,
-    !hasTargetSignal(pickResult.pickedNode),
-    clickIdsCache,
-  );
+  return finalCandidates.slice();
 }
 
 function generateForPick(
@@ -108,6 +531,7 @@ function generateForPick(
 function findSameRegionNodes(
   snapshot: ParsedGkdSnapshot,
   pickedNode: NormalizedSnapshotNode,
+  isSwipeMode: boolean,
 ): NormalizedSnapshotNode[] {
   const visualRegion = findCompactVisualRegion(snapshot, pickedNode);
 
@@ -117,7 +541,8 @@ function findSameRegionNodes(
     .filter((node) => hasUsefulSelectorSignal(node))
     .filter((node) => sameBounds(node, pickedNode) || isInsideVisualRegion(node, visualRegion))
     .sort((a, b) => {
-      if (b.attr.clickable !== a.attr.clickable) {
+      // 滑动模式不把同区域的可点击/跳过节点强行排到用户所选触发节点前面。
+      if (!isSwipeMode && b.attr.clickable !== a.attr.clickable) {
         return Number(b.attr.clickable) - Number(a.attr.clickable);
       }
       if (hasStableSignal(b) !== hasStableSignal(a)) {
@@ -178,6 +603,7 @@ function sortCandidates(
   pickedNodeId: number,
   pickedIsWeak: boolean,
   clickIdsCache: WeakMap<SelectorCandidate, number[]>,
+  isSwipeMode: boolean,
 ): SelectorCandidate[] {
   return [...candidates].sort((a, b) => {
     const bRank = visualTargetRank(
@@ -187,6 +613,7 @@ function sortCandidates(
       pickedNodeId,
       pickedIsWeak,
       clickIdsCache,
+      isSwipeMode,
     );
     const aRank = visualTargetRank(
       snapshot,
@@ -195,6 +622,7 @@ function sortCandidates(
       pickedNodeId,
       pickedIsWeak,
       clickIdsCache,
+      isSwipeMode,
     );
     if (aRank !== bRank) return aRank - bRank;
     const bTier = candidateStabilityTier(b);
@@ -253,6 +681,7 @@ function visualTargetRank(
   pickedNodeId: number,
   pickedIsWeak: boolean,
   clickIdsCache: WeakMap<SelectorCandidate, number[]>,
+  isSwipeMode: boolean,
 ): number {
   const clickedIds = selectorClickIds(snapshot, candidate, clickIdsCache);
   if (clickedIds.length === 0) return 9;
@@ -273,7 +702,7 @@ function visualTargetRank(
       return Boolean(node && isSafeClickableVisualTarget(snapshot, node));
     });
 
-  if (hasSafeClickableInVisualTarget && inside && strong && unique) {
+  if (!isSwipeMode && hasSafeClickableInVisualTarget && inside && strong && unique) {
     const clickedNode = snapshot.nodeById.get(clickedIds[0]!);
     if (clickedNode && isSafeClickableVisualTarget(snapshot, clickedNode)) {
       return 0;

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import JSON5 from "json5";
-import { AI_RULE_OUTPUT_CONTRACT, AI_RULE_OUTPUT_EXAMPLE } from "./aiRuleContract";
+import {
+  AI_RULE_OUTPUT_CONTRACT,
+  AI_RULE_OUTPUT_EXAMPLE,
+  AI_SWIPE_RULE_EXAMPLE,
+  getAiRuleOutputContract,
+  getAiRuleOutputExample,
+} from "./aiRuleContract";
 import {
   buildCustomScenarioPrompt,
   parseCustomScenario,
@@ -8,6 +14,9 @@ import {
 } from "./customScenario";
 import { buildFlowHelpPrompt } from "./flowDraft";
 import { analyzeClickableTarget, buildHelpPrompt } from "./helpPrompt";
+import { buildPresetSwipeDraft } from "./swipeExpression";
+import { compactPromptForAi } from "./aiModel";
+import { validateAppRuleDraft } from "./gkdRuleValidation";
 import { validateGkdSelectorSyntax } from "./selectorAdapter";
 import { validateAppRuleAgainstSnapshot } from "./selectorMatcher";
 import { createRuleDraft, exactSelector } from "./selectorSerialize";
@@ -1160,3 +1169,121 @@ function attr(overrides: Partial<SnapshotNodeAttr>): SnapshotNodeAttr {
     ...overrides,
   };
 }
+
+describe("swipe prompt generation", () => {
+  it("AI_SWIPE_RULE_EXAMPLE 的每个候选都通过 strict 校验", () => {
+    const parsed = JSON5.parse(AI_SWIPE_RULE_EXAMPLE) as {
+      candidates: Array<{ app: unknown }>;
+    };
+    expect(parsed.candidates.length).toBeGreaterThanOrEqual(2);
+    for (const candidate of parsed.candidates) {
+      const result = validateAppRuleDraft(candidate.app, {
+        strict: true,
+        validateSelectors: true,
+      });
+      expect(result.valid, JSON.stringify(result.issues)).toBe(true);
+    }
+  });
+
+  it("按模式返回契约：点击模式原样，滑动模式追加滑动契约", () => {
+    expect(getAiRuleOutputContract()).toBe(AI_RULE_OUTPUT_CONTRACT);
+    expect(getAiRuleOutputContract({ includeSwipe: false })).not.toContain(
+      "滑动规则硬约束",
+    );
+    expect(getAiRuleOutputContract({ includeSwipe: true })).toContain(
+      "滑动规则硬约束",
+    );
+    expect(getAiRuleOutputExample()).toBe(AI_RULE_OUTPUT_EXAMPLE);
+    expect(getAiRuleOutputExample({ includeSwipe: true })).toContain(
+      "candidate-swipe-a",
+    );
+  });
+
+  it("滑动模式注入滑动契约与参考轨迹、关闭 clickCenter/@ 强制警示，且裁剪后轨迹不丢", () => {
+    const snapshot = buildSnapshot("com.demo.MainActivity");
+    const pick = pickNodeAtPoint(snapshot, { x: 150, y: 130 });
+    expect(pick).not.toBeNull();
+    const swipeSettings = {
+      ...DEFAULT_RULE_SETTINGS,
+      action: "swipe",
+      swipeDraft: buildPresetSwipeDraft("up", "screen", 280),
+    };
+    const prompt = buildHelpPrompt({
+      snapshot,
+      pickResult: pick,
+      ruleSettings: swipeSettings,
+    });
+
+    expect(prompt).toContain("GKD v1.13+ 滑动规则硬约束");
+    expect(prompt).toContain("swipeArg");
+    expect(prompt).toContain("用户当前滑动轨迹参考");
+    expect(prompt).toContain("按屏幕·上滑");
+    expect(prompt).toContain("duration: 280ms");
+    expect(prompt).toContain("visibleToUser=true");
+    expect(prompt).not.toContain("【关键警示】");
+    expect(prompt).not.toContain('必须显式设置 action: "clickCenter"');
+    expect(prompt).not.toContain("必须使用 @ 抬升语法");
+
+    const compacted = compactPromptForAi(prompt);
+    expect(compacted).toContain("用户当前滑动轨迹参考");
+    expect(compacted).toContain("按屏幕·上滑");
+  });
+
+  it("点击模式不注入滑动契约与滑动轨迹", () => {
+    const snapshot = buildSnapshot("com.demo.MainActivity");
+    const pick = pickNodeAtPoint(snapshot, { x: 150, y: 340 });
+    const prompt = buildHelpPrompt({
+      snapshot,
+      pickResult: pick,
+      ruleSettings: DEFAULT_RULE_SETTINGS,
+    });
+    expect(prompt).not.toContain("GKD v1.13+ 滑动规则硬约束");
+    expect(prompt).not.toContain("用户当前滑动轨迹参考");
+    expect(prompt).not.toContain("swipeArg");
+  });
+
+  it("自定义场景可解析 swipeArg 并存入 swipeDraft", () => {
+    const scenario = parseCustomScenario(
+      `{
+        name: '短视频上滑',
+        groupName: '信息流滑动',
+        activityIds: 'current',
+        action: 'swipe',
+        swipeArg: {
+          start: { x: 'screenWidth * 0.5', y: 'screenHeight * 0.72' },
+          end: { x: 'screenWidth * 0.5', y: 'screenHeight * 0.28' },
+          duration: 280,
+        },
+        description: '信息流里划走广告',
+        detail: '按屏幕上滑',
+      }`,
+      null,
+      "",
+    );
+    expect(scenario.settings.action).toBe("swipe");
+    expect(scenario.settings.swipeDraft?.anchor).toBe("screen");
+    expect(scenario.settings.swipeDraft?.duration).toBe(280);
+
+    const prompt = buildCustomScenarioPrompt(null);
+    expect(prompt).toContain("swipeArg");
+    expect(prompt).toContain("swipe");
+  });
+
+  it("buildHelpPrompt 携带用户补充的联合特征节点并写入属性白名单", () => {
+    const snapshot = buildSnapshot("com.demo.MainActivity");
+    const pick = pickNodeAtPoint(snapshot, { x: 150, y: 130 });
+    expect(pick).not.toBeNull();
+    const extraNode = snapshot.nodes.find((n) => n.id !== pick!.pickedNode.id && (n.attr.text || n.attr.vid));
+    expect(extraNode).toBeDefined();
+
+    const prompt = buildHelpPrompt({
+      snapshot,
+      pickResult: pick,
+      ruleSettings: DEFAULT_RULE_SETTINGS,
+      extraFeatureNodes: [extraNode!],
+    });
+    expect(prompt).toContain("用户补充的联合特征节点");
+    expect(prompt).toContain("特征 2");
+    expect(prompt).toContain(`#${extraNode!.id}`);
+  });
+});

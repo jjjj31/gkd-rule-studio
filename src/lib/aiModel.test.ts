@@ -23,8 +23,11 @@ import {
   AiCandidateParseError,
   categorizeAiError,
   upsertAiProfile,
+  overrideAiCandidateSwipeArg,
+  restoreAiCandidateSwipeArg,
+  type AiRuleCandidate,
 } from "./aiModel";
-import type { AppRuleDraft } from "../types/ruleDraft";
+import type { AppRuleDraft, GkdSwipeArg } from "../types/ruleDraft";
 import type { RawGkdSnapshot, SnapshotNode, SnapshotNodeAttr } from "../types/gkdSnapshot";
 import { DEFAULT_RULE_SETTINGS } from "../data/ruleSettings";
 import { buildFlowHelpPrompt } from "./flowDraft";
@@ -1334,3 +1337,185 @@ function appDraft(): AppRuleDraft {
     ],
   };
 }
+
+const SWIPE_ARG_A: GkdSwipeArg = {
+  start: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+  end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+  duration: 280,
+};
+const SWIPE_ARG_B: GkdSwipeArg = {
+  start: { left: "width * 0.18", top: "height * 0.5" },
+  end: { left: "width * 0.82", top: "height * 0.5" },
+  duration: 200,
+};
+
+function swipeApp(
+  swipeArg: GkdSwipeArg,
+  actionCd?: number,
+  actionDelay?: number,
+): AppRuleDraft {
+  return {
+    id: "com.demo",
+    name: "Demo",
+    groups: [
+      {
+        key: 0,
+        name: "滑动",
+        ...(actionCd !== undefined ? { actionCd } : {}),
+        rules: [
+          {
+            key: 0,
+            matches: ['[text="广告"][visibleToUser=true]'],
+            action: "swipe",
+            swipeArg,
+            ...(actionDelay !== undefined ? { actionDelay } : {}),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function swipeCandidateForFeedback(
+  swipeArg: GkdSwipeArg,
+  actionCd = 1200,
+  actionDelay = 200,
+): AiRuleCandidate {
+  return {
+    id: "candidate-swipe",
+    title: "测试版 A",
+    summary: "",
+    risk: "",
+    app: swipeApp(swipeArg, actionCd, actionDelay),
+  };
+}
+
+describe("swipe feedback & candidate override", () => {
+  it("buildExternalFeedbackPrompt 附带 swipeArg/actionCd/actionDelay 并区分选择器策略", () => {
+    const candidate = swipeCandidateForFeedback(SWIPE_ARG_A);
+    const gestureText = buildExternalFeedbackPrompt(
+      [{ candidate, result: "swipe-no-effect", note: "滑了没走" }],
+      false,
+    );
+    expect(gestureText).toContain("swipeArg");
+    expect(gestureText).toContain('"duration": 280');
+    expect(gestureText).toContain("actionCd=1200");
+    expect(gestureText).toContain("actionDelay=200");
+    expect(gestureText).toContain("keep-trigger-selector");
+    expect(gestureText).toContain("允许保留已验证命中的 matches");
+
+    for (const category of ["swipe-no-effect", "swipe-wrong-direction", "swipe-loop"] as const) {
+      const text = buildExternalFeedbackPrompt(
+        [{ candidate, result: category, note: "x" }],
+        false,
+      );
+      expect(text).toContain("允许保留已验证命中的 matches");
+    }
+    for (const category of ["not-triggered", "swipe-mistouch"] as const) {
+      const text = buildExternalFeedbackPrompt(
+        [{ candidate, result: category, note: "x" }],
+        false,
+      );
+      expect(text).toContain("replace-selector");
+      expect(text).toContain("严禁重复前面轮次已被证实失败的 selector");
+      expect(text).not.toContain("允许保留已验证命中的 matches");
+    }
+  });
+
+  it("反馈历史完整回传 swipeArg/actionCd/actionDelay 并放宽手势类 selector 约束", () => {
+    const candidate = swipeCandidateForFeedback(SWIPE_ARG_A);
+    const history = [
+      {
+        at: 1,
+        generation: 1,
+        note: "",
+        items: [
+          {
+            candidateId: "candidate-swipe",
+            title: "测试版 A",
+            result: "swipe-loop",
+            note: "反复狂滑",
+            action: "swipe",
+            swipeArg: SWIPE_ARG_A,
+            actionCd: 1200,
+            actionDelay: 200,
+          },
+        ],
+      },
+    ];
+    const text = buildExternalFeedbackPrompt(
+      [{ candidate, result: "swipe-loop", note: "反复狂滑" }],
+      false,
+      history,
+    );
+    expect(text).toContain("历史轮次失败记录");
+    expect(text).toContain("swipeArg=");
+    expect(text).toContain("actionCd=1200");
+    expect(text).toContain("actionDelay=200");
+    expect(text).toContain("允许保留已验证命中的 matches");
+  });
+
+  it("overrideAiCandidateSwipeArg 保留 matches、更新 swipeArg 且可恢复原轨迹", () => {
+    const candidate: AiRuleCandidate = {
+      id: "candidate-a",
+      title: "测试版 A",
+      summary: "",
+      risk: "",
+      app: swipeApp(SWIPE_ARG_A, 1200, 200),
+    };
+    const overridden = overrideAiCandidateSwipeArg(candidate, SWIPE_ARG_B);
+    const overriddenRule = overridden.app.groups[0].rules[0];
+    expect(overriddenRule.matches).toEqual(['[text="广告"][visibleToUser=true]']);
+    expect(overriddenRule.swipeArg).toEqual(SWIPE_ARG_B);
+    expect(overriddenRule.action).toBe("swipe");
+    expect(overriddenRule.position).toBeUndefined();
+    expect(overridden.originalSwipeArg).toEqual(SWIPE_ARG_A);
+
+    const restored = restoreAiCandidateSwipeArg(overridden);
+    expect(restored.app.groups[0].rules[0].swipeArg).toEqual(SWIPE_ARG_A);
+    expect(restored.app.groups[0].rules[0].matches).toEqual([
+      '[text="广告"][visibleToUser=true]',
+    ]);
+  });
+
+  it("overrideAiCandidateSwipeArg 保留组级继承的 group.swipeArg 以便恢复", () => {
+    const groupInheritedCandidate: AiRuleCandidate = {
+      id: "candidate-group-swipe",
+      title: "测试版 G",
+      summary: "",
+      risk: "",
+      app: {
+        id: "com.demo",
+        name: "Demo",
+        groups: [
+          {
+            key: 0,
+            name: "组级滑动",
+            action: "swipe",
+            swipeArg: SWIPE_ARG_A,
+            rules: [{ key: 0, matches: ['[text="广告"][visibleToUser=true]'] }],
+          },
+        ],
+      },
+    };
+    const overridden = overrideAiCandidateSwipeArg(groupInheritedCandidate, SWIPE_ARG_B);
+    expect(overridden.originalSwipeArg).toEqual(SWIPE_ARG_A);
+    const restored = restoreAiCandidateSwipeArg(overridden);
+    expect(restored.app.groups[0].rules[0].swipeArg).toEqual(SWIPE_ARG_A);
+  });
+
+  it("buildAiBatchFeedbackMessages 对手势/狂滑反馈允许保留已命中 matches，并在 system 中注入滑动契约", () => {
+    const candidate = swipeCandidateForFeedback(SWIPE_ARG_A);
+    const messages = buildAiBatchFeedbackMessages({
+      mode: "single",
+      originalPrompt: "滑动规则任务",
+      feedbacks: [{ candidate, result: "swipe-no-effect", note: "滑不动" }],
+    });
+    const systemText = String(messages[0].content);
+    const userText = String(messages[1].content);
+    expect(systemText).toContain("swipeArg");
+    expect(systemText).toContain("screenWidth");
+    expect(userText).toContain("允许保留已验证命中的触发 matches");
+    expect(userText).not.toContain("严禁原样返回上一轮或历史轮次已被反馈失败的 selector");
+  });
+});

@@ -17,6 +17,8 @@ import type {
 import { isDynamicActivityId, isDynamicCountdownText } from "./countdownText";
 import { parseActivityIdsSetting } from "./customScenario";
 import { findSafeClickableAncestor } from "./visualTarget";
+import { serializePlan } from "./selectorSerialize";
+import { evaluateSwipeGuardrails, resolveSwipeDraftToArg } from "./swipeGuardrails";
 
 declare module "../types/ruleDraft" {
   interface RuleActionPlan {
@@ -136,25 +138,29 @@ export function buildActionPlan(input: {
     debugAdvice: buildBaseDebugAdvice(),
   };
 
-  if (hasWebOrAdContext || planCrossesLayer) {
-    actionPlan.action = "clickCenter";
-    actionPlan.matchRoot = true;
-    actionPlan.rankAdjustment += 4;
-    if (hasWebOrAdContext) {
-      actionPlan.fastQuery = false;
-    }
-    actionPlan.riskNotes.push(
-      "目标处于 WebView/广告容器或跨层级 selector，默认用 clickCenter 并开启 matchRoot。",
-    );
-  } else if (!targetNode.attr.clickable) {
-    actionPlan.action = "clickCenter";
-    actionPlan.riskNotes.push(
-      "最终点击节点 clickable=false，默认使用 clickCenter 坐标点击，避免 clickNode 无效。",
-    );
-  }
+  const isSwipeMode = ruleSettings.action === "swipe";
 
-  if (!targetNode.attr.clickable && hasSafeClickableAncestor(snapshot, targetNode)) {
-    actionPlan.rankAdjustment -= 12;
+  if (!isSwipeMode) {
+    if (hasWebOrAdContext || planCrossesLayer) {
+      actionPlan.action = "clickCenter";
+      actionPlan.matchRoot = true;
+      actionPlan.rankAdjustment += 4;
+      if (hasWebOrAdContext) {
+        actionPlan.fastQuery = false;
+      }
+      actionPlan.riskNotes.push(
+        "目标处于 WebView/广告容器或跨层级 selector，默认用 clickCenter 并开启 matchRoot。",
+      );
+    } else if (!targetNode.attr.clickable) {
+      actionPlan.action = "clickCenter";
+      actionPlan.riskNotes.push(
+        "最终点击节点 clickable=false，默认使用 clickCenter 坐标点击，避免 clickNode 无效。",
+      );
+    }
+
+    if (!targetNode.attr.clickable && hasSafeClickableAncestor(snapshot, targetNode)) {
+      actionPlan.rankAdjustment -= 12;
+    }
   }
 
   if (shouldApplyCountdownRetry) {
@@ -228,14 +234,57 @@ export function buildActionPlan(input: {
     );
   }
 
-  if (isDangerousActionNode(targetNode)) {
+  if (!isSwipeMode && isDangerousActionNode(targetNode)) {
     actionPlan.rankAdjustment -= 60;
     actionPlan.riskNotes.push(
       "点击目标疑似下载、打开、详情或广告热区，禁止作为首选动作目标。",
     );
   }
 
+  if (isSwipeMode) {
+    actionPlan.action = "swipe";
+    const resolved = resolveSwipeDraftToArg(ruleSettings.swipeDraft);
+    if (resolved.ok) {
+      actionPlan.swipeArg = resolved.swipeArg;
+      const report = evaluateSwipeGuardrails({
+        swipeArg: resolved.swipeArg,
+        snapshot,
+        triggerNode: targetNode,
+        rule: {
+          matches: serializePlan(plan),
+          activityIds: ruleSettings.activityIds.trim()
+            ? ruleSettings.activityIds
+            : undefined,
+          matchTime: ruleSettings.matchTime ?? undefined,
+          actionMaximum: ruleSettings.actionMaximum ?? undefined,
+          actionCd: ruleSettings.actionCd ?? undefined,
+        },
+      });
+      for (let i = 0; i < report.hardErrors.length; i += 1) {
+        actionPlan.riskNotes.push(`滑动硬阻断：${report.hardErrors[i]}`);
+      }
+      for (let i = 0; i < report.softWarnings.length; i += 1) {
+        const warning = report.softWarnings[i];
+        actionPlan.riskNotes.push(`滑动风险：${warning.label}（${warning.reason}）`);
+      }
+    } else {
+      const firstError = Object.keys(resolved.errors)
+        .map((key) => `${key}：${resolved.errors[key]}`)
+        .join("；");
+      actionPlan.riskNotes.push(`滑动草稿尚不完整，暂不生成 swipeArg：${firstError}`);
+    }
+    actionPlan.debugAdvice = buildSwipeDebugAdvice();
+  }
+
   return actionPlan;
+}
+
+function buildSwipeDebugAdvice(): string[] {
+  return [
+    "滑动没生效：到 GKD 设置开启「轨迹提示」，核对绿/橙落点与时长是否贴合触发节点。",
+    "滑不动：把起点挪离屏幕边缘手势区，或改用「按屏幕滑动」并加大起终点距离。",
+    "反复狂滑：给选择器补 [visibleToUser=true]，并锁定 activityIds 或设置 actionMaximum/actionCd。",
+  ];
 }
 
 function applyExplicitActionSettings(
@@ -293,6 +342,9 @@ export function applyActionPlanToRule(
     actionPlan.fastQuery === false
       ? undefined
       : actionPlan.fastQuery ?? rule.fastQuery;
+  const finalAction = actionPlan.action ?? rule.action;
+  const nextSwipeArg =
+    finalAction === "swipe" ? actionPlan.swipeArg ?? rule.swipeArg : undefined;
   return removeUndefined({
     ...rule,
     fastQuery: nextFastQuery,
@@ -305,6 +357,8 @@ export function applyActionPlanToRule(
     forcedTime: actionPlan.forcedTime,
     matchRoot: actionPlan.matchRoot,
     resetMatch: actionPlan.resetMatch,
+    swipeArg: nextSwipeArg,
+    position: finalAction === "swipe" ? undefined : rule.position,
   });
 }
 

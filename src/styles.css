@@ -1397,6 +1397,9 @@ svg {
   margin: 0;
   padding: 9px;
   overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid rgba(139, 154, 172, 0.14);
   border-radius: 8px;
   background: rgba(5, 10, 16, 0.48);
@@ -2200,6 +2203,9 @@ svg {
   margin: 0;
   padding: 10px;
   overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid rgba(139, 154, 172, 0.14);
   border-radius: 8px;
   background: rgba(5, 10, 16, 0.5);
@@ -2261,19 +2267,19 @@ body {
   color: #fff;
 }
 
-::-webkit-scrollbar {
+html[data-preset="cyberpunk"] ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
-::-webkit-scrollbar-thumb {
+html[data-preset="cyberpunk"] ::-webkit-scrollbar-thumb {
   background: rgba(0, 240, 255, 0.15);
   border-radius: 0;
   border: none;
 }
-::-webkit-scrollbar-thumb:hover {
+html[data-preset="cyberpunk"] ::-webkit-scrollbar-thumb:hover {
   background: rgba(0, 240, 255, 0.3);
 }
-::-webkit-scrollbar-track {
+html[data-preset="cyberpunk"] ::-webkit-scrollbar-track {
   background: transparent;
 }
 
@@ -3495,16 +3501,16 @@ html[data-preset="cyberpunk"] .android-flow-chip-dragging {
 }
 
 /* ---- Scrollbar cyberpunk ---- */
-.android-shell ::-webkit-scrollbar {
+html[data-preset="cyberpunk"] .android-shell ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
-.android-shell ::-webkit-scrollbar-thumb {
+html[data-preset="cyberpunk"] .android-shell ::-webkit-scrollbar-thumb {
   background: rgba(0, 240, 255, 0.15);
   border-radius: 0;
   border: none;
 }
-.android-shell ::-webkit-scrollbar-thumb:hover {
+html[data-preset="cyberpunk"] .android-shell ::-webkit-scrollbar-thumb:hover {
   background: rgba(0, 240, 255, 0.3);
 }
 
@@ -3699,16 +3705,24 @@ html[data-preset="cyberpunk"] .android-flow-chip-dragging {
   padding-right: 0;
 }
 
+.android-test-manager-body > .gkd-swipe-hint,
 .android-test-manager-body > .inline-test-sync-error,
 .android-test-manager-body > .android-manager-actions {
   flex: 0 0 auto;
   flex-wrap: wrap;
 }
 
+.android-test-manager-body > .gkd-swipe-hint {
+  margin: 0;
+}
+
 .android-test-manager-body > .inline-test-list.manager {
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
 }
 
 .inline-test-item.manager {

@@ -13,6 +13,7 @@ import {
   type ConditionEditorDraft,
   type ConditionEditorSelector,
 } from "../lib/conditionEditor";
+import { formatSwipeSummary } from "../lib/swipeGuardrails";
 import "./ConditionEditor.css";
 
 export interface ConditionEditorProps {
@@ -42,6 +43,7 @@ const EXECUTION_LABELS: Record<string, string> = {
   actionDelay: "动作延迟（毫秒）", matchTime: "匹配窗口（毫秒）",
   actionMaximum: "最多执行次数", actionCd: "动作间隔（毫秒）",
   forcedTime: "强制查询时间（毫秒）", matchRoot: "从根节点查询", resetMatch: "重置条件",
+  swipeArg: "滑动轨迹（只读）", position: "自定义坐标（只读）",
 };
 
 export function ConditionEditor({
@@ -120,6 +122,13 @@ export function ConditionEditor({
 
   const validation = result.validation;
   const relation = draft.relation;
+  const isSwipeRule =
+    candidate.rule.action === "swipe" || Boolean(candidate.rule.swipeArg);
+  const readOnlyRuleFields =
+    candidate.rule.position !== undefined &&
+    !model.readOnlyRuleFields.includes("position")
+      ? [...model.readOnlyRuleFields, "position" as const]
+      : model.readOnlyRuleFields;
 
   return (
     <section className="condition-editor" aria-label="条件编辑器">
@@ -127,9 +136,10 @@ export function ConditionEditor({
         <div>
           <strong>修改定位规则</strong>
           <span>
-            条件默认全部满足；每个候选点击最后一个目标。执行设置完整展示并随规则保留。
+            条件默认全部满足；每个候选
+            {isSwipeRule ? "触发最后一个节点" : "点击最后一个目标"}。执行设置完整展示并随规则保留。
           </span>
-          {model.readOnlyRuleFields.length > 0 && (
+          {readOnlyRuleFields.length > 0 && (
             <span>执行设置只读；需要调整时可返回场景设置。</span>
           )}
         </div>
@@ -146,15 +156,24 @@ export function ConditionEditor({
         </div>
       </header>
 
-      {model.readOnlyRuleFields.length > 0 && <details className="condition-editor-execution">
+      {readOnlyRuleFields.length > 0 && <details className="condition-editor-execution">
         <summary>执行设置（随规则保留）</summary>
-        <dl>{model.readOnlyRuleFields.map((field) => <div key={field}>
+        <dl>{readOnlyRuleFields.map((field) => <div key={field}>
           <dt>{EXECUTION_LABELS[field] ?? field}</dt>
-          <dd>{JSON.stringify(candidate.rule[field])}</dd>
+          <dd>
+            {field === "swipeArg" && candidate.rule.swipeArg ? (
+              <>
+                <span>{formatSwipeSummary(candidate.rule.swipeArg)}</span>
+                <small>轨迹请在上方截图画布或轨迹条微调</small>
+              </>
+            ) : (
+              JSON.stringify(candidate.rule[field])
+            )}
+          </dd>
         </div>)}</dl>
       </details>}
       <ConditionFields
-        label="点击目标"
+        label={isSwipeRule ? "触发节点" : "点击目标"}
         value={draft.target}
         onChange={(target) => setDraft({ ...draft, target })}
       />
@@ -262,10 +281,17 @@ export function ConditionEditor({
         {result.error ? (
           <strong>{result.error}</strong>
         ) : (
-          <strong>当前快照命中 {validation?.hitCount ?? 0} 个点击目标</strong>
+          <strong>
+            当前快照命中 {validation?.hitCount ?? 0} 个
+            {isSwipeRule ? "触发节点" : "点击目标"}
+          </strong>
         )}
         {(validation?.hitCount ?? 0) > 1 && (
-          <span>规则较宽，会在这些节点中分别尝试；不会一次点击全部节点。</span>
+          <span>
+            {isSwipeRule
+              ? "规则较宽，会按首个命中触发节点执行滑动，不会一次对全部节点重复触发。"
+              : "规则较宽，会在这些节点中分别尝试；不会一次点击全部节点。"}
+          </span>
         )}
         {result.normalizations?.map((note) => <span key={note}>{note}</span>)}
         {result.previewCandidate &&

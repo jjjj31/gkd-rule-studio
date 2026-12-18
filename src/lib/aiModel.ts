@@ -7,11 +7,16 @@
  * @see inlineRuleTesting.ts AI session 存储与测试
  */
 import JSON5 from "json5";
-import type { AppRuleDraft, RuleDraft } from "../types/ruleDraft";
+import type {
+  AppRuleDraft,
+  GkdSwipeArg,
+  RuleDraft,
+} from "../types/ruleDraft";
 import { enhancedFetch } from "./networkExtension";
 import {
   classifyAuthoringFeedback,
   formatAuthoringFeedbackPrompt,
+  isSwipeGestureOrLoopFeedback,
   normalizeAuthoringFeedbackResult,
   type AuthoringFeedbackCategory,
 } from "./authoringFeedback";
@@ -20,7 +25,10 @@ import {
   validateAppRuleDraft,
   formatGkdRuleValidationIssues,
 } from "./gkdRuleValidation";
-import { AI_RULE_OUTPUT_CONTRACT, AI_RULE_OUTPUT_EXAMPLE } from "./aiRuleContract";
+import {
+  getAiRuleOutputContract,
+  getAiRuleOutputExample,
+} from "./aiRuleContract";
 import {
   readMirroredPref,
   removeMirroredPref,
@@ -54,6 +62,10 @@ export type AiFeedbackResult =
   | "not-triggered"
   | "triggered-no-close"
   | "mistouch"
+  | "swipe-no-effect"
+  | "swipe-wrong-direction"
+  | "swipe-loop"
+  | "swipe-mistouch"
   | "other";
 
 export interface AiModelConfig {
@@ -111,6 +123,160 @@ export interface AiRuleCandidate {
   summary: string;
   risk: string;
   app: AppRuleDraft;
+  /** 画布原地微调前的 AI 原始滑动轨迹，供「恢复 AI 原轨迹」一键还原；可选，不破坏既有字段。 */
+  originalSwipeArg?: GkdSwipeArg;
+}
+
+type AppRuleGroup = AppRuleDraft["groups"][number];
+
+/** 规则的有效动作：规则级优先，未写时继承规则组级。 */
+function effectiveRuleAction(group: AppRuleGroup, rule: RuleDraft): string | undefined {
+  return rule.action !== undefined ? rule.action : group.action;
+}
+
+/** 规则的有效 swipeArg：规则级优先，未写时继承规则组级。 */
+function effectiveRuleSwipeArg(
+  group: AppRuleGroup,
+  rule: RuleDraft,
+): GkdSwipeArg | undefined {
+  return rule.swipeArg !== undefined ? rule.swipeArg : group.swipeArg;
+}
+
+function isSwipeRuleCandidate(group: AppRuleGroup, rule: RuleDraft): boolean {
+  if (effectiveRuleAction(group, rule) === "swipe") return true;
+  return effectiveRuleSwipeArg(group, rule) !== undefined;
+}
+
+/** 候选是否包含至少一条滑动规则（用于条件注入滑动契约/系统提示词）。 */
+export function candidateHasSwipeRule(candidate: AiRuleCandidate): boolean {
+  return candidate.app.groups.some((group) =>
+    group.rules.some((rule) => isSwipeRuleCandidate(group, rule)),
+  );
+}
+
+/** 判断一段 prompt 文本是否包含滑动规则标识（action: swipe 或 swipeArg 契约）。 */
+export function promptLooksLikeSwipe(text: string): boolean {
+  return /action\s*[:=]\s*["']?swipe\b/i.test(text) || text.includes("swipeArg");
+}
+
+export interface CandidateSwipeSummary {
+  action: string;
+  swipeArg: GkdSwipeArg;
+  actionCd: number | null;
+  actionDelay: number | null;
+}
+
+/** 抽取候选中所有滑动规则的有效 action / swipeArg / actionCd / actionDelay 摘要。 */
+export function collectCandidateSwipeSummaries(
+  candidate: AiRuleCandidate,
+): CandidateSwipeSummary[] {
+  const summaries: CandidateSwipeSummary[] = [];
+  for (const group of candidate.app.groups) {
+    for (const rule of group.rules) {
+      if (!isSwipeRuleCandidate(group, rule)) continue;
+      const swipeArg = effectiveRuleSwipeArg(group, rule);
+      if (!swipeArg) continue;
+      const actionCd: number | null =
+        rule.actionCd ??
+        (rule as { cd?: number }).cd ??
+        (group as { actionCd?: number }).actionCd ??
+        null;
+      const actionDelay: number | null =
+        rule.actionDelay ??
+        (rule as { delay?: number }).delay ??
+        (group as { actionDelay?: number }).actionDelay ??
+        null;
+      summaries.push({
+        action: effectiveRuleAction(group, rule) ?? "swipe",
+        swipeArg,
+        actionCd,
+        actionDelay,
+      });
+    }
+  }
+  return summaries;
+}
+
+function findPrimarySwipeRuleIndex(
+  candidate: AiRuleCandidate,
+): { groupIndex: number; ruleIndex: number } | null {
+  for (let g = 0; g < candidate.app.groups.length; g += 1) {
+    const group = candidate.app.groups[g];
+    for (let r = 0; r < group.rules.length; r += 1) {
+      if (isSwipeRuleCandidate(group, group.rules[r])) {
+        return { groupIndex: g, ruleIndex: r };
+      }
+    }
+  }
+  if (candidate.app.groups.length > 0 && candidate.app.groups[0].rules.length > 0) {
+    return { groupIndex: 0, ruleIndex: 0 };
+  }
+  return null;
+}
+
+/**
+ * 纯函数：在不改动 matches 的前提下，把候选主滑动规则的 action 置为 "swipe"、
+ * swipeArg 更新为 nextSwipeArg 并移除 position，同时保留原轨迹 originalSwipeArg 以便恢复。
+ */
+export function overrideAiCandidateSwipeArg(
+  candidate: AiRuleCandidate,
+  nextSwipeArg: GkdSwipeArg,
+): AiRuleCandidate {
+  const target = findPrimarySwipeRuleIndex(candidate);
+  if (!target) return candidate;
+  const group = candidate.app.groups[target.groupIndex];
+  const originalRule = group.rules[target.ruleIndex];
+  const previousSwipeArg =
+    originalRule.swipeArg !== undefined
+      ? originalRule.swipeArg
+      : group.swipeArg !== undefined
+        ? group.swipeArg
+        : undefined;
+
+  const nextGroups = candidate.app.groups.map((grp, gIdx) => {
+    if (gIdx !== target.groupIndex) return grp;
+    return {
+      ...grp,
+      rules: grp.rules.map((rule, rIdx) => {
+        if (rIdx !== target.ruleIndex) return rule;
+        const nextRule: RuleDraft = {
+          ...rule,
+          action: "swipe",
+          swipeArg: nextSwipeArg,
+        };
+        delete nextRule.position;
+        return nextRule;
+      }),
+    };
+  });
+
+  return {
+    ...candidate,
+    app: { ...candidate.app, groups: nextGroups },
+    originalSwipeArg: candidate.originalSwipeArg ?? previousSwipeArg,
+  };
+}
+
+/**
+ * 纯函数：把候选主滑动规则恢复为 AI 原始轨迹（若存在 originalSwipeArg）。
+ * 保留 matches 与其它字段不变，仅在无原始轨迹时原样返回。
+ */
+export function restoreAiCandidateSwipeArg(candidate: AiRuleCandidate): AiRuleCandidate {
+  if (!candidate.originalSwipeArg) return candidate;
+  const target = findPrimarySwipeRuleIndex(candidate);
+  if (!target) return candidate;
+  const originalSwipeArg = candidate.originalSwipeArg;
+  const nextGroups = candidate.app.groups.map((grp, gIdx) => {
+    if (gIdx !== target.groupIndex) return grp;
+    return {
+      ...grp,
+      rules: grp.rules.map((rule, rIdx) => {
+        if (rIdx !== target.ruleIndex) return rule;
+        return { ...rule, action: "swipe", swipeArg: originalSwipeArg };
+      }),
+    };
+  });
+  return { ...candidate, app: { ...candidate.app, groups: nextGroups } };
 }
 
 /** AI 供应商连接状态 */
@@ -171,17 +337,24 @@ export interface AiCandidateFeedback {
   knownLimitations?: string[];
 }
 
+export interface AiFeedbackHistoryItem {
+  candidateId: string;
+  title: string;
+  result: string;
+  note: string;
+  selectors?: string[];
+  /** 滑动候选回传：动作、完整 swipeArg（紧凑 JSON）、防连滑参数，便于下一轮精准调参。 */
+  action?: string;
+  swipeArg?: GkdSwipeArg;
+  actionCd?: number;
+  actionDelay?: number;
+}
+
 export interface AiFeedbackHistoryRound {
   at: number;
   note: string;
   generation?: number;
-  items?: Array<{
-    candidateId: string;
-    title: string;
-    result: string;
-    note: string;
-    selectors?: string[];
-  }>;
+  items?: AiFeedbackHistoryItem[];
 }
 
 export interface BuildAiBatchFeedbackMessagesInput {
@@ -1028,7 +1201,7 @@ export function buildAiGenerateMessages({
   return [
     {
       role: "system",
-      content: buildSystemPrompt(mode),
+      content: buildSystemPrompt(mode, promptLooksLikeSwipe(prompt)),
     },
     {
       role: "user",
@@ -1062,7 +1235,10 @@ export function buildAiAutoRepairMessages({
   return [
     {
       role: "system",
-      content: buildSystemPrompt("single"),
+      content: buildSystemPrompt(
+        "single",
+        promptLooksLikeSwipe(`${originalPrompt}\n${failurePrompt}`),
+      ),
     },
     {
       role: "user",
@@ -1126,7 +1302,10 @@ export function buildAiFeedbackMessages({
   return [
     {
       role: "system",
-      content: buildSystemPrompt(mode),
+      content: buildSystemPrompt(
+        mode,
+        candidateHasSwipeRule(candidate) || promptLooksLikeSwipe(originalPrompt),
+      ),
     },
     {
       role: "user",
@@ -1143,6 +1322,12 @@ export function buildAiBatchFeedbackMessages({
   feedbackHistory,
 }: BuildAiBatchFeedbackMessagesInput): AiChatMessage[] {
   const historyLines = formatFeedbackHistoryForPrompt(feedbackHistory);
+  const hasGestureOrLoopFeedback = feedbacks.some((feedback) =>
+    isSwipeGestureOrLoopFeedback(String(feedback.category ?? feedback.result)),
+  );
+  const selectorConstraintLine = hasGestureOrLoopFeedback
+    ? "重要：只返回一个单一 JSON5 对象，将修正后的所有候选放入同一个 candidates 数组：{ candidates: [...] }。不要返回 Markdown 解释或测试反馈格式。本轮返回的每个候选都必须是针对最新反馈修正后的新方案：对于“未触发/误滑”类失败严禁原样返回失败 selector；对于“手势未滑走/方向位置偏移/反复狂滑”类失败，允许保留已验证命中的触发 matches，集中调整 swipeArg（起终点/方向/时长）或 [visibleToUser=true]/actionCd/actionDelay。"
+    : "重要：只返回一个单一 JSON5 对象，将修正后的所有候选放入同一个 candidates 数组：{ candidates: [...] }。不要返回 Markdown 解释或测试反馈格式。本轮返回的每个候选都必须是针对最新反馈修正后的新方案，严禁原样返回上一轮或历史轮次已被反馈失败的 selector。";
   const userText = [
     mode === "flow"
       ? "用户批量测试了多个流程规则候选，请根据所有反馈修正并重新给出 1-3 个候选。"
@@ -1153,7 +1338,7 @@ export function buildAiBatchFeedbackMessages({
     compactPromptForAi(originalPrompt),
     ...(historyLines ? ["", historyLines] : []),
     "",
-    "重要：只返回一个单一 JSON5 对象，将修正后的所有候选放入同一个 candidates 数组：{ candidates: [...] }。不要返回 Markdown 解释或测试反馈格式。本轮返回的每个候选都必须是针对最新反馈修正后的新方案，严禁原样返回上一轮或历史轮次已被反馈失败的 selector。",
+    selectorConstraintLine,
     "",
     "本轮批量测试反馈：",
     JSON5.stringify(
@@ -1177,7 +1362,11 @@ export function buildAiBatchFeedbackMessages({
   return [
     {
       role: "system",
-      content: buildSystemPrompt(mode),
+      content: buildSystemPrompt(
+        mode,
+        feedbacks.some((feedback) => candidateHasSwipeRule(feedback.candidate)) ||
+          promptLooksLikeSwipe(originalPrompt),
+      ),
     },
     {
       role: "user",
@@ -1190,6 +1379,9 @@ function formatFeedbackHistoryForPrompt(
   feedbackHistory: AiFeedbackHistoryRound[] | undefined,
 ): string {
   if (!feedbackHistory || feedbackHistory.length === 0) return "";
+  const anyGestureOrLoop = feedbackHistory.some((round) =>
+    (round.items ?? []).some((item) => isSwipeGestureOrLoopFeedback(item.result)),
+  );
   const lines = feedbackHistory.map((round, index) => {
     const roundNum = round.generation ?? index + 1;
     if (round.items && round.items.length > 0) {
@@ -1200,7 +1392,13 @@ function formatFeedbackHistoryForPrompt(
               ? `（已失败 selector: ${item.selectors.join(" && ")}）`
               : "";
           const noteText = item.note?.trim() ? `，备注：${item.note.trim()}` : "";
-          return `  - ${item.title}: ${item.result}${selectors}${noteText}`;
+          const swipeDetail = formatHistorySwipeDetail(item);
+          const selectorPolicy = isTriggerOrMistouchFeedback(item.result)
+            ? "（触发/误触类：必须更换已失败的 selector）"
+            : isSwipeGestureOrLoopFeedback(item.result)
+              ? "（手势/防连滑类：允许保留已验证命中的 matches，重点调 swipeArg / 可见性 / 冷却）"
+              : "";
+          return `  - ${item.title}: ${item.result}${swipeDetail}${selectors}${noteText}${selectorPolicy}`;
         })
         .join("\n");
       return `第 ${roundNum} 轮历史反馈：\n${details}`;
@@ -1208,9 +1406,28 @@ function formatFeedbackHistoryForPrompt(
     return `第 ${roundNum} 轮历史反馈：${round.note}`;
   });
   return [
-    "历史轮次失败记录（严禁重复以下已被真机测试证实失败的 selector 或方案）：",
+    anyGestureOrLoop
+      ? "历史轮次失败记录（触发/误触类失败须更换 selector；滑动手势或防连滑类失败允许保留已验证命中的 matches，重点调整 swipeArg、[visibleToUser=true]、actionCd/actionDelay）："
+      : "历史轮次失败记录（严禁重复以下已被真机测试证实失败的 selector 或方案）：",
     ...lines,
   ].join("\n");
+}
+
+function formatHistorySwipeDetail(item: AiFeedbackHistoryItem): string {
+  const parts: string[] = [];
+  if (item.action) parts.push(`action=${item.action}`);
+  if (item.swipeArg) parts.push(`swipeArg=${JSON.stringify(item.swipeArg)}`);
+  if (typeof item.actionCd === "number") parts.push(`actionCd=${item.actionCd}`);
+  if (typeof item.actionDelay === "number") parts.push(`actionDelay=${item.actionDelay}`);
+  return parts.length > 0 ? `｜${parts.join(" ")}` : "";
+}
+
+function isTriggerOrMistouchFeedback(category: string): boolean {
+  return (
+    category === "not-triggered" ||
+    category === "mistouch" ||
+    category === "swipe-mistouch"
+  );
 }
 
 export function compactPromptForAi(prompt: string): string {
@@ -1696,7 +1913,7 @@ function fitTreeLinesWithinBudget(
 function stripRedundantExternalSections(beforeTree: string): string {
   return beforeTree
     .replace(
-      /\n字段类型硬约束[\s\S]*?(?=\n应用信息：)/,
+      /\n字段类型硬约束[\s\S]*?(?=\n(?:应用信息：|GKD v1\.13\+ 滑动规则硬约束))/,
       "\n（字段类型硬约束与 JSON5 示例已在 system 指令中给出，此处省略重复文本）\n",
     )
     .replace(/\n\d+\.\s*代码块之后附上“测试反馈格式”[^\n]*/g, "");
@@ -2399,8 +2616,11 @@ export function buildExternalFeedbackPrompt(
   feedbackHistory?: AiFeedbackHistoryRound[],
 ): string {
   const historyLines = formatFeedbackHistoryForPrompt(feedbackHistory);
+  let allowKeepSelector = false;
   const lines = feedbacks.map((feedback) => {
     const description = classifyAuthoringFeedback(feedback);
+    const gestureOrLoop = isSwipeGestureOrLoopFeedback(description.category);
+    if (gestureOrLoop) allowKeepSelector = true;
     const label = feedback.result === "flow-note" ? "流程备注" : description.label;
     const selectors = feedback.candidate.app.groups.flatMap((group) =>
       group.rules.flatMap((rule) => [
@@ -2410,6 +2630,7 @@ export function buildExternalFeedbackPrompt(
     );
     const selectorSummary =
       selectors.length > 0 ? selectors.slice(0, 4).join(" && ") : "-";
+    const swipeSummaries = collectCandidateSwipeSummaries(feedback.candidate);
     const structured = {
       result: description.category,
       label: description.label,
@@ -2422,9 +2643,30 @@ export function buildExternalFeedbackPrompt(
       reasons: description.reasons,
       knownLimitations: description.knownLimitations,
       repairHint: description.repairHint,
+      swipe: swipeSummaries.map((summary) => ({
+        action: summary.action,
+        swipeArg: summary.swipeArg,
+        actionCd: summary.actionCd,
+        actionDelay: summary.actionDelay,
+      })),
+      selectorPolicy: gestureOrLoop
+        ? "keep-trigger-selector"
+        : isTriggerOrMistouchFeedback(description.category)
+          ? "replace-selector"
+          : "unspecified",
     };
     return [
       `- ${feedback.candidate.title}：${label}（选择器：${selectorSummary}）`,
+      ...(swipeSummaries.length > 0
+        ? [
+            `滑动手势参数：${swipeSummaries
+              .map(
+                (summary) =>
+                  `action=${summary.action} swipeArg=${JSON.stringify(summary.swipeArg)} actionCd=${summary.actionCd ?? "-"} actionDelay=${summary.actionDelay ?? "-"}`,
+              )
+              .join("；")}`,
+          ]
+        : []),
       "testing feedback (structured):",
       JSON.stringify(structured, null, 2),
     ].join("\n");
@@ -2437,7 +2679,9 @@ export function buildExternalFeedbackPrompt(
     ...(historyLines ? ["", historyLines] : []),
     "",
     "证据规则：user-observation 只代表用户观察而非已确认根因；静态验证结果单独列出；修正版必须重新验证测试。",
-    "请基于本对话上面已经给出的测试版规则修正，只返回修正后的 JSON5 代码块，所有修正版必须放在唯一一个 ```json5 代码块中，作为一个 candidates 数组统一输出。格式：{ candidates: [...] }。本轮候选严禁重复前面轮次已被证实失败的 selector，不要复述节点树或原始 prompt。",
+    allowKeepSelector
+      ? "请基于本对话上面已经给出的测试版规则修正，只返回修正后的 JSON5 代码块，所有修正版必须放在唯一一个 ```json5 代码块中，作为一个 candidates 数组统一输出。格式：{ candidates: [...] }。该条反馈属于滑动手势或防连滑调参问题，允许保留已验证命中的 matches 触发选择器，请重点调整 swipeArg（起终点/方向/时长）或 [visibleToUser=true]/actionCd/actionDelay；但触发/误触类反馈仍必须更换已失败 selector，不要复述节点树或原始 prompt。"
+      : "请基于本对话上面已经给出的测试版规则修正，只返回修正后的 JSON5 代码块，所有修正版必须放在唯一一个 ```json5 代码块中，作为一个 candidates 数组统一输出。格式：{ candidates: [...] }。本轮候选严禁重复前面轮次已被证实失败的 selector，不要复述节点树或原始 prompt。",
   ].join("\n");
 }
 
@@ -2547,7 +2791,7 @@ export function tryRepairJson5(source: string): string {
   return source;
 }
 
-function buildSystemPrompt(mode: AiMode): string {
+function buildSystemPrompt(mode: AiMode, includeSwipe = false): string {
   return [
     "你是 GKD 规则专家。你必须只返回一个 JSON/JSON5 对象，不要返回 Markdown、解释或节点树复述。",
     "返回格式：{ candidates: [{ id, title, summary, risk, app }] }。",
@@ -2556,9 +2800,16 @@ function buildSystemPrompt(mode: AiMode): string {
     "title 必须使用“测试版 A / 测试版 B / 测试版 C”这种互不重复的短名称；禁止使用“粘贴规则”“规则1”“方案”等泛称。",
     "app 必须是 GKD 应用规则对象：{ id, name, groups }，groups[].rules[].matches 必须是字符串数组。",
     "summary 说明验证思路；risk 说明误触风险。",
-    AI_RULE_OUTPUT_CONTRACT,
-    `完整 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：\n${AI_RULE_OUTPUT_EXAMPLE}`,
-    "诊断矩阵：测试版 A 使用本地最高分/最短稳定 selector 的立即点击保守方案（禁止无故添加 actionDelay）；测试版 B 验证同框节点、父节点或真实按钮层（同样立即点击，不加 actionDelay）；测试版 C 仅在倒计时刚出现不可点或需要重点击时调整 actionDelay/actionCd/actionMaximum 等执行参数；测试版 D 仅在上下文有 WebView、广告容器、遮罩或热区证据时生成兜底方案。",
+    getAiRuleOutputContract({ includeSwipe }),
+    `完整 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：\n${getAiRuleOutputExample({ includeSwipe })}`,
+    includeSwipe
+      ? "诊断矩阵（本次为滑动任务）：测试版 A 用最稳定的触发 selector + 标准 start/end/duration 滑动；测试版 B 验证同框节点/父节点触发层并调整坐标基准或防连滑参数；测试版 C 仅在需要时调整 actionCd/actionDelay；禁止默认退化为纯点击或 clickCenter。"
+      : "诊断矩阵：测试版 A 使用本地最高分/最短稳定 selector 的立即点击保守方案（禁止无故添加 actionDelay）；测试版 B 验证同框节点、父节点或真实按钮层（同样立即点击，不加 actionDelay）；测试版 C 仅在倒计时刚出现不可点或需要重点击时调整 actionDelay/actionCd/actionMaximum 等执行参数；测试版 D 仅在上下文有 WebView、广告容器、遮罩或热区证据时生成兜底方案。",
+    ...(includeSwipe
+      ? [
+          "本次是滑动规则任务：动作应为 action: 'swipe' 并带 swipeArg（start/end/duration），触发节点只用于识别触发时机，不需要 clickable=true；严禁把滑动改写成 clickCenter 或强行用 @ 抬升至外层容器，也不要把所有规则写死为点击。",
+        ]
+      : []),
     "不同候选必须覆盖不同失败原因，不能只是重复同一个 matches 或只改规则名称。",
     "不要生成下载、安装、打开、浏览、查看详情等正向 CTA 点击规则。",
     mode === "flow"

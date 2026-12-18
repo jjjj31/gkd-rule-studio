@@ -6,6 +6,7 @@
  */
 import JSON5 from "json5";
 import type { AppRuleDraft, RuleDraft } from "../types/ruleDraft";
+import { normalizeSwipeArgForCompare } from "./swipeExpression";
 
 export interface RawSubscriptionDraft {
   id: number;
@@ -144,8 +145,15 @@ export function markImportedAndClearBuffer(
 export function wasSelectorImported(
   draft: TestSubscriptionDraft,
   matches: string[],
+  options?: { action?: string; swipeArg?: unknown; position?: unknown },
 ): boolean {
-  return draft.importedSelectors.includes(selectorKey(matches));
+  const key = importedRuleKey(
+    matches,
+    options?.action,
+    options?.swipeArg,
+    options?.position,
+  );
+  return draft.importedSelectors.includes(key);
 }
 
 export function removeImportedRule(
@@ -159,7 +167,7 @@ export function removeImportedRule(
   return {
     ...draft,
     importedRules,
-    importedSelectors: importedRules.map((rule) => selectorKey(rule.matches)),
+    importedSelectors: importedRules.map((rule) => importedRecordSelectorKey(rule)),
     lastImportedSummary: importedRules.length
       ? summarizeImportedRules(importedRules)
       : undefined,
@@ -211,6 +219,9 @@ const GROUP_RUNTIME_FIELDS = [
   "scopeKeys",
   "ignoreGlobalGroupMatch",
   "resetMatch",
+  "action",
+  "swipeArg",
+  "position",
   "enable",
   "versionCode",
   "versionCodes",
@@ -518,12 +529,45 @@ function rulePrimarySelectors(rule: RuleDraft): string[] {
   return [];
 }
 
+function effectiveRuleImportKey(
+  group: AppRuleDraft["groups"][number],
+  rule: RuleDraft,
+): string {
+  const matches = rulePrimarySelectors(rule);
+  const groupRecord = group as unknown as Record<string, unknown>;
+  const ruleRecord = rule as unknown as Record<string, unknown>;
+  const action =
+    typeof ruleRecord.action === "string"
+      ? ruleRecord.action
+      : typeof groupRecord.action === "string"
+        ? groupRecord.action
+        : undefined;
+  const swipeArg =
+    ruleRecord.swipeArg !== undefined ? ruleRecord.swipeArg : groupRecord.swipeArg;
+  const position =
+    ruleRecord.position !== undefined ? ruleRecord.position : groupRecord.position;
+  return importedRuleKey(matches, action, swipeArg, position);
+}
+
 function collectRuleSelectors(draft: TestSubscriptionDraft): string[] {
-  return draft.apps.flatMap((app) =>
-    app.groups.flatMap((group) =>
-      group.rules.map((rule) => selectorKey(rulePrimarySelectors(rule))),
-    ),
-  );
+  const selectors: string[] = [];
+  draft.apps.forEach((app) => {
+    app.groups.forEach((group) => {
+      group.rules.forEach((rule) => {
+        selectors.push(effectiveRuleImportKey(group, rule));
+      });
+    });
+  });
+  return selectors;
+}
+
+function importedRecordSelectorKey(rule: ImportedRuleRecord): string {
+  const parts = rule.id.split("|");
+  if (parts.length >= 4) {
+    const key = parts.slice(3).join("|");
+    if (key.length > 0) return key;
+  }
+  return selectorKey(rule.matches);
 }
 
 function collectImportedRuleRecords(
@@ -534,8 +578,9 @@ function collectImportedRuleRecords(
     app.groups.flatMap((group) =>
       group.rules.map((rule) => {
         const matches = rulePrimarySelectors(rule);
+        const dedupKey = effectiveRuleImportKey(group, rule);
         return {
-          id: [app.id, group.key, rule.key, selectorKey(matches)].join("|"),
+          id: [app.id, group.key, rule.key, dedupKey].join("|"),
           importedAt,
           appId: app.id,
           appName: app.name,
@@ -563,6 +608,29 @@ function summarizeImportedRules(
 
 function selectorKey(matches: string[]): string {
   return matches.join("\n");
+}
+
+/**
+ * 已导入判重键：默认（无 action / swipeArg / position）与旧 selectorKey 完全一致；
+ * 传入滑动 action / swipeArg / position 时把规范化结果并入键，避免点击规则与
+ * 不同方向滑动规则被误判为重复导入。
+ */
+function importedRuleKey(
+  matches: string[],
+  action?: string,
+  swipeArg?: unknown,
+  position?: unknown,
+): string {
+  const base = selectorKey(matches);
+  const hasAction = typeof action === "string" && action !== "";
+  const hasSwipe = swipeArg !== undefined && swipeArg !== null;
+  const hasPosition = position !== undefined && position !== null;
+  if (!hasAction && !hasSwipe && !hasPosition) return base;
+  return `${base}::${JSON.stringify({
+    action: hasAction ? action : null,
+    swipeArg: hasSwipe ? normalizeSwipeArgForCompare(swipeArg) : null,
+    position: hasPosition ? normalizeSwipeArgForCompare(position) : null,
+  })}`;
 }
 
 function stripRules(

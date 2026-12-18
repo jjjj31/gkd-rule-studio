@@ -5,7 +5,7 @@
  * buildActiveTestSubscription 整合后发给 deviceApi 同步到 GKD。
  * @see testSubscription.ts 导入/导出 payload
  */
-import type { AppRuleDraft } from "../types/ruleDraft";
+import type { AppRuleDraft, GkdSwipeArg } from "../types/ruleDraft";
 import type { AiMode, AiRuleCandidate } from "./aiModel";
 import {
   addAppDraftToTestSubscription,
@@ -56,6 +56,10 @@ export interface InlineAiFeedbackHistoryItem {
   result: string;
   note: string;
   selectors?: string[];
+  action?: string;
+  swipeArg?: GkdSwipeArg;
+  actionCd?: number;
+  actionDelay?: number;
 }
 
 export interface InlineAiFeedbackHistoryEntry {

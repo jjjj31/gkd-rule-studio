@@ -13,6 +13,7 @@ import type {
 } from "../types/gkdSnapshot";
 import type {
   AppRuleDraft,
+  GkdSwipeArg,
   RuleDraft,
   SelectorCandidate,
   SelectorPlan,
@@ -462,6 +463,70 @@ describe("condition editor public behavior", () => {
     expect(new Set([...modelIds, ...derivedIds, createConditionRowId()]).size).toBe(
       modelIds.length + derivedIds.length + 1,
     );
+  });
+
+  it("keeps a swipe rule editable and preserves swipeArg verbatim after editing matches", () => {
+    const snapshot = buildSnapshot();
+    const base = makeCandidate(snapshot, {
+      kind: "simple",
+      selector: exactSelector("text", "确认"),
+    });
+    const swipeArg: GkdSwipeArg = {
+      start: { x: "screenWidth * 0.5", y: "screenHeight * 0.7" },
+      end: { x: "screenWidth * 0.5", y: "screenHeight * 0.3" },
+      duration: 280,
+    };
+    const candidate: SelectorCandidate = {
+      ...base,
+      rule: { ...base.rule, action: "swipe", swipeArg },
+      actionPlan: { ...base.actionPlan, action: "swipe", swipeArg },
+    };
+
+    const model = createConditionEditorModel(candidate);
+    expect(model.supported).toBe(true);
+    if (!model.supported) return;
+
+    const edited = structuredClone(model.draft);
+    edited.target.conditions = [{ attr: "text", op: "eq", value: "确认" }];
+    const result = applyConditionEditorDraft({ snapshot, candidate, draft: edited });
+
+    expect(result.candidate).not.toBeNull();
+    expect(result.candidate?.rule.action).toBe("swipe");
+    expect(result.candidate?.rule.swipeArg).toEqual(swipeArg);
+    expect(result.candidate?.rule.position).toBeUndefined();
+  });
+
+  it("renders swipe read-only trajectory summary, position anchor and trigger-node labels", () => {
+    const snapshot = buildSnapshot();
+    const base = makeCandidate(snapshot, {
+      kind: "simple",
+      selector: exactSelector("text", "确认"),
+    });
+    const swipeArg: GkdSwipeArg = {
+      start: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+      end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+      duration: 280,
+    };
+    const position = { x: "screenWidth * 0.5", y: "screenHeight * 0.6" };
+    const candidate: SelectorCandidate = {
+      ...base,
+      rule: { ...base.rule, action: "swipe", swipeArg, position },
+      actionPlan: { ...base.actionPlan, action: "swipe", swipeArg },
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(ConditionEditor, {
+        snapshot,
+        candidate,
+        onApply: () => undefined,
+      }),
+    );
+    expect(html).toContain("滑动轨迹（只读）");
+    expect(html).toContain("自定义坐标（只读）");
+    expect(html).toContain("按屏幕·上滑，280ms");
+    expect(html).toContain("轨迹请在上方截图画布或轨迹条微调");
+    expect(html).toContain("触发节点");
+    expect(html).not.toContain("点击目标");
   });
 });
 

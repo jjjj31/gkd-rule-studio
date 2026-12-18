@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   classifyAuthoringFeedback,
   formatAuthoringFeedbackEvidence,
+  isSwipeGestureOrLoopFeedback,
   normalizeAuthoringFeedbackResult,
+  SWIPE_FEEDBACK_OPTIONS,
 } from "./authoringFeedback";
 
 describe("authoring feedback", () => {
@@ -90,5 +92,33 @@ describe("authoring feedback", () => {
     expect(formatAuthoringFeedbackEvidence("user-observation")).toBe("用户反馈");
     expect(formatAuthoringFeedbackEvidence("static-validation")).toBe("快照验证");
     expect(formatAuthoringFeedbackEvidence("unknown")).toBe("待核对");
+  });
+});
+
+describe("swipe feedback categories", () => {
+  it("只把滑动手势/防连滑类标记为允许保留触发选择器", () => {
+    expect(isSwipeGestureOrLoopFeedback("swipe-no-effect")).toBe(true);
+    expect(isSwipeGestureOrLoopFeedback("swipe-wrong-direction")).toBe(true);
+    expect(isSwipeGestureOrLoopFeedback("swipe-loop")).toBe(true);
+    expect(isSwipeGestureOrLoopFeedback("swipe-mistouch")).toBe(false);
+    expect(isSwipeGestureOrLoopFeedback("not-triggered")).toBe(false);
+    expect(isSwipeGestureOrLoopFeedback("other")).toBe(false);
+  });
+
+  it("导出可直接渲染的滑动反馈选项与标签", () => {
+    expect(SWIPE_FEEDBACK_OPTIONS.map((option) => option.value)).toEqual([
+      "not-triggered",
+      "swipe-mistouch",
+      "swipe-loop",
+      "swipe-no-effect",
+      "swipe-wrong-direction",
+      "other",
+    ]);
+    for (const option of SWIPE_FEEDBACK_OPTIONS) {
+      expect(option.label.length).toBeGreaterThan(0);
+    }
+    const loop = classifyAuthoringFeedback({ result: "swipe-loop", note: "狂滑" });
+    expect(loop.label).toContain("反复狂滑");
+    expect(loop.repairHint).toContain("actionCd");
   });
 });

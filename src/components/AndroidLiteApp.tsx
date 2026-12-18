@@ -67,7 +67,12 @@ import {
   type ButtonHTMLAttributes,
   type MouseEvent,
 } from "react";
-import { DEFAULT_RULE_SETTINGS, RULE_SETTINGS_PRESETS } from "../data/ruleSettings";
+import {
+  DEFAULT_RULE_SETTINGS,
+  DEFAULT_SWIPE_PRESET_ID,
+  RULE_SETTINGS_PRESETS,
+  getRuleSettingsPresetsForMode,
+} from "../data/ruleSettings";
 import {
   buildCustomScenarioPrompt,
   loadCustomScenarios,
@@ -118,6 +123,7 @@ import {
   buildAiBatchFeedbackMessages,
   buildExternalFeedbackPrompt,
   buildAiGenerateMessages,
+  collectCandidateSwipeSummaries,
   aiMessageTextContent,
   aiMessagesHaveImage,
   deleteAiProfile,
@@ -127,9 +133,11 @@ import {
   loadAiConfig,
   mergeSavedAiProfileConfig,
   normalizeAiConfig,
+  overrideAiCandidateSwipeArg,
   parseAiCandidates,
   pickAiAutoTunePatch,
   requestAiCandidates,
+  restoreAiCandidateSwipeArg,
   saveAiProfileStore,
   setActiveAiProfile,
   shouldRetryTextOnlyAfterMultimodalError,
@@ -148,6 +156,20 @@ import {
   loadConnectionStatus,
   categorizeAiError,
 } from "../lib/aiModel";
+import {
+  buildPresetSwipeDraft,
+  detectSwipeAnchor,
+  evaluateGkdSwipeArg,
+  normalizeSwipeArgForCompare,
+  pixelsToSwipeArg,
+} from "../lib/swipeExpression";
+import {
+  buildCoordinateEnv,
+  collectAppDraftSwipeHardErrors,
+  evaluateSwipeGuardrails,
+  formatSwipeSummary,
+  resolveSwipeDraftToArg,
+} from "../lib/swipeGuardrails";
 import { pickExistingNode, pickNodeAtPoint } from "../lib/nodePicker";
 import { generateRegionSelectorCandidates } from "../lib/regionCandidates";
 import { normalizeSnapshot } from "../lib/snapshotNormalize";
@@ -203,6 +225,7 @@ import {
   startAiCandidateTest,
   startOfflineCandidateTest,
   type InlineAiFeedbackHistoryEntry,
+  type InlineAiFeedbackHistoryItem,
   type InlineAiSession,
   type InlineRuleTestItem,
   type InlineRuleTestingState,
@@ -219,11 +242,21 @@ import type {
 import type { FlowRuleStep } from "../types/flowDraft";
 import type {
   AppRuleDraft,
+  GkdSwipeArg,
   PromptScenarioInfo,
   RuleSettings,
   SelectorCandidate,
+  SelectorValidation,
+  SwipeDirectionPreset,
+  SwipeDraftConfig,
 } from "../types/ruleDraft";
 import { ScreenshotCanvas } from "./ScreenshotCanvas";
+import {
+  GKD_SWIPE_TRAJECTORY_HINT,
+  SwipeTrajectoryBar,
+  draftFromSwipeArg,
+  parseSwipeDraftDuration,
+} from "./SwipeTrajectoryBar";
 import { RulePreviewPanel } from "./RulePreviewPanel";
 import { NodeSelectionPanel } from "./NodeSelectionPanel";
 import { ConditionEditor } from "./ConditionEditor";
@@ -369,6 +402,17 @@ export function AndroidLiteApp() {
     DEFAULT_RULE_SETTINGS,
   );
   const [scenarioId, setScenarioId] = useState("splash");
+  const lastClickScenarioIdRef = useRef("splash");
+  const lastSwipeScenarioIdRef = useRef<string | null>(null);
+  const [aiSwipeDraftOverride, setAiSwipeDraftOverride] = useState<{
+    candidateId: string;
+    draft: SwipeDraftConfig;
+  } | null>(null);
+  const [swipeErrorFocusTick, setSwipeErrorFocusTick] = useState(0);
+  const [canvasPickIntent, setCanvasPickIntent] = useState<
+    "normal" | "repick" | "addFeature"
+  >("normal");
+  const [extraFeatureNodeIds, setExtraFeatureNodeIds] = useState<number[]>([]);
   const [customScenarios, setCustomScenarios] = useState<CustomScenario[]>(
     () => loadCustomScenarios(),
   );
@@ -498,15 +542,34 @@ export function AndroidLiteApp() {
       ? activeFlowStep?.ruleSettings ?? ruleSettings
       : ruleSettings;
 
+  const extraFeatureNodes = useMemo(() => {
+    if (!snapshot || extraFeatureNodeIds.length === 0) return [];
+    const primaryId = pickResult?.pickedNode.id ?? null;
+    const nodes: NormalizedSnapshotNode[] = [];
+    for (let i = 0; i < extraFeatureNodeIds.length; i += 1) {
+      const id = extraFeatureNodeIds[i];
+      if (id === primaryId) continue;
+      const found = snapshot.nodeById.get(id);
+      if (found) nodes.push(found);
+    }
+    return nodes;
+  }, [snapshot, extraFeatureNodeIds, pickResult?.pickedNode.id]);
+
+  const extraFeatureChipItems = useMemo(
+    () => extraFeatureNodes.map((node) => ({ id: node.id, label: nodeLabel(node) })),
+    [extraFeatureNodes],
+  );
+
   const generatedCandidates = useMemo(() => {
     if (!snapshot || !pickResult) return [];
     return generateRegionSelectorCandidates({
       snapshot,
       ruleSettings: effectiveRuleSettings,
       pickResult,
+      extraFeatureNodes,
     });
-  }, [snapshot, pickResult, effectiveRuleSettings]);
-  const candidateContext = `${snapshot?.id}|${pickResult?.pickedNode.id}|${JSON.stringify(effectiveRuleSettings)}`;
+  }, [snapshot, pickResult, effectiveRuleSettings, extraFeatureNodes]);
+  const candidateContext = `${snapshot?.id}|${pickResult?.pickedNode.id}|${extraFeatureNodeIds.join(",")}|${JSON.stringify(effectiveRuleSettings)}`;
   const candidates = useMemo(() => [
     ...(candidateEdits[candidateContext] ?? []), ...generatedCandidates,
   ], [candidateEdits, candidateContext, generatedCandidates]);
@@ -540,12 +603,57 @@ export function AndroidLiteApp() {
     return createAppRuleDraft(snapshot, selectedCandidate,
       currentEditorCandidate ? [] : selectFallbackCandidates(selectedCandidate, candidates));
   }, [snapshot, selectedCandidate, selectedAiCandidate, candidates, currentEditorCandidate]);
+  const activeRuleMatchSignature = useMemo(() => {
+    if (!activeRuleDraft) return "";
+    return JSON.stringify({
+      id: activeRuleDraft.id,
+      groups: activeRuleDraft.groups.map((g) => ({
+        activityIds: g.activityIds,
+        fastQuery: g.fastQuery,
+        matchRoot: g.matchRoot,
+        rules: g.rules.map((r) => ({
+          activityIds: r.activityIds,
+          fastQuery: r.fastQuery,
+          matchRoot: r.matchRoot,
+          matches: r.matches,
+          anyMatches: r.anyMatches,
+          excludeMatches: r.excludeMatches,
+        })),
+      })),
+    });
+  }, [activeRuleDraft]);
+  const activeRuleDraftRef = useRef(activeRuleDraft);
+  activeRuleDraftRef.current = activeRuleDraft;
+  const activeRuleValidationCacheRef = useRef(
+    new WeakMap<ParsedGkdSnapshot, Map<string, SelectorValidation>>(),
+  );
   const activeRuleValidation = useMemo(() => {
-    if (!snapshot || !activeRuleDraft) return null;
-    return validateAiCandidateAgainstSnapshot({ id: "preview", title: "", summary: "", risk: "",
-      app: activeRuleDraft }, snapshot);
-  }, [snapshot, activeRuleDraft]);
-  const customScenarioEditorOpen = scenarioId === CUSTOM_SCENARIO_OPTION_ID;
+    const draft = activeRuleDraftRef.current;
+    if (!snapshot || !draft || !activeRuleMatchSignature) return null;
+    let perSnapshot = activeRuleValidationCacheRef.current.get(snapshot);
+    const cached = perSnapshot?.get(activeRuleMatchSignature);
+    if (cached) return cached;
+    const computed = validateAiCandidateAgainstSnapshot(
+      { id: "preview", title: "", summary: "", risk: "", app: draft },
+      snapshot,
+    );
+    if (!perSnapshot) {
+      perSnapshot = new Map<string, SelectorValidation>();
+      activeRuleValidationCacheRef.current.set(snapshot, perSnapshot);
+    }
+    if (perSnapshot.size >= 32) {
+      const oldestKey = perSnapshot.keys().next().value;
+      if (oldestKey !== undefined) perSnapshot.delete(oldestKey);
+    }
+    perSnapshot.set(activeRuleMatchSignature, computed);
+    return computed;
+  }, [snapshot, activeRuleMatchSignature]);
+  const effectiveScenarioId =
+    workspaceMode === "flow" && activeFlowStep
+      ? activeFlowStep.scenarioId
+      : scenarioId;
+  const customScenarioEditorOpen =
+    effectiveScenarioId === CUSTOM_SCENARIO_OPTION_ID;
   const scenarioInfo = useMemo(
     () => resolvePromptScenarioInfo(scenarioId, customScenarios),
     [scenarioId, customScenarios],
@@ -561,7 +669,7 @@ export function AndroidLiteApp() {
     return createFlowAppRuleDraft({ flowName, flowDesc, steps: flowSteps });
   }, [flowName, flowDesc, flowSteps]);
   const flowPreview = flowDraft ? stringifyFlowRuleDraft(flowDraft) : "";
-  const flowPrompt = useMemo(() => {
+  function getFlowPrompt(): string {
     return buildFlowHelpPrompt({
       flowName,
       flowDesc,
@@ -569,16 +677,17 @@ export function AndroidLiteApp() {
       stepScenarios: stepScenarioInfos,
       audience: "builtin",
     });
-  }, [flowName, flowDesc, flowSteps, stepScenarioInfos]);
-  const singleAiPrompt = useMemo(() => {
+  }
+  function getSingleAiPrompt(): string {
     return buildHelpPrompt({
       snapshot,
       pickResult,
       ruleSettings,
       scenario: scenarioInfo,
       audience: "builtin",
+      extraFeatureNodes,
     });
-  }, [snapshot, pickResult, ruleSettings, scenarioInfo]);
+  }
   const selectedSnapshotList = useMemo(
     () => snapshots.filter((item) => selectedSnapshotIds.has(item.id)),
     [snapshots, selectedSnapshotIds],
@@ -673,10 +782,100 @@ export function AndroidLiteApp() {
     !activeAiSession ||
     (activeAiSession.candidates.length === 0 && !activeAiSessionHasTestingItem);
 
+  const actionMode: "click" | "swipe" =
+    effectiveRuleSettings.action === "swipe" ? "swipe" : "click";
+  const selectedAiSwipeArg = selectedAiCandidate
+    ? getCandidatePrimarySwipeArg(selectedAiCandidate)
+    : null;
+  const aiSwipeCandidate =
+    selectedAiCandidate && selectedAiSwipeArg ? selectedAiCandidate : null;
+  const aiSessionTriggerNode = useMemo(() => {
+    if (!snapshot || !selectedAiCandidate) return null;
+    const session = activeAiSession ?? externalAiSession;
+    const fromSession = resolveSnapshotNodeById(snapshot, session?.nodeId);
+    if (fromSession) return fromSession;
+    if (workspaceMode === "flow" && activeFlowStep?.pickResult) {
+      return activeFlowStep.pickResult.pickedNode;
+    }
+    return null;
+  }, [
+    activeAiSession,
+    activeFlowStep,
+    externalAiSession,
+    selectedAiCandidate,
+    snapshot,
+    workspaceMode,
+  ]);
+  const activeTriggerNode = pickResult?.pickedNode ?? aiSessionTriggerNode;
+  const showSwipeUi = actionMode === "swipe" || Boolean(aiSwipeCandidate);
+  const localSwipeDraft: SwipeDraftConfig =
+    effectiveRuleSettings.swipeDraft ??
+    buildPresetSwipeDraft("up", "screen", 280);
+  const aiDerivedSwipeDraft = useMemo(() => {
+    if (!aiSwipeCandidate || !selectedAiSwipeArg || !snapshot) return null;
+    return draftFromSwipeArg(selectedAiSwipeArg, snapshot, activeTriggerNode);
+  }, [aiSwipeCandidate, activeTriggerNode, selectedAiSwipeArg, snapshot]);
+  const activeSwipeDraft = aiDerivedSwipeDraft
+    ? aiSwipeDraftOverride &&
+      aiSwipeDraftOverride.candidateId === aiSwipeCandidate?.id
+      ? aiSwipeDraftOverride.draft
+      : aiDerivedSwipeDraft
+    : localSwipeDraft;
+  const resolvedLocalSwipeArg = useMemo(() => {
+    const resolved = resolveSwipeDraftToArg(localSwipeDraft);
+    return resolved.ok ? resolved.swipeArg : null;
+  }, [localSwipeDraft]);
+  const activeSwipeArg: GkdSwipeArg | null = aiSwipeCandidate
+    ? selectedAiSwipeArg
+    : resolvedLocalSwipeArg;
+  const swipeEvaluation = useMemo(() => {
+    if (!snapshot || !activeSwipeArg) return null;
+    const result = evaluateGkdSwipeArg(
+      activeSwipeArg,
+      buildCoordinateEnv(snapshot, activeTriggerNode),
+    );
+    return result.ok ? result : null;
+  }, [activeSwipeArg, activeTriggerNode, snapshot]);
+  const activeGuardrailMatches = useMemo(() => {
+    if (selectedAiCandidate) {
+      const firstRule = selectedAiCandidate.app.groups[0]?.rules[0];
+      return firstRule ? rulePrimarySelectorsForCheck(firstRule) : [];
+    }
+    return selectedCandidate?.rule.matches ?? [];
+  }, [selectedAiCandidate, selectedCandidate]);
+  const swipeGuardrailRule = useMemo(
+    () => ({
+      activityIds: effectiveRuleSettings.activityIds.trim()
+        ? effectiveRuleSettings.activityIds
+        : undefined,
+      matchTime: effectiveRuleSettings.matchTime ?? undefined,
+      actionMaximum: effectiveRuleSettings.actionMaximum ?? undefined,
+      actionCd: effectiveRuleSettings.actionCd ?? undefined,
+      matches: activeGuardrailMatches,
+    }),
+    [activeGuardrailMatches, effectiveRuleSettings],
+  );
+  const swipeTriggerSummary = useMemo(() => {
+    if (activeTriggerNode) return nodeLabel(activeTriggerNode);
+    if (aiSwipeCandidate) {
+      const firstRule = aiSwipeCandidate.app.groups[0]?.rules[0];
+      const matches = firstRule
+        ? rulePrimarySelectorsForCheck(firstRule).join(" && ")
+        : "";
+      return matches || "AI 滑动候选";
+    }
+    return "";
+  }, [activeTriggerNode, aiSwipeCandidate]);
+
   useEffect(() => {
     setAppearance(getResolvedAppearance());
     return subscribeAppearance(setAppearance);
   }, []);
+
+  useEffect(() => {
+    setCanvasPickIntent("normal");
+    setExtraFeatureNodeIds([]);
+  }, [snapshot?.id]);
 
   useEffect(() => {
     if (!BROWSER_PREVIEW.fixtureUrl || previewAutoConnectRef.current) return;
@@ -1107,21 +1306,66 @@ export function AndroidLiteApp() {
     setActiveTab("scene");
     setRuleSettings((current) => {
       const nextPreset = RULE_SETTINGS_PRESETS.find((item) => item.id === scenarioId);
-      if (nextPreset) return nextPreset.build(nextSnapshot);
+      if (nextPreset) {
+        const built = nextPreset.build(nextSnapshot);
+        return current.swipeDraft
+          ? { ...built, swipeDraft: current.swipeDraft }
+          : built;
+      }
       const customScenario = customScenarios.find((item) => item.id === scenarioId);
       if (customScenario) {
-        return resolveCustomScenarioSettings(customScenario, nextSnapshot);
+        const built = resolveCustomScenarioSettings(customScenario, nextSnapshot);
+        return built.action !== "swipe" && !built.swipeDraft && current.swipeDraft
+          ? { ...built, swipeDraft: current.swipeDraft }
+          : built;
       }
       return reconcileActivity(current, previousSnapshot, nextSnapshot);
     });
   }
 
+  function handleRemoveExtraFeature(nodeId: number): void {
+    setExtraFeatureNodeIds((current) => current.filter((id) => id !== nodeId));
+  }
+
   function handlePointSelected(point: NodePoint, explicitNode?: NormalizedSnapshotNode): void {
     if (!snapshot) return;
-    setEditingCandidate(null);
-    setEditingPreview(null);
     const nextPick = explicitNode ? { ...pickExistingNode(snapshot, explicitNode), point }
       : pickNodeAtPoint(snapshot, point);
+
+    if (canvasPickIntent === "addFeature" && pickResult) {
+      if (!nextPick) {
+        setMessage("点击位置没有可见节点，请重新拖动放大镜瞄准");
+        return;
+      }
+      if (nextPick.pickedNode.id === pickResult.pickedNode.id) {
+        setMessage("这个节点已经是主目标了，请选择页面上另一个特征节点");
+        return;
+      }
+      if (extraFeatureNodeIds.includes(nextPick.pickedNode.id)) {
+        setCanvasPickIntent("normal");
+        setMessage(`特征「${nodeLabel(nextPick.pickedNode)}」已在列表中`);
+        return;
+      }
+      if (extraFeatureNodeIds.length >= 4) {
+        setCanvasPickIntent("normal");
+        setMessage("最多添加 4 个补充特征节点");
+        return;
+      }
+      setExtraFeatureNodeIds((current) => [...current, nextPick.pickedNode.id]);
+      setCanvasPickIntent("normal");
+      setMessage(`已添加联合特征：${nodeLabel(nextPick.pickedNode)}（需同时出现才触发）`);
+      return;
+    }
+
+    setEditingCandidate(null);
+    setEditingPreview(null);
+    setAiSwipeDraftOverride(null);
+    if (nextPick) {
+      setCanvasPickIntent("normal");
+      setExtraFeatureNodeIds((current) =>
+        current.filter((id) => id !== nextPick.pickedNode.id),
+      );
+    }
     setPickResult(nextPick);
     if (!nextPick) {
       setSelectedCandidateId(null);
@@ -1152,7 +1396,15 @@ export function AndroidLiteApp() {
       ancestors: nextPick.ancestors.map((n) => ({ id: n.id, label: nodeLabel(n) })),
       clickableAncestor: nextPick.clickableAncestor?.id,
     });
-    const nextCandidates = buildCandidates(snapshot, effectiveRuleSettings, nextPick);
+    const keptExtraNodes = extraFeatureNodes.filter(
+      (node) => node.id !== nextPick.pickedNode.id,
+    );
+    const nextCandidates = buildCandidates(
+      snapshot,
+      effectiveRuleSettings,
+      nextPick,
+      keptExtraNodes,
+    );
     // 保留用户之前手动选的卡：在同一组候选中按 matches 匹配，不过度覆盖用户的意图
     const previousSelected = candidates.find(
       (c) => c.id === selectedCandidateId,
@@ -1168,6 +1420,8 @@ export function AndroidLiteApp() {
     }
     setSelectedCandidateId(nextSelectedCandidate?.id ?? null);
     setSelectedAiCandidateId(null);
+    // 滑动模式重新选点时：按屏幕基准保持原轨迹；按节点基准的占比表达式
+    // （width/height * ratio）沿用同一草稿即可随新触发节点边界等比重算。
     if (workspaceMode === "single") {
       const nextControlKey = controlKeyForPick(snapshot, nextPick);
       const matchingSession =
@@ -1217,10 +1471,22 @@ export function AndroidLiteApp() {
 
     const preset = RULE_SETTINGS_PRESETS.find((item) => item.id === nextScenarioId);
     const custom = customScenarios.find((item) => item.id === nextScenarioId);
-    const nextSettings =
+    let nextSettings =
       preset?.build(snapshot) ??
       (custom ? resolveCustomScenarioSettings(custom, snapshot) : undefined);
     if (!nextSettings) return;
+    const previousSettings =
+      workspaceMode === "flow" && activeFlowStep
+        ? activeFlowStep.ruleSettings
+        : ruleSettings;
+    if (nextSettings.action !== "swipe" && previousSettings.swipeDraft) {
+      nextSettings = { ...nextSettings, swipeDraft: previousSettings.swipeDraft };
+    }
+    if (nextSettings.action === "swipe") {
+      lastSwipeScenarioIdRef.current = nextScenarioId;
+    } else {
+      lastClickScenarioIdRef.current = nextScenarioId;
+    }
 
     if (workspaceMode === "flow" && activeFlowStep) {
       // flow 模式：场景参数写入当前激活步骤，候选重算后写回 step
@@ -1230,6 +1496,7 @@ export function AndroidLiteApp() {
         pickResult: activeFlowStep.pickResult,
         previousCandidates: activeFlowStep.candidates,
         previousSelectedId: activeFlowStep.selectedCandidate?.id ?? null,
+        extraFeatureNodes,
       });
       updateFlowStep(activeFlowStep.id, {
         ruleSettings: nextSettings,
@@ -1251,6 +1518,7 @@ export function AndroidLiteApp() {
           pickResult,
           previousCandidates: candidates,
           previousSelectedId: selectedCandidateId,
+          extraFeatureNodes,
         });
         setSelectedCandidateId(nextSelected?.id ?? null);
         // 不调 syncActiveFlowStep（single 模式无需同步到步骤）
@@ -1272,12 +1540,23 @@ export function AndroidLiteApp() {
     const custom = customScenarios.find(
       (item) => item.id === nextScenarioId,
     );
-    const nextSettings =
+    let nextSettings =
       preset?.build(step.snapshot) ??
       (custom
         ? resolveCustomScenarioSettings(custom, step.snapshot)
         : undefined);
     if (!nextSettings) return;
+    if (nextSettings.action !== "swipe" && step.ruleSettings.swipeDraft) {
+      nextSettings = {
+        ...nextSettings,
+        swipeDraft: step.ruleSettings.swipeDraft,
+      };
+    }
+    if (nextSettings.action === "swipe") {
+      lastSwipeScenarioIdRef.current = nextScenarioId;
+    } else {
+      lastClickScenarioIdRef.current = nextScenarioId;
+    }
 
     const { nextCandidates, nextSelected } = applyScenarioToCandidates({
       nextSettings,
@@ -1298,6 +1577,265 @@ export function AndroidLiteApp() {
     }
   }
 
+  function applyLocalSwipeDraft(nextDraft: SwipeDraftConfig): void {
+    if (!snapshot) return;
+    const nextSettings: RuleSettings = {
+      ...effectiveRuleSettings,
+      swipeDraft: nextDraft,
+    };
+    if (workspaceMode === "flow" && activeFlowStep) {
+      const { nextCandidates, nextSelected } = applyScenarioToCandidates({
+        nextSettings,
+        snapshot: activeFlowStep.snapshot,
+        pickResult: activeFlowStep.pickResult,
+        previousCandidates: activeFlowStep.candidates,
+        previousSelectedId: activeFlowStep.selectedCandidate?.id ?? null,
+        extraFeatureNodes,
+      });
+      updateFlowStep(activeFlowStep.id, {
+        ruleSettings: nextSettings,
+        candidates: nextCandidates,
+        selectedCandidate: nextSelected,
+      });
+      if (snapshot.id === activeFlowStep.snapshot.id) {
+        setSelectedCandidateId(nextSelected?.id ?? null);
+      }
+      return;
+    }
+    setRuleSettings(nextSettings);
+  }
+
+  function applyAiCandidateUpdate(
+    candidateId: string,
+    updater: (candidate: AiRuleCandidate) => AiRuleCandidate,
+  ): void {
+    setAiCandidates((current) =>
+      current.some((candidate) => candidate.id === candidateId)
+        ? current.map((candidate) =>
+            candidate.id === candidateId ? updater(candidate) : candidate,
+          )
+        : current,
+    );
+    setExternalAiCandidates((current) =>
+      current.some((candidate) => candidate.id === candidateId)
+        ? current.map((candidate) =>
+            candidate.id === candidateId ? updater(candidate) : candidate,
+          )
+        : current,
+    );
+    const state = inlineTestingRef.current;
+    if (
+      !state.aiSessions.some((session) =>
+        session.candidates.some((candidate) => candidate.id === candidateId),
+      )
+    ) {
+      return;
+    }
+    commitInlineTestingState({
+      ...state,
+      aiSessions: state.aiSessions.map((session) =>
+        session.candidates.some((candidate) => candidate.id === candidateId)
+          ? {
+              ...session,
+              candidates: session.candidates.map((candidate) =>
+                candidate.id === candidateId ? updater(candidate) : candidate,
+              ),
+            }
+          : session,
+      ),
+    });
+  }
+
+  function handleSwipeDraftChange(nextDraft: SwipeDraftConfig): void {
+    if (aiSwipeCandidate) {
+      setAiSwipeDraftOverride({
+        candidateId: aiSwipeCandidate.id,
+        draft: nextDraft,
+      });
+      const resolved = resolveSwipeDraftToArg(nextDraft);
+      if (!resolved.ok) return;
+      const previousArg = getCandidatePrimarySwipeArg(aiSwipeCandidate);
+      if (
+        previousArg &&
+        sameSwipeArg(previousArg, resolved.swipeArg)
+      ) {
+        return;
+      }
+      const nextArg = resolved.swipeArg;
+      applyAiCandidateUpdate(aiSwipeCandidate.id, (candidate) =>
+        overrideAiCandidateSwipeArg(candidate, nextArg),
+      );
+      return;
+    }
+    applyLocalSwipeDraft(nextDraft);
+  }
+
+  function handleSwipePixelsChange(points: {
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+  }): void {
+    if (!snapshot) return;
+    const env = buildCoordinateEnv(snapshot, activeTriggerNode);
+    if (aiSwipeCandidate && selectedAiSwipeArg) {
+      const anchor: "screen" | "node" =
+        detectSwipeAnchor(selectedAiSwipeArg) === "node" ? "node" : "screen";
+      const nextArg = pixelsToSwipeArg(
+        points,
+        anchor,
+        env,
+        selectedAiSwipeArg.duration,
+      );
+      if (
+        sameSwipeArg(nextArg, selectedAiSwipeArg)
+      ) {
+        return;
+      }
+      setAiSwipeDraftOverride(null);
+      applyAiCandidateUpdate(aiSwipeCandidate.id, (candidate) =>
+        overrideAiCandidateSwipeArg(candidate, nextArg),
+      );
+      return;
+    }
+    const draft = localSwipeDraft;
+    const anchor: "screen" | "node" =
+      draft.anchor === "node" ? "node" : "screen";
+    const duration =
+      parseSwipeDraftDuration(draft) ?? (anchor === "screen" ? 280 : 200);
+    const nextArg = pixelsToSwipeArg(points, anchor, env, duration);
+    applyLocalSwipeDraft({
+      anchor,
+      direction: resolveSwipeArgDirection(nextArg, snapshot, activeTriggerNode),
+      start: nextArg.start,
+      end: nextArg.end ?? {},
+      duration: nextArg.duration,
+    });
+  }
+
+  function handleRestoreAiSwipe(candidateId: string): void {
+    setAiSwipeDraftOverride(null);
+    applyAiCandidateUpdate(candidateId, (candidate) =>
+      restoreAiCandidateSwipeArg(candidate),
+    );
+  }
+
+  function switchActionMode(nextMode: "click" | "swipe"): void {
+    if (nextMode === actionMode) return;
+    const targetSnapshot =
+      workspaceMode === "flow"
+        ? activeFlowStep?.snapshot ?? snapshot
+        : snapshot;
+    const currentScenarioId =
+      workspaceMode === "flow" && activeFlowStep
+        ? activeFlowStep.scenarioId
+        : scenarioId;
+    if (actionMode === "swipe") {
+      lastSwipeScenarioIdRef.current = currentScenarioId;
+    } else {
+      lastClickScenarioIdRef.current = currentScenarioId;
+    }
+
+    let nextScenarioId: string;
+    let nextSettings: RuleSettings;
+    if (nextMode === "swipe") {
+      const savedSwipeId = lastSwipeScenarioIdRef.current;
+      const savedCustom = savedSwipeId
+        ? customScenarios.find(
+            (item) =>
+              item.id === savedSwipeId && item.settings.action === "swipe",
+          )
+        : undefined;
+      const preset =
+        (savedSwipeId
+          ? RULE_SETTINGS_PRESETS.find(
+              (item) => item.id === savedSwipeId && item.mode === "swipe",
+            )
+          : undefined) ??
+        RULE_SETTINGS_PRESETS.find(
+          (item) => item.id === DEFAULT_SWIPE_PRESET_ID && item.mode === "swipe",
+        );
+      if (!savedCustom && !preset) return;
+      nextScenarioId = savedCustom ? savedCustom.id : preset!.id;
+      nextSettings = savedCustom
+        ? resolveCustomScenarioSettings(savedCustom, targetSnapshot)
+        : preset!.build(targetSnapshot);
+      if (!targetSnapshot?.activityId && effectiveRuleSettings.activityIds) {
+        nextSettings = {
+          ...nextSettings,
+          activityIds: effectiveRuleSettings.activityIds,
+        };
+      }
+      if (effectiveRuleSettings.swipeDraft) {
+        nextSettings = {
+          ...nextSettings,
+          swipeDraft: effectiveRuleSettings.swipeDraft,
+        };
+      }
+      lastSwipeScenarioIdRef.current = nextScenarioId;
+    } else {
+      const savedClickId = lastClickScenarioIdRef.current || "splash";
+      const savedCustom = customScenarios.find(
+        (item) =>
+          item.id === savedClickId && item.settings.action !== "swipe",
+      );
+      const preset =
+        RULE_SETTINGS_PRESETS.find(
+          (item) =>
+            item.id === savedClickId && (item.mode ?? "click") === "click",
+        ) ?? RULE_SETTINGS_PRESETS.find((item) => item.id === "splash");
+      nextScenarioId = savedCustom ? savedCustom.id : preset?.id ?? "splash";
+      nextSettings = savedCustom
+        ? resolveCustomScenarioSettings(savedCustom, targetSnapshot)
+        : preset
+          ? preset.build(targetSnapshot)
+          : { ...DEFAULT_RULE_SETTINGS };
+      if (effectiveRuleSettings.swipeDraft) {
+        nextSettings = {
+          ...nextSettings,
+          swipeDraft: effectiveRuleSettings.swipeDraft,
+        };
+      }
+      lastClickScenarioIdRef.current = nextScenarioId;
+    }
+    setAiSwipeDraftOverride(null);
+    setCanvasPickIntent("normal");
+
+    if (workspaceMode === "flow" && activeFlowStep) {
+      const { nextCandidates, nextSelected } = applyScenarioToCandidates({
+        nextSettings,
+        snapshot: activeFlowStep.snapshot,
+        pickResult: activeFlowStep.pickResult,
+        previousCandidates: activeFlowStep.candidates,
+        previousSelectedId: activeFlowStep.selectedCandidate?.id ?? null,
+        extraFeatureNodes,
+      });
+      updateFlowStep(activeFlowStep.id, {
+        ruleSettings: nextSettings,
+        scenarioId: nextScenarioId,
+        candidates: nextCandidates,
+        selectedCandidate: nextSelected,
+      });
+      if (snapshot?.id === activeFlowStep.snapshot.id) {
+        setSelectedCandidateId(nextSelected?.id ?? null);
+      }
+      return;
+    }
+    setScenarioId(nextScenarioId);
+    setRuleSettings(nextSettings);
+    if (snapshot && pickResult) {
+      const { nextSelected } = applyScenarioToCandidates({
+        nextSettings,
+        snapshot,
+        pickResult,
+        previousCandidates: candidates,
+        previousSelectedId: selectedCandidateId,
+        extraFeatureNodes,
+      });
+      setSelectedCandidateId(nextSelected?.id ?? null);
+    }
+  }
+
   async function copyScenePrompt(): Promise<void> {
     await copyTextToClipboard(buildCustomScenarioPrompt(snapshot));
     markCopied("scene");
@@ -1310,13 +1848,106 @@ export function AndroidLiteApp() {
       ruleSettings,
       scenario: scenarioInfo,
       audience: "external",
+      extraFeatureNodes,
     });
     await copyTextToClipboard(prompt);
     markCopied("rule");
   }
 
+  function triggerSwipeFormErrorFocus(): void {
+    setSwipeErrorFocusTick((current) => current + 1);
+  }
+
+  function validateCurrentSwipeDraftBeforeAction(
+    reportError: (msg: string) => void = setMessage,
+  ): boolean {
+    if (actionMode !== "swipe") return true;
+    const resolved = resolveSwipeDraftToArg(activeSwipeDraft);
+    if (!resolved.ok) {
+      const firstError =
+        Object.values(resolved.errors)[0] ?? "滑动轨迹草稿不完整，请先修正高级设置";
+      triggerSwipeFormErrorFocus();
+      reportError(`无法继续：${firstError}`);
+      return false;
+    }
+    if (snapshot) {
+      const report = evaluateSwipeGuardrails({
+        swipeArg: resolved.swipeArg,
+        snapshot,
+        triggerNode: activeTriggerNode,
+        rule: swipeGuardrailRule,
+      });
+      if (report.hardErrors.length > 0) {
+        triggerSwipeFormErrorFocus();
+        reportError(`无法继续：${report.hardErrors[0]}`);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function validateSwipeDraftForApp(
+    app: AppRuleDraft,
+    targetSnapshot: ParsedGkdSnapshot | null = snapshot,
+    targetNode: NormalizedSnapshotNode | null = activeTriggerNode,
+    reportError: (msg: string) => void = setMessage,
+  ): boolean {
+    const hardErrors = collectAppDraftSwipeHardErrors(
+      app,
+      targetSnapshot,
+      targetNode,
+    );
+    if (hardErrors.length === 0) return true;
+    if (actionMode === "swipe") {
+      triggerSwipeFormErrorFocus();
+    }
+    reportError(`无法继续：${hardErrors[0]}`);
+    return false;
+  }
+
+  function validateFlowSwipeStepsBeforeAction(
+    reportError: (msg: string) => void = setMessage,
+  ): boolean {
+    for (let i = 0; i < flowSteps.length; i += 1) {
+      const step = flowSteps[i];
+      if (step.ruleSettings.action !== "swipe") continue;
+      const stepDraft = step.ruleSettings.swipeDraft;
+      if (!stepDraft) {
+        reportError(`无法继续：第 ${i + 1} 步滑动规则缺少轨迹配置`);
+        return false;
+      }
+      const resolved = resolveSwipeDraftToArg(stepDraft);
+      if (!resolved.ok) {
+        const firstError =
+          Object.values(resolved.errors)[0] ?? "滑动轨迹草稿不完整";
+        if (step.id === activeFlowStep?.id) {
+          triggerSwipeFormErrorFocus();
+        }
+        reportError(`无法继续：第 ${i + 1} 步${firstError}`);
+        return false;
+      }
+      const stepReport = evaluateSwipeGuardrails({
+        swipeArg: resolved.swipeArg,
+        snapshot: step.snapshot,
+        triggerNode: step.pickResult?.pickedNode ?? null,
+      });
+      if (stepReport.hardErrors.length > 0) {
+        if (step.id === activeFlowStep?.id) {
+          triggerSwipeFormErrorFocus();
+        }
+        reportError(`无法继续：第 ${i + 1} 步${stepReport.hardErrors[0]}`);
+        return false;
+      }
+    }
+    return true;
+  }
+
   async function copyFlowDraft(): Promise<void> {
-    if (!flowPreview) return;
+    if (!flowPreview || !flowDraft) return;
+    if (!validateFlowSwipeStepsBeforeAction(setMessage)) return;
+    if (!validateSwipeDraftForApp(flowDraft, activeFlowStep?.snapshot ?? snapshot, activeFlowStep?.pickResult?.pickedNode ?? null, setMessage)) {
+      return;
+    }
     await copyTextToClipboard(flowPreview);
     markCopied("flowDraft");
   }
@@ -1458,6 +2089,7 @@ export function AndroidLiteApp() {
     setExternalAiCandidates([]);
     setExternalAiMode(null);
     setExternalAiSessionId(null);
+    setAiSwipeDraftOverride(null);
   }
 
   async function loadFlowCanvasSnapshot(
@@ -1664,6 +2296,7 @@ export function AndroidLiteApp() {
     setEditingPreview(null);
     setSelectedCandidateId(candidate.id);
     setSelectedAiCandidateId(null);
+    setAiSwipeDraftOverride(null);
     if (snapshot) {
       setSnapshotMemory((current) => ({
         ...current,
@@ -1685,6 +2318,7 @@ export function AndroidLiteApp() {
     setEditingPreview(null);
     setSelectedAiCandidateId(candidateId);
     setSelectedCandidateId(null);
+    setAiSwipeDraftOverride(null);
   }
 
   function commitInlineTestingState(nextState: InlineRuleTestingState): void {
@@ -1698,12 +2332,18 @@ export function AndroidLiteApp() {
       setMessage("请先打开一个快照");
       return;
     }
+    if (!validateCurrentSwipeDraftBeforeAction(setMessage)) {
+      return;
+    }
 
     const draft = createAppRuleDraft(
       snapshot,
       candidate,
       selectFallbackCandidates(candidate, candidates),
     );
+    if (!validateSwipeDraftForApp(draft, snapshot, activeTriggerNode, setMessage)) {
+      return;
+    }
     const nextState = startOfflineCandidateTest(inlineTestingRef.current, {
       mode: workspaceMode,
       snapshotId: snapshot.id,
@@ -1731,6 +2371,19 @@ export function AndroidLiteApp() {
   async function startFlowInlineTest(): Promise<void> {
     if (!flowDraft) {
       setMessage("流程里还没有可测试的 selector");
+      return;
+    }
+    if (!validateFlowSwipeStepsBeforeAction(setMessage)) {
+      return;
+    }
+    if (
+      !validateSwipeDraftForApp(
+        flowDraft,
+        activeFlowStep?.snapshot ?? snapshot,
+        activeFlowStep?.pickResult?.pickedNode ?? null,
+        setMessage,
+      )
+    ) {
       return;
     }
 
@@ -1922,6 +2575,19 @@ export function AndroidLiteApp() {
   async function importInlineItem(item: InlineRuleTestItem): Promise<void> {
     if (!item.canImport) {
       setMessage("请先把这条规则标记为有效");
+      return;
+    }
+    const itemSnapshot =
+      snapshot &&
+      item.snapshotId !== undefined &&
+      String(item.snapshotId) === String(snapshot.id)
+        ? snapshot
+        : null;
+    const itemNode =
+      itemSnapshot && item.nodeId !== undefined
+        ? resolveSnapshotNodeById(itemSnapshot, item.nodeId)
+        : null;
+    if (!validateSwipeDraftForApp(item.app, itemSnapshot, itemNode, setMessage)) {
       return;
     }
     if (isInlineItemImported(testSubscription, item)) {
@@ -2145,7 +2811,7 @@ export function AndroidLiteApp() {
     });
     try {
       logAiRequest(`generate:start mode=${mode}`);
-      const originalPrompt = mode === "flow" ? flowPrompt : singleAiPrompt;
+      const originalPrompt = mode === "flow" ? getFlowPrompt() : getSingleAiPrompt();
       const imageUrl = originConfig.supportsMultimodal
         ? await createAiImageForMode(mode).catch(() => undefined)
         : undefined;
@@ -2208,7 +2874,11 @@ export function AndroidLiteApp() {
           pickedNode: pickResult?.pickedNode ?? null,
           initialCandidates: nextCandidates,
           machineHint: machineBest
-            ? { matches: machineBest.rule.matches, action: machineBest.rule.action }
+            ? {
+                matches: machineBest.rule.matches,
+                action: machineBest.rule.action,
+                swipeArg: machineBest.rule.swipeArg,
+              }
             : null,
           options: { allowActionDelay },
           requestRepairCandidates: async (failurePrompt) => {
@@ -2674,17 +3344,32 @@ export function AndroidLiteApp() {
     sessionMode?: "single" | "flow",
   ): boolean {
     const effectiveMode = sessionMode ?? workspaceMode;
+    const snapshotMatches =
+      Boolean(snapshot) &&
+      (sessionSnapshotId === undefined ||
+        String(sessionSnapshotId) === String(snapshot?.id));
+    const targetNode =
+      snapshot && snapshotMatches
+        ? resolveSnapshotNodeById(snapshot, sessionNodeId) ??
+          pickResult?.pickedNode ??
+          null
+        : null;
+    const swipeHardErrors = collectAppDraftSwipeHardErrors(
+      candidate.app,
+      snapshotMatches ? snapshot : null,
+      targetNode,
+    );
+    if (swipeHardErrors.length > 0) {
+      if (actionMode === "swipe") {
+        triggerSwipeFormErrorFocus();
+      }
+      reportError(`无法加入测试：${candidate.title} ${swipeHardErrors[0]}`);
+      return false;
+    }
     if (effectiveMode !== "single" || !snapshot) return true;
-    if (
-      sessionSnapshotId !== undefined &&
-      String(sessionSnapshotId) !== String(snapshot.id)
-    ) {
+    if (!snapshotMatches) {
       return true;
     }
-    const targetNode =
-      resolveSnapshotNodeById(snapshot, sessionNodeId) ??
-      pickResult?.pickedNode ??
-      null;
     const verification = verifyAiCandidates(snapshot, [candidate], targetNode)[0];
     if (!verification) return true;
     if (verification.failureCodes.includes("invalid_selector")) {
@@ -2747,7 +3432,7 @@ export function AndroidLiteApp() {
       return null;
     }
 
-    const originalPrompt = mode === "flow" ? flowPrompt : singleAiPrompt;
+    const originalPrompt = mode === "flow" ? getFlowPrompt() : getSingleAiPrompt();
     return {
       mode,
       snapshotId: mode === "flow" ? activeFlowStep?.snapshot.id : snapshot?.id,
@@ -2787,6 +3472,34 @@ export function AndroidLiteApp() {
     );
     commitInlineTestingState(nextState);
     void syncInlineTestsToGkd(nextState, `${candidate.title} 已加入当前测试集合`);
+  }
+
+  function buildAiFeedbackHistoryItems(
+    feedbacks: AiCandidateFeedback[],
+  ): InlineAiFeedbackHistoryItem[] {
+    return feedbacks.map((f) => {
+      const swipeSummary = collectCandidateSwipeSummaries(f.candidate)[0];
+      const firstGroup = f.candidate.app.groups[0];
+      const firstRule = firstGroup?.rules[0];
+      const action =
+        swipeSummary?.action ?? firstRule?.action ?? firstGroup?.action;
+      const actionCd =
+        swipeSummary?.actionCd ?? firstRule?.actionCd ?? firstGroup?.actionCd;
+      const actionDelay =
+        swipeSummary?.actionDelay ??
+        firstRule?.actionDelay;
+      return {
+        candidateId: f.candidate.id,
+        title: f.candidate.title,
+        result: String(f.category ?? f.result),
+        note: f.note.trim(),
+        selectors: collectAiCandidateSelectors(f.candidate).slice(0, 4),
+        ...(action ? { action } : {}),
+        ...(swipeSummary?.swipeArg ? { swipeArg: swipeSummary.swipeArg } : {}),
+        ...(typeof actionCd === "number" ? { actionCd } : {}),
+        ...(typeof actionDelay === "number" ? { actionDelay } : {}),
+      };
+    });
   }
 
   function enrichCurrentFeedback(feedbacks: AiCandidateFeedback[]): AiCandidateFeedback[] {
@@ -2830,13 +3543,7 @@ export function AndroidLiteApp() {
           note: feedbacks
             .map((f) => `${f.candidate.title}: ${f.result}${f.note.trim() ? ` (${f.note.trim()})` : ""}`)
             .join("；"),
-          items: feedbacks.map((f) => ({
-            candidateId: f.candidate.id,
-            title: f.candidate.title,
-            result: String(f.category ?? f.result),
-            note: f.note.trim(),
-            selectors: collectAiCandidateSelectors(f.candidate).slice(0, 4),
-          })),
+          items: buildAiFeedbackHistoryItems(feedbacks),
         };
         commitInlineTestingState(
           appendAiSessionFeedback(inlineTestingRef.current, session.id, feedbackEntry),
@@ -2877,7 +3584,7 @@ export function AndroidLiteApp() {
           String(session.snapshotId) === String(snapshot.id)),
     );
     const originalPrompt =
-      session?.originalPrompt ?? (mode === "flow" ? flowPrompt : singleAiPrompt);
+      session?.originalPrompt ?? (mode === "flow" ? getFlowPrompt() : getSingleAiPrompt());
     const targetProfileId = aiProfileStore.activeId;
     const originConfig = normalizeAiConfig(aiConfig);
     let requestConfig = withAiGenerationTimeout(aiConfig);
@@ -2953,7 +3660,11 @@ export function AndroidLiteApp() {
           initialCandidates: nextCandidates,
           maxRepairRounds: 1,
           machineHint: machineBest
-            ? { matches: machineBest.rule.matches, action: machineBest.rule.action }
+            ? {
+                matches: machineBest.rule.matches,
+                action: machineBest.rule.action,
+                swipeArg: machineBest.rule.swipeArg,
+              }
             : null,
           options: { allowActionDelay },
           requestRepairCandidates: async (failurePrompt) => {
@@ -2991,13 +3702,7 @@ export function AndroidLiteApp() {
         note: feedbacks
           .map((f) => `${f.candidate.title}: ${f.result}${f.note.trim() ? ` (${f.note.trim()})` : ""}`)
           .join("；"),
-        items: feedbacks.map((f) => ({
-          candidateId: f.candidate.id,
-          title: f.candidate.title,
-          result: String(f.category ?? f.result),
-          note: f.note.trim(),
-          selectors: collectAiCandidateSelectors(f.candidate).slice(0, 4),
-        })),
+        items: buildAiFeedbackHistoryItems(feedbacks),
       };
 
       let hadActiveTestsInSession = false;
@@ -3020,7 +3725,9 @@ export function AndroidLiteApp() {
           );
           if (matchedItem && matchedItem.status !== "valid") {
             const failureStatus: Exclude<InlineTestStatus, "idle" | "testing"> =
-              fb.result === "mistouch" ? "mistouch" : "invalid";
+              fb.result === "mistouch" || fb.result === "swipe-mistouch"
+                ? "mistouch"
+                : "invalid";
             stateBeforeNextRound = markInlineTestItemResult(
               stateBeforeNextRound,
               matchedItem.id,
@@ -3907,6 +4614,30 @@ export function AndroidLiteApp() {
             </div>
           </div>
         </div>
+        <div className="gkd-action-mode-row">
+          <div
+            aria-label="动作模式"
+            className="mode-switch gkd-action-mode-switch"
+            role="group"
+          >
+            <button
+              aria-pressed={actionMode === "click"}
+              className={actionMode === "click" ? "mode-switch-active" : ""}
+              type="button"
+              onClick={() => switchActionMode("click")}
+            >
+              点击
+            </button>
+            <button
+              aria-pressed={actionMode === "swipe"}
+              className={actionMode === "swipe" ? "mode-switch-active" : ""}
+              type="button"
+              onClick={() => switchActionMode("swipe")}
+            >
+              滑动
+            </button>
+          </div>
+        </div>
         {snapshot ? (
           <>
             {workspaceMode === "flow" && (
@@ -3929,12 +4660,31 @@ export function AndroidLiteApp() {
             )}
             <div className="gkd-ws-canvas-wrap">
               <ScreenshotCanvas
+                extraFeatureNodes={extraFeatureNodes}
                 interactionMode="dragMagnifier"
+                magnifierForceReady={canvasPickIntent !== "normal"}
+                magnifierPickDisabled={
+                  showSwipeUi &&
+                  Boolean(activeTriggerNode) &&
+                  canvasPickIntent === "normal"
+                }
                 pickResult={pickResult}
                 selectedCandidate={selectedCandidate && activeRuleValidation
                   ? { ...selectedCandidate, validation: activeRuleValidation } : null}
                 aiValidation={activeRuleValidation ?? aiValidation}
                 snapshot={snapshot}
+                swipeOverlay={
+                  showSwipeUi &&
+                  activeSwipeArg &&
+                  (activeTriggerNode || aiSwipeCandidate)
+                    ? {
+                        swipeArg: activeSwipeArg,
+                        triggerNode: activeTriggerNode,
+                        editable: true,
+                        onChangePixels: handleSwipePixelsChange,
+                      }
+                    : null
+                }
                 onPointSelected={handlePointSelected}
               />
               <div aria-hidden="true" className="gkd-stage-legend">
@@ -3944,14 +4694,111 @@ export function AndroidLiteApp() {
                 </span>
                 <span className="gkd-legend-pill">
                   <span className="gkd-legend-dot is-hit" />
-                  命中
+                  {showSwipeUi ? "触发节点" : "命中"}
                 </span>
                 <span className="gkd-legend-pill">
                   <span className="gkd-legend-dot is-support" />
                   支持
                 </span>
+                {showSwipeUi &&
+                  swipeEvaluation &&
+                  activeSwipeArg &&
+                  !swipeEvaluation.isPressOnly &&
+                  (activeTriggerNode || aiSwipeCandidate) && (
+                    <>
+                      <span className="gkd-legend-pill">
+                        <span className="gkd-legend-dot is-swipe-start" />
+                        起点
+                      </span>
+                      <span className="gkd-legend-pill">
+                        <span className="gkd-legend-dot is-swipe-end" />
+                        终点（{activeSwipeArg.duration}ms）
+                      </span>
+                    </>
+                  )}
               </div>
             </div>
+            {showSwipeUi ? (
+              <SwipeTrajectoryBar
+                addFeatureArmed={canvasPickIntent === "addFeature"}
+                aiCandidate={aiSwipeCandidate}
+                draft={activeSwipeDraft}
+                extraFeatures={extraFeatureChipItems}
+                focusErrorTrigger={swipeErrorFocusTick}
+                guardrailRule={swipeGuardrailRule}
+                readOnlyPressOnly={Boolean(swipeEvaluation?.isPressOnly)}
+                repickArmed={canvasPickIntent === "repick"}
+                snapshot={snapshot}
+                triggerNode={activeTriggerNode}
+                triggerSummary={swipeTriggerSummary}
+                onDraftChange={handleSwipeDraftChange}
+                onRemoveExtraFeature={handleRemoveExtraFeature}
+                onToggleAddFeature={() =>
+                  setCanvasPickIntent((current) =>
+                    current === "addFeature" ? "normal" : "addFeature",
+                  )
+                }
+                onToggleRepick={() =>
+                  setCanvasPickIntent((current) =>
+                    current === "repick" ? "normal" : "repick",
+                  )
+                }
+                onRestoreAiSwipe={
+                  aiSwipeCandidate
+                    ? () => handleRestoreAiSwipe(aiSwipeCandidate.id)
+                    : undefined
+                }
+              />
+            ) : (
+              pickResult && (
+                <section className="gkd-feature-bar" aria-label="目标与联合特征">
+                  <div className="gkd-feature-bar-row">
+                    <span className="gkd-feature-bar-label">
+                      {canvasPickIntent === "addFeature"
+                        ? "添加补充特征：在截图上拖动放大镜选另一个特征节点"
+                        : `主目标：${nodeLabel(pickResult.pickedNode)}`}
+                    </span>
+                    <button
+                      aria-pressed={canvasPickIntent === "addFeature"}
+                      className={`swipe-repick-btn ${
+                        canvasPickIntent === "addFeature" ? "is-active" : ""
+                      }`}
+                      disabled={
+                        canvasPickIntent !== "addFeature" &&
+                        extraFeatureChipItems.length >= 4
+                      }
+                      type="button"
+                      onClick={() =>
+                        setCanvasPickIntent((current) =>
+                          current === "addFeature" ? "normal" : "addFeature",
+                        )
+                      }
+                    >
+                      {canvasPickIntent === "addFeature" ? "取消加特征" : "+ 加特征"}
+                    </button>
+                  </div>
+                  {extraFeatureChipItems.length > 0 && (
+                    <div className="gkd-feature-chips" aria-label="补充特征节点">
+                      {extraFeatureChipItems.map((item, idx) => (
+                        <span key={item.id} className="gkd-feature-chip">
+                          <span>
+                            特征 {idx + 2}：{item.label}
+                          </span>
+                          <button
+                            aria-label={`移除特征 ${item.label}`}
+                            className="gkd-feature-chip-remove"
+                            type="button"
+                            onClick={() => handleRemoveExtraFeature(item.id)}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )
+            )}
             {ARCHIVED_RELEASE_UI.nodeSelectionPanel && <NodeSelectionPanel
               snapshot={snapshot}
               pickResult={pickResult}
@@ -3995,13 +4842,14 @@ export function AndroidLiteApp() {
       <section className="android-card android-tab-panel">
         {activeTab === "scene" && (
           <AndroidScenePanel
+            actionMode={actionMode}
             copied={copied}
             customScenarioEditorOpen={customScenarioEditorOpen}
             customScenarioName={customScenarioName}
             customScenarioText={customScenarioText}
             customScenarios={customScenarios}
-            ruleSettings={ruleSettings}
-            scenarioId={scenarioId}
+            ruleSettings={effectiveRuleSettings}
+            scenarioId={effectiveScenarioId}
             onCopyScenePrompt={() => void copyScenePrompt()}
             onCustomScenarioNameChange={setCustomScenarioName}
             onCustomScenarioTextChange={setCustomScenarioText}
@@ -4014,7 +4862,8 @@ export function AndroidLiteApp() {
           <div className="android-tab-content">
             <div className="gkd-candidates-head">
               <div className="android-section-title">
-                <h2>候选 selector</h2>
+                <h2>识别方案</h2>
+                <span>同一目标的不同识别写法，按稳妥度排序，优先试第 1 条</span>
               </div>
               {candidates.length > 0 && (
                 <button
@@ -4047,7 +4896,6 @@ export function AndroidLiteApp() {
               />}
             <CandidateSummary
               candidates={candidates}
-              importedSelectorKeys={new Set(testSubscription.importedSelectors)}
               importingItemIds={importingItemIds}
               inlineTesting={inlineTesting}
               mode={workspaceMode}
@@ -4055,11 +4903,16 @@ export function AndroidLiteApp() {
               snapshotId={snapshot?.id}
               controlKey={controlKeyForPick(snapshot, pickResult)}
               selectedId={selectedCandidate?.id ?? null}
+              testSubscription={testSubscription}
               onEndTest={endInlineTest}
               onImport={(item) => void importInlineItem(item)}
               onMarkTest={markInlineTestResult}
               onSelect={handleCandidateSelect}
               onStartTest={(candidate) => void startCandidateInlineTest(candidate)}
+              onBeforeCopyDraft={(app) =>
+                validateCurrentSwipeDraftBeforeAction(setMessage) &&
+                validateSwipeDraftForApp(app, snapshot, activeTriggerNode, setMessage)
+              }
               onEdit={(candidate) => {
                 handleCandidateSelect(candidate);
                 setEditingPreview(candidate);
@@ -4104,6 +4957,7 @@ export function AndroidLiteApp() {
             onMarkCandidate={markInlineTestResult}
             onPasteAiTextChange={setAiPasteText}
             onSelectAiCandidate={handleAiCandidateSelect}
+            onRestoreSwipeCandidate={handleRestoreAiSwipe}
           />
         )}
         {activeTab === "steps" && workspaceMode === "flow" && (
@@ -4160,6 +5014,7 @@ export function AndroidLiteApp() {
             onMarkCandidate={markInlineTestResult}
             onEndCandidateTest={endInlineTest}
             onSelectAiCandidate={handleAiCandidateSelect}
+            onRestoreSwipeCandidate={handleRestoreAiSwipe}
             onSendFeedback={(feedbacks) => void sendAiFeedback(feedbacks)}
           />
         )}
@@ -4480,12 +5335,48 @@ function buildCandidates(
   snapshot: ParsedGkdSnapshot,
   ruleSettings: RuleSettings,
   pickResult: NodePickResult,
+  extraFeatureNodes?: NormalizedSnapshotNode[],
 ): SelectorCandidate[] {
   return generateRegionSelectorCandidates({
     snapshot,
     ruleSettings,
     pickResult,
+    extraFeatureNodes,
   });
+}
+
+function getCandidatePrimarySwipeArg(
+  candidate: AiRuleCandidate,
+): GkdSwipeArg | null {
+  for (const group of candidate.app.groups) {
+    for (const rule of group.rules) {
+      const action = rule.action ?? group.action;
+      const swipeArg =
+        rule.swipeArg !== undefined ? rule.swipeArg : group.swipeArg;
+      if ((action === "swipe" || swipeArg) && swipeArg) return swipeArg;
+    }
+  }
+  return null;
+}
+
+function resolveSwipeArgDirection(
+  swipeArg: GkdSwipeArg,
+  snapshot: ParsedGkdSnapshot,
+  triggerNode: NormalizedSnapshotNode | null,
+): SwipeDirectionPreset {
+  const evaluation = evaluateGkdSwipeArg(
+    swipeArg,
+    buildCoordinateEnv(snapshot, triggerNode),
+  );
+  if (!evaluation.ok || evaluation.isPressOnly) return "custom";
+  return evaluation.direction === "custom" ? "custom" : evaluation.direction;
+}
+
+function sameSwipeArg(first: GkdSwipeArg, second: GkdSwipeArg): boolean {
+  return (
+    JSON.stringify(normalizeSwipeArgForCompare(first)) ===
+    JSON.stringify(normalizeSwipeArgForCompare(second))
+  );
 }
 
 /**
@@ -4498,6 +5389,7 @@ function applyScenarioToCandidates(args: {
   pickResult: NodePickResult | null;
   previousCandidates: SelectorCandidate[];
   previousSelectedId: string | null;
+  extraFeatureNodes?: NormalizedSnapshotNode[];
 }): {
   nextCandidates: SelectorCandidate[];
   nextSelected: SelectorCandidate | null;
@@ -4509,6 +5401,7 @@ function applyScenarioToCandidates(args: {
     args.snapshot,
     args.nextSettings,
     args.pickResult,
+    args.extraFeatureNodes,
   );
   const previousSelected = args.previousCandidates.find(
     (c) => c.id === args.previousSelectedId,
@@ -4737,7 +5630,11 @@ function isInlineItemImported(
   return (
     rules.length > 0 &&
     rules.some((rule) =>
-      wasSelectorImported(draft, rulePrimarySelectorsForCheck(rule)),
+      wasSelectorImported(draft, rulePrimarySelectorsForCheck(rule), {
+        action: rule.action,
+        swipeArg: rule.swipeArg,
+        position: rule.position,
+      }),
     )
   );
 }
@@ -4912,6 +5809,16 @@ function AndroidTestPage({
   const importableCount = items.filter(
     (item) => item.canImport && !isInlineItemImported(testSubscription, item),
   ).length;
+  const hasSwipeRule = items.some((item) =>
+    item.app.groups.some((group) =>
+      Boolean(group.action === "swipe" || group.swipeArg) ||
+      group.rules.some(
+        (rule) =>
+          (rule.action ?? group.action) === "swipe" ||
+          Boolean(rule.swipeArg ?? group.swipeArg),
+      ),
+    ),
+  );
 
   return (
     <section
@@ -4939,6 +5846,9 @@ function AndroidTestPage({
         )}
       </div>
       <div className="android-manager-body android-test-manager-body">
+        {hasSwipeRule && (
+          <p className="gkd-swipe-hint">{GKD_SWIPE_TRAJECTORY_HINT}</p>
+        )}
         {syncError && (
           <div className="android-ai-warning inline-test-sync-error" role="alert">
             <span>{syncError}</span>
@@ -5268,6 +6178,15 @@ function AndroidFlowStepRail({
     }
   }, [draggingStepId, steps]);
 
+  const hasSwipeThenClick = steps.some((step, index) => {
+    const next = steps[index + 1];
+    return Boolean(
+      next &&
+        step.ruleSettings.action === "swipe" &&
+        next.ruleSettings.action !== "swipe",
+    );
+  });
+
   return (
     <section className="android-flow-rail" aria-label="流程步骤">
       <DndContext
@@ -5317,6 +6236,11 @@ function AndroidFlowStepRail({
           ) : null}
         </DragOverlay>
       </DndContext>
+      {hasSwipeThenClick && (
+        <p className="gkd-flow-delay-hint">
+          前一步为滑动动作，若动画切换较慢建议给后一步设置适当 actionDelay
+        </p>
+      )}
     </section>
   );
 }
@@ -5385,6 +6309,7 @@ const FlowStepChipContent = forwardRef<
   { step, index, className, dragAttributes, dragListeners, ...props },
   ref,
 ) {
+  const actionBadge = formatFlowStepActionBadge(step);
   return (
     <button
       ref={ref}
@@ -5398,6 +6323,13 @@ const FlowStepChipContent = forwardRef<
         {index + 1}
       </strong>
       <span>{flowStepDisplayTitle(step, index)}</span>
+      <span
+        className={`gkd-action-badge${
+          actionBadge.isSwipe ? " is-swipe" : ""
+        }`}
+      >
+        {actionBadge.label}
+      </span>
       {step.preKeys && step.preKeys.length > 0 && (
         <span className="status-badge neutral">{step.preKeys.length}前</span>
       )}
@@ -5412,6 +6344,23 @@ const FlowStepChipContent = forwardRef<
     </button>
   );
 });
+
+function formatFlowStepActionBadge(step: FlowRuleStep): {
+  label: string;
+  isSwipe: boolean;
+} {
+  if (step.ruleSettings.action !== "swipe") {
+    return { label: "点击", isSwipe: false };
+  }
+  const resolved = resolveSwipeDraftToArg(step.ruleSettings.swipeDraft);
+  if (!resolved.ok) {
+    return { label: "滑动 · 轨迹待修正", isSwipe: true };
+  }
+  return {
+    label: `滑动 · ${formatSwipeSummary(resolved.swipeArg)}`,
+    isSwipe: true,
+  };
+}
 
 const restrictDragToHorizontalAxis: Modifier = ({ transform }) => ({
   ...transform,
@@ -5548,6 +6497,7 @@ function AndroidScenePanel({
   customScenarios,
   customScenarioEditorOpen,
   ruleSettings,
+  actionMode,
   copied,
   customScenarioName,
   customScenarioText,
@@ -5562,6 +6512,7 @@ function AndroidScenePanel({
   customScenarios: CustomScenario[];
   customScenarioEditorOpen: boolean;
   ruleSettings: RuleSettings;
+  actionMode: "click" | "swipe";
   copied: "scene" | "rule" | "draft" | "flowDraft" | "flowPrompt" | null;
   customScenarioName: string;
   customScenarioText: string;
@@ -5572,9 +6523,13 @@ function AndroidScenePanel({
   onImportCustomScenario: () => void;
   onDeleteCustomScenario: (scenarioId: string) => void;
 }) {
+  const modePresets = getRuleSettingsPresetsForMode(actionMode);
+  const modeCustomScenarios = customScenarios.filter(
+    (scenario) => (scenario.settings.action === "swipe") === (actionMode === "swipe"),
+  );
   const selectedCustomScenario = customScenarios.find((item) => item.id === scenarioId);
   const deletedScenarioSelected = !customScenarioEditorOpen && !selectedCustomScenario &&
-    !RULE_SETTINGS_PRESETS.some((item) => item.id === scenarioId);
+    !modePresets.some((item) => item.id === scenarioId);
 
   return (
     <div className="android-tab-content">
@@ -5590,14 +6545,14 @@ function AndroidScenePanel({
         {deletedScenarioSelected && (
           <option value={scenarioId} disabled>原场景已删除（保留当前参数）</option>
         )}
-        {RULE_SETTINGS_PRESETS.map((preset) => (
+        {modePresets.map((preset) => (
           <option key={preset.id} value={preset.id}>
             {preset.label}
           </option>
         ))}
-        {customScenarios.length > 0 && (
+        {modeCustomScenarios.length > 0 && (
           <optgroup label="自定义场景">
-            {customScenarios.map((scenario) => (
+            {modeCustomScenarios.map((scenario) => (
               <option key={scenario.id} value={scenario.id}>
                 {scenario.name}
               </option>
@@ -5816,6 +6771,7 @@ function AndroidPromptPanel({
   onMarkCandidate,
   onImportCandidate,
   onSelectAiCandidate,
+  onRestoreSwipeCandidate,
   onDismissStaticFailurePrompt,
   onCopyStaticFailurePrompt,
 }: {
@@ -5847,6 +6803,7 @@ function AndroidPromptPanel({
   ) => void;
   onImportCandidate: (item: InlineRuleTestItem) => void;
   onSelectAiCandidate: (candidateId: string) => void;
+  onRestoreSwipeCandidate?: (candidateId: string) => void;
   onDismissStaticFailurePrompt?: () => void;
   onCopyStaticFailurePrompt?: () => void;
 }) {
@@ -5920,6 +6877,7 @@ function AndroidPromptPanel({
               onImport={onImportCandidate}
               onMarkTest={onMarkCandidate}
               onSelect={onSelectAiCandidate}
+              onRestoreSwipeCandidate={onRestoreSwipeCandidate}
             />
           ))}
           <AndroidAiBatchFeedbackPanel
@@ -6193,6 +7151,14 @@ function AndroidFlowEditor({
     activeStep && activeStepIndex >= 0
       ? flowStepDisplayTitle(activeStep, activeStepIndex)
       : "未选择步骤";
+  const activeStepIsSwipe = activeStep?.ruleSettings.action === "swipe";
+  const stepModePresets = getRuleSettingsPresetsForMode(
+    activeStepIsSwipe ? "swipe" : "click",
+  );
+  const stepCustomScenarios = customScenarios.filter(
+    (scenario) =>
+      (scenario.settings.action === "swipe") === Boolean(activeStepIsSwipe),
+  );
   const flowTestItem = useMemo(() => {
     if (!flowDraft || steps.length === 0) return null;
     const snapshotId = activeStep?.snapshot.id ?? snapshot?.id;
@@ -6210,6 +7176,9 @@ function AndroidFlowEditor({
     );
   }, [activeStep?.snapshot.id, flowDraft, inlineTesting, snapshot?.id, steps]);
   const flowImported = isInlineItemImported(testSubscription, flowTestItem);
+  const flowHasSwipe = steps.some(
+    (step) => step.ruleSettings.action === "swipe",
+  );
 
   return (
     <div className="android-flow-card">
@@ -6305,18 +7274,18 @@ function AndroidFlowEditor({
               onStepScenarioChange(activeStep.id, event.target.value)
             }
           >
-            {!RULE_SETTINGS_PRESETS.some((item) => item.id === activeStep.scenarioId) &&
-              !customScenarios.some((item) => item.id === activeStep.scenarioId) && (
+            {!stepModePresets.some((item) => item.id === activeStep.scenarioId) &&
+              !stepCustomScenarios.some((item) => item.id === activeStep.scenarioId) && (
                 <option value={activeStep.scenarioId} disabled>原场景已删除（保留当前参数）</option>
               )}
-            {RULE_SETTINGS_PRESETS.map((preset) => (
+            {stepModePresets.map((preset) => (
               <option key={preset.id} value={preset.id}>
                 {preset.label}
               </option>
             ))}
-            {customScenarios.length > 0 && (
+            {stepCustomScenarios.length > 0 && (
               <optgroup label="自定义场景">
-                {customScenarios.map((scenario) => (
+                {stepCustomScenarios.map((scenario) => (
                   <option key={scenario.id} value={scenario.id}>
                     {scenario.name}
                   </option>
@@ -6334,6 +7303,9 @@ function AndroidFlowEditor({
             />
           )}
         </div>
+      )}
+      {flowHasSwipe && (
+        <p className="gkd-swipe-hint">{GKD_SWIPE_TRAJECTORY_HINT}</p>
       )}
       <div className="android-action-row">
         <span className={`inline-test-status status-${flowTestItem?.status ?? "idle"}`}>
@@ -6385,7 +7357,7 @@ function AndroidFlowEditor({
 function CandidateSummary({
   candidates,
   selectedId,
-  importedSelectorKeys,
+  testSubscription,
   importingItemIds,
   inlineTesting,
   mode,
@@ -6394,6 +7366,7 @@ function CandidateSummary({
   controlKey,
   onSelect,
   onStartTest,
+  onBeforeCopyDraft,
   onEndTest,
   onMarkTest,
   onImport,
@@ -6401,7 +7374,7 @@ function CandidateSummary({
 }: {
   candidates: SelectorCandidate[];
   selectedId: string | null;
-  importedSelectorKeys: Set<string>;
+  testSubscription: TestSubscriptionDraft;
   importingItemIds: Set<string>;
   inlineTesting: InlineRuleTestingState;
   mode: "single" | "flow";
@@ -6410,6 +7383,7 @@ function CandidateSummary({
   controlKey: string;
   onSelect: (candidate: SelectorCandidate) => void;
   onStartTest: (candidate: SelectorCandidate) => void;
+  onBeforeCopyDraft?: (app: AppRuleDraft) => boolean;
   onEndTest: (itemId: string) => void;
   onMarkTest: (
     itemId: string,
@@ -6425,12 +7399,30 @@ function CandidateSummary({
     return null;
   }
 
+  const hasSwipeCandidate = candidates.some(
+    (candidate) =>
+      candidate.rule.action === "swipe" ||
+      candidate.actionPlan.action === "swipe" ||
+      Boolean(candidate.rule.swipeArg ?? candidate.actionPlan.swipeArg),
+  );
+
   return (
     <div className="android-candidate-list">
+      {hasSwipeCandidate && (
+        <p className="gkd-swipe-hint">{GKD_SWIPE_TRAJECTORY_HINT}</p>
+      )}
       {candidates.slice(0, 6).map((candidate, index) => {
         const guidance = getCandidateGuidance(candidate, index);
         const displayIndex = selectorDisplayIndex(candidates, candidate);
-        const imported = importedSelectorKeys.has(candidate.rule.matches.join("\n"));
+        const imported = wasSelectorImported(
+          testSubscription,
+          candidate.rule.matches,
+          {
+            action: candidate.rule.action,
+            swipeArg: candidate.rule.swipeArg,
+            position: candidate.rule.position,
+          },
+        );
         const candidateApp = snapshot ? createAppRuleDraft(snapshot, candidate,
           selectFallbackCandidates(candidate, candidates)) : null;
         const testItem = findInlineTestItem(
@@ -6455,7 +7447,8 @@ function CandidateSummary({
 
         async function copyCandidateJson5(event: MouseEvent<HTMLButtonElement>): Promise<void> {
           event.stopPropagation();
-          if (!candidateJson5) return;
+          if (!candidateJson5 || !candidateApp) return;
+          if (onBeforeCopyDraft && !onBeforeCopyDraft(candidateApp)) return;
           await copyTextToClipboard(candidateJson5);
           setCopiedCandidateId(candidate.id);
           window.setTimeout(() => {
@@ -6602,10 +7595,10 @@ function riskLabel(level: SelectorCandidate["risk"]["level"]): string {
 function humanStrategyTitle(strategyName: SelectorCandidate["strategyName"]): string {
   const titles: Record<SelectorCandidate["strategyName"], string> = {
     stableResourceSemantic: "稳定资源 + 跳过语义",
-    exactVid: "控件 vid 定位",
-    exactId: "完整 id 定位",
-    exactDesc: "无障碍描述定位",
-    typePlusExactAttr: "控件类型收窄",
+    exactVid: "按控件编号识别（vid）",
+    exactId: "按完整编号识别（id）",
+    exactDesc: "按无障碍说明识别",
+    typePlusExactAttr: "按类型 + 属性识别",
     exactTextWithContext: "上下文保护短文本",
     textSkipGuarded: "开屏跳过按钮",
     clickParentDirectChildText: "点击可点父节点",
@@ -6664,8 +7657,17 @@ function formatScoreNote(candidate: SelectorCandidate): string {
 
 function formatCandidateAction(candidate: SelectorCandidate): string {
   const plan = candidate.actionPlan;
+  const swipeArg = plan.swipeArg ?? candidate.rule.swipeArg;
+  const isSwipe =
+    plan.action === "swipe" ||
+    candidate.rule.action === "swipe" ||
+    Boolean(swipeArg);
   const parts = [
-    plan.action ? `action=${plan.action}` : "",
+    isSwipe
+      ? `滑动（${swipeArg ? formatSwipeSummary(swipeArg) : "缺少轨迹"}）`
+      : plan.action
+        ? `action=${plan.action}`
+        : "",
     plan.actionDelay ? `delay=${plan.actionDelay}` : "",
     plan.actionMaximum ? `max=${plan.actionMaximum}` : "",
     plan.actionCd ? `cd=${plan.actionCd}` : "",
@@ -6677,8 +7679,24 @@ function formatCandidateAction(candidate: SelectorCandidate): string {
 }
 
 function RuntimeSummary({ settings }: { settings: RuleSettings }) {
+  const swipeResolved =
+    settings.action === "swipe"
+      ? resolveSwipeDraftToArg(settings.swipeDraft)
+      : null;
   return (
     <div className="android-runtime-grid">
+      {settings.action === "swipe" && (
+        <span>
+          {swipeResolved?.ok
+            ? `滑动（${formatSwipeSummary(swipeResolved.swipeArg)}）`
+            : "滑动（轨迹待修正）"}
+        </span>
+      )}
+      {settings.action === "swipe" &&
+        settings.actionDelay !== null &&
+        settings.actionDelay !== undefined && (
+          <span>delay: {settings.actionDelay}</span>
+        )}
       <span>group: {settings.groupName || "-"}</span>
       <span>activity: {settings.activityIds || "留空"}</span>
       <span>matchTime: {settings.matchTime ?? "留空"}</span>

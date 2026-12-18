@@ -21,6 +21,8 @@ import type {
   SelectorValidation,
   SimpleSelector,
 } from "../types/ruleDraft";
+import { detectSwipeAnchor } from "./swipeExpression";
+import { evaluateSwipeGuardrails } from "./swipeGuardrails";
 
 /** 评分入口：从基准分开始，累计各维度加减分 → RiskBreakdown。不改变候选结构，只产出打分。 */
 export function scoreCandidate(input: {
@@ -52,16 +54,25 @@ export function scoreCandidate(input: {
   const target = validation.clickNodes[0] ?? null;
   addHitCountScore(items, validation.hitCount);
   addActivityScore(items, rule.activityIds, Boolean(allowNoActivityIds));
-  addBoundsScore(items, snapshot, target);
+  addBoundsScore(items, snapshot, target, rule);
   addClickableScore(items, target, rule.action);
-  addTextRiskScore(items, validation.clickNodes, plan);
+  addTextRiskScore(items, validation.clickNodes, plan, rule.action);
   addAnonymousAnchorScore(items, plan);
   addDynamicCountdownScore(items, plan);
-  addAdSdkOverlayScore(items, validation.clickNodes);
+  addAdSdkOverlayScore(items, validation.clickNodes, rule.action);
   addAdSdkSignatureScore(items, validation.clickNodes);
-  addAdContextScore(items, snapshot, validation.clickNodes);
+  addAdContextScore(items, snapshot, validation.clickNodes, rule.action);
   addParentRiskScore(items, snapshot, plan, validation);
   addComplexityScore(items, plan);
+  addSwipeGuardrailScore(items, snapshot, rule, validation);
+
+  if (rule.action === "swipe") {
+    for (let i = 0; i < items.length; i += 1) {
+      if (items[i].reason.indexOf("点击目标") !== -1) {
+        items[i].reason = items[i].reason.split("点击目标").join("触发节点");
+      }
+    }
+  }
 
   const positiveScore = items
     .filter((item) => item.value > 0)
@@ -155,10 +166,61 @@ function addBoundsScore(
   items: RiskItem[],
   snapshot: ParsedGkdSnapshot,
   target: NormalizedSnapshotNode | null,
+  rule: RuleDraft,
 ): void {
   if (!target) return;
   const screenArea = snapshot.screenWidth * snapshot.screenHeight;
   const ratio = screenArea > 0 ? nodeArea(target.attr) / screenArea : 1;
+  const isSwipe = rule.action === "swipe";
+
+  if (isSwipe) {
+    if (ratio <= 0.03) {
+      items.push({
+        label: "小目标",
+        value: 12,
+        reason: "触发节点面积不超过屏幕 3%",
+      });
+      return;
+    }
+    if (ratio <= 0.08) {
+      items.push({
+        label: "目标尺寸",
+        value: 6,
+        reason: "触发节点面积不超过屏幕 8%",
+      });
+      return;
+    }
+    const anchor = rule.swipeArg ? detectSwipeAnchor(rule.swipeArg) : "screen";
+    const hasSemantic = Boolean(
+      target.attr.text || target.attr.desc || target.attr.id || target.attr.vid,
+    );
+    if (anchor === "node") {
+      // 按节点滑动允许卡片/列表容器：仅在近乎整屏且无任何语义锚点时给轻警示。
+      if (ratio > 0.9 && !hasSemantic) {
+        items.push({
+          label: "整屏无锚点容器",
+          value: -10,
+          reason: "按节点滑动的触发节点几乎覆盖整屏且无文字/资源锚点，可能是误选的背景容器。",
+        });
+      }
+      return;
+    }
+    // 按屏幕滑动：仅在无具体 text/desc/id/vid 的泛化整屏容器时保留误触警示。
+    if (!hasSemantic && ratio > 0.85) {
+      items.push({
+        label: "全屏目标",
+        value: -60,
+        reason: "触发节点几乎覆盖全屏且无文字/资源锚点，极可能是背景遮罩或广告容器",
+      });
+    } else if (!hasSemantic && ratio > 0.35) {
+      items.push({
+        label: "目标过大",
+        value: -35,
+        reason: "触发节点面积超过屏幕 35% 且无具体锚点，可能是泛化整屏容器",
+      });
+    }
+    return;
+  }
 
   if (ratio <= 0.03) {
     items.push({
@@ -211,6 +273,8 @@ function addClickableScore(
   action?: string,
 ): void {
   if (!target) return;
+  // 滑动规则不依赖节点是否可点击：trigger node 无需 clickable，完全豁免点击降权。
+  if (action === "swipe") return;
 
   if (target.attr.clickable) {
     items.push({
@@ -255,33 +319,37 @@ function addTextRiskScore(
   items: RiskItem[],
   clickNodes: NormalizedSnapshotNode[],
   plan: SelectorPlan,
+  action?: string,
 ): void {
   if (clickNodes.length === 0) return;
 
-  const hasDangerousHit = clickNodes.some((node) => {
-    const nodeText = [
-      node.attr.text,
-      node.attr.desc,
-      node.attr.id,
-      node.attr.vid,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    return DANGEROUS_CLICK_WORDS.some((word) =>
-      nodeText.includes(word.toLowerCase()),
-    );
-  });
-
-  if (hasDangerousHit) {
-    items.push({
-      label: "危险 CTA",
-      value: -90,
-      reason:
-        clickNodes.length > 1
-          ? "命中集合中包含下载、安装、打开等高危 CTA 节点"
-          : "最终点击目标含下载、安装、打开等高危词",
+  // 滑动规则不会点进下载/详情，豁免危险 CTA 词的点击误触重罚。
+  if (action !== "swipe") {
+    const hasDangerousHit = clickNodes.some((node) => {
+      const nodeText = [
+        node.attr.text,
+        node.attr.desc,
+        node.attr.id,
+        node.attr.vid,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return DANGEROUS_CLICK_WORDS.some((word) =>
+        nodeText.includes(word.toLowerCase()),
+      );
     });
+
+    if (hasDangerousHit) {
+      items.push({
+        label: "危险 CTA",
+        value: -90,
+        reason:
+          clickNodes.length > 1
+            ? "命中集合中包含下载、安装、打开等高危 CTA 节点"
+            : "最终点击目标含下载、安装、打开等高危词",
+      });
+    }
   }
 
   const target = clickNodes[0];
@@ -312,7 +380,10 @@ function addDynamicCountdownScore(items: RiskItem[], plan: SelectorPlan): void {
 function addAdSdkOverlayScore(
   items: RiskItem[],
   clickNodes: NormalizedSnapshotNode[],
+  action?: string,
 ): void {
+  // 滑动划走不会打开广告详情，豁免遮罩/热区的点击误触重罚。
+  if (action === "swipe") return;
   if (!clickNodes.some((node) => isAdSdkOverlayTarget(node))) return;
 
   items.push({
@@ -343,11 +414,13 @@ function addAdContextScore(
   items: RiskItem[],
   snapshot: ParsedGkdSnapshot,
   clickNodes: NormalizedSnapshotNode[],
+  action?: string,
 ): void {
   const target = clickNodes[0] ?? null;
   if (!target) return;
 
-  if (clickNodes.some((node) => isLargeAdHotArea(snapshot, node))) {
+  // 滑动规则豁免大广告热区 -90 重罚（划走不等于点进广告）。
+  if (action !== "swipe" && clickNodes.some((node) => isLargeAdHotArea(snapshot, node))) {
     items.push({
       label: "广告热区",
       value: -90,
@@ -406,6 +479,36 @@ function addComplexityScore(items: RiskItem[], plan: SelectorPlan): void {
         ? "上下文链降低泛化短词风险"
         : "使用了一跳结构关系，需要验证",
   });
+}
+
+function addSwipeGuardrailScore(
+  items: RiskItem[],
+  snapshot: ParsedGkdSnapshot,
+  rule: RuleDraft,
+  validation: SelectorValidation,
+): void {
+  if (rule.action !== "swipe" || !rule.swipeArg) return;
+  const report = evaluateSwipeGuardrails({
+    swipeArg: rule.swipeArg,
+    snapshot,
+    triggerNode: validation.clickNodes[0] ?? null,
+    rule,
+  });
+  for (let i = 0; i < report.hardErrors.length; i += 1) {
+    items.push({
+      label: "滑动轨迹错误",
+      value: -50,
+      reason: report.hardErrors[i],
+    });
+  }
+  for (let i = 0; i < report.softWarnings.length; i += 1) {
+    const warning = report.softWarnings[i];
+    items.push({
+      label: warning.label,
+      value: warning.penalty,
+      reason: warning.reason,
+    });
+  }
 }
 
 function hasContext(plan: SelectorPlan): boolean {

@@ -1,9 +1,15 @@
 /** 自定义场景管理：parse/import/persist（localStorage）。 */
 import JSON5 from "json5";
 import type { ParsedGkdSnapshot } from "../types/gkdSnapshot";
-import type { RuleSettings } from "../types/ruleDraft";
+import type {
+  GkdPosition,
+  RuleSettings,
+  SwipeDraftConfig,
+} from "../types/ruleDraft";
 import { isDynamicActivityId } from "./countdownText";
 import { readMirroredPref, writeMirroredPref } from "./nativePrefs";
+import { detectSwipeAnchor } from "./swipeExpression";
+import { resolveSwipeDraftToArg } from "./swipeGuardrails";
 
 export interface CustomScenario {
   id: string;
@@ -23,6 +29,7 @@ interface CustomScenarioPayload {
   actionCd?: unknown;
   resetMatch?: unknown;
   action?: unknown;
+  swipeArg?: unknown;
   actionDelay?: unknown;
   forcedTime?: unknown;
   matchRoot?: unknown;
@@ -79,7 +86,8 @@ export function buildCustomScenarioPrompt(snapshot: ParsedGkdSnapshot | null): s
     "  actionMaximum: 1, // 数字，或 null",
     "  actionCd: 3000, // 数字毫秒，或 null",
     "  resetMatch: 'app | activity | match | empty',",
-    "  action: 'clickCenter | empty', // 仅不可点击节点/WebView/自绘控件时选 clickCenter，否则 empty",
+    "  action: 'clickCenter | swipe | empty', // 不可点击节点/WebView 选 clickCenter；上滑翻页/侧滑关闭等滑动场景选 swipe，否则 empty",
+    "  swipeArg: null, // 仅 action 为 'swipe' 时填写轨迹，如 { start: { x: 'screenWidth * 0.5', y: 'screenHeight * 0.72' }, end: { x: 'screenWidth * 0.5', y: 'screenHeight * 0.28' }, duration: 280 }；否则保持 null",
     "  actionDelay: null, // 默认 null（立即点击）；仅倒计时初期不可点或已触发未关闭时按需填写毫秒数",
     "  forcedTime: null, // 默认 null；仅 WebView/动态广告无无障碍事件刷新时按需开启（如 10000）",
     "  matchRoot: null, // 默认 null；仅跨层级/WebView 或已触发未关闭需要从根节点重匹配时再设为 true",
@@ -95,6 +103,7 @@ export function buildCustomScenarioPrompt(snapshot: ParsedGkdSnapshot | null): s
     "- 视频/阅读过程中周期弹窗：通常 activityIds='current'，matchTime=null，actionMaximum=1，actionCd=3000，resetMatch='match'。",
     "- 信息流/局部广告：通常 activityIds='current'，matchTime=null，actionMaximum=null，actionCd=3000，resetMatch='empty'。",
     "- 功能类自动确认：通常 activityIds='current'，matchTime=null，actionMaximum=null，actionCd=null，resetMatch='empty'。",
+    "- 如果用户描述的是「上滑/下滑/左滑/右滑/自动翻页/划走短视频/侧滑关闭卡片」等滑动场景，action 选 'swipe' 并填写 swipeArg：start/end 各用比例表达式（按屏幕用 x/y + screenWidth/screenHeight，按节点用 left/top + width/height，均不得出现 null 键），duration 为正整数毫秒（翻页 180~350ms、卡片侧滑 120~250ms），不要用 clickCenter 代替滑动。",
     "- actionDelay、forcedTime、matchRoot 默认均为 null（立即点击、尽量省电）；仅在 WebView 无无障碍事件刷新、倒计时初期不可点、或已触发未关闭时，再按需开启 clickCenter / actionDelay / forcedTime / matchRoot。",
     "- 如果使用当前快照 Activity，请输出 activityIds='current'，不要把下面的 activityId 直接写死；工具会在导入/切换快照时替换成当前 Activity（若遇到带动态数字/匿名后缀的 Activity，请输出 activityIds='empty'）。",
     "- 如果用户说有触发记录但没关，优先认为 selector 已匹配，再按需推荐 actionDelay、clickCenter、forcedTime、matchRoot、actionMaximum/actionCd，而不是只改 selector。",
@@ -135,6 +144,8 @@ export function parseCustomScenario(
     throw new Error("自定义场景缺少 name，或你还没有填写场景名称。");
   }
 
+  const swipeDraft = normalizeSwipeDraftFromPayload(payload.swipeArg);
+
   return {
     id: `custom-${Date.now()}`,
     name,
@@ -148,10 +159,11 @@ export function parseCustomScenario(
       actionMaximum: readOptionalNumber(payload.actionMaximum),
       actionCd: readOptionalNumber(payload.actionCd),
       resetMatch: normalizeResetMatch(payload.resetMatch),
-      action: normalizeAction(payload.action),
+      action: swipeDraft ? "swipe" : normalizeAction(payload.action),
       actionDelay: readOptionalNumber(payload.actionDelay),
       forcedTime: readOptionalNumber(payload.forcedTime),
       matchRoot: readOptionalBoolean(payload.matchRoot),
+      ...(swipeDraft ? { swipeDraft } : {}),
     },
   };
 }
@@ -176,6 +188,76 @@ export function resolveCustomScenarioSettings(
   }
 
   return scenario.settings;
+}
+
+const POSITION_KEYS: ReadonlyArray<keyof GkdPosition> = [
+  "left",
+  "top",
+  "right",
+  "bottom",
+  "x",
+  "y",
+];
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function coercePosition(value: unknown): GkdPosition | null {
+  if (!isPlainRecord(value)) return null;
+  const position: GkdPosition = {};
+  for (let i = 0; i < POSITION_KEYS.length; i += 1) {
+    const key = POSITION_KEYS[i];
+    const raw = value[key];
+    if (raw === undefined || raw === null) continue;
+    if (typeof raw === "string" || typeof raw === "number") {
+      position[key] = raw;
+    } else {
+      return null;
+    }
+  }
+  return position;
+}
+
+/**
+ * 把 AI 返回的 swipeArg 归一化为可解析的编辑态草稿；非法或不完整时返回 null，
+ * 由 resolveSwipeDraftToArg 统一校验表达式、双轴与 duration。
+ */
+function normalizeSwipeDraftFromPayload(value: unknown): SwipeDraftConfig | null {
+  if (!isPlainRecord(value)) return null;
+  const start = coercePosition(value.start);
+  if (!start) return null;
+  let end: GkdPosition = {};
+  if (value.end !== undefined && value.end !== null) {
+    const coercedEnd = coercePosition(value.end);
+    if (!coercedEnd) return null;
+    end = coercedEnd;
+  }
+  const rawDuration = value.duration;
+  const duration =
+    typeof rawDuration === "number"
+      ? rawDuration
+      : typeof rawDuration === "string"
+        ? rawDuration
+        : NaN;
+  const draft: SwipeDraftConfig = {
+    anchor: "custom",
+    direction: "custom",
+    start,
+    end,
+    duration,
+  };
+  const resolved = resolveSwipeDraftToArg(draft);
+  if (!resolved.ok) return null;
+  const anchor = detectSwipeAnchor(resolved.swipeArg);
+  const resolvedEnd = resolved.swipeArg.end ?? {};
+  return {
+    anchor,
+    direction: "custom",
+    start: resolved.swipeArg.start,
+    end: resolvedEnd,
+    duration: resolved.swipeArg.duration,
+  };
 }
 
 function extractObjectSource(input: string): string {

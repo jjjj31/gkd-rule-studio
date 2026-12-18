@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { RULE_SETTINGS_PRESETS } from "./ruleSettings";
+import {
+  DEFAULT_SWIPE_PRESET_ID,
+  RULE_SETTINGS_PRESETS,
+  getRuleSettingsPresetsForMode,
+} from "./ruleSettings";
+import { buildPresetSwipeDraft } from "../lib/swipeExpression";
 import { normalizeSnapshot } from "../lib/snapshotNormalize";
 import type { RawGkdSnapshot } from "../types/gkdSnapshot";
 
@@ -40,6 +45,68 @@ describe("rule settings presets", () => {
       actionCd: null,
       resetMatch: "activity",
     });
+  });
+
+  it("includes three swipe presets with the specified defaults", () => {
+    const snapshot = normalizeSnapshot(buildRawSnapshot(), "blob://demo", "demo");
+
+    const feed = RULE_SETTINGS_PRESETS.find((item) => item.id === "swipe-feed");
+    expect(feed?.mode).toBe("swipe");
+    expect(feed?.label).toContain("信息流");
+    expect(feed?.build(snapshot)).toEqual({
+      groupName: "信息流滑动跳过",
+      activityIds: "com.demo.MainActivity",
+      action: "swipe",
+      actionDelay: 200,
+      actionCd: 1200,
+      actionMaximum: null,
+      matchTime: null,
+      resetMatch: "",
+      swipeDraft: buildPresetSwipeDraft("up", "screen", 280),
+    });
+
+    const card = RULE_SETTINGS_PRESETS.find((item) => item.id === "swipe-card");
+    expect(card?.mode).toBe("swipe");
+    expect(card?.build(snapshot)).toEqual({
+      groupName: "局部卡片侧滑",
+      activityIds: "com.demo.MainActivity",
+      action: "swipe",
+      actionDelay: 300,
+      actionCd: 1200,
+      actionMaximum: null,
+      matchTime: null,
+      resetMatch: "",
+      swipeDraft: buildPresetSwipeDraft("right", "node", 200),
+    });
+
+    const splash = RULE_SETTINGS_PRESETS.find((item) => item.id === "swipe-splash");
+    expect(splash?.mode).toBe("swipe");
+    expect(splash?.build(snapshot)).toEqual({
+      groupName: "开屏滑动跳过",
+      activityIds: "",
+      action: "swipe",
+      actionDelay: null,
+      actionCd: 1200,
+      actionMaximum: 1,
+      matchTime: 10000,
+      resetMatch: "app",
+      swipeDraft: buildPresetSwipeDraft("up", "screen", 280),
+    });
+  });
+
+  it("filters presets by action mode and defaults legacy presets to click", () => {
+    const click = getRuleSettingsPresetsForMode("click");
+    const swipe = getRuleSettingsPresetsForMode("swipe");
+
+    expect(click.some((item) => item.id === "splash")).toBe(true);
+    expect(click.every((item) => item.mode !== "swipe")).toBe(true);
+    expect(swipe.map((item) => item.id)).toEqual([
+      "swipe-feed",
+      "swipe-card",
+      "swipe-splash",
+    ]);
+    expect(DEFAULT_SWIPE_PRESET_ID).toBe("swipe-feed");
+    expect(RULE_SETTINGS_PRESETS.length).toBe(click.length + swipe.length);
   });
 });
 

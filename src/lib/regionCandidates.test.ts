@@ -6,9 +6,13 @@ import type {
   SnapshotNodeAttr,
 } from "../types/gkdSnapshot";
 import { pickNodeAtPoint } from "./nodePicker";
-import { generateRegionSelectorCandidates } from "./regionCandidates";
+import {
+  generateRegionSelectorCandidates,
+  reapplySwipeDraftToCandidates,
+} from "./regionCandidates";
 import { validateSelectorPlan } from "./selectorMatcher";
 import { normalizeSnapshot } from "./snapshotNormalize";
+import { buildPresetSwipeDraft } from "./swipeExpression";
 
 describe("same-region selector candidates", () => {
   it("includes candidates from other nodes with the same selected bounds", () => {
@@ -260,6 +264,213 @@ describe("same-region selector candidates", () => {
     ).toBe(true);
     const top = candidates[0];
     expect(validateSelectorPlan(snapshot, top.plan).clickNodes.map((node) => node.id)).toEqual([1]);
+  });
+
+  it("caches base candidates across swipeDraft edits and click/swipe toggles without leaking swipeArg", () => {
+    const snapshot = buildSnapshot([
+      node(0, -1, attr({ name: "android.widget.FrameLayout", childCount: 1 })),
+      node(
+        1,
+        0,
+        attr({
+          id: "com.demo:id/ad_badge",
+          vid: "ad_badge",
+          name: "android.widget.TextView",
+          text: "广告",
+          clickable: false,
+          left: 100,
+          top: 200,
+          right: 260,
+          bottom: 260,
+          width: 160,
+          height: 60,
+        }),
+      ),
+    ]);
+    const pick = pickNodeAtPoint(snapshot, { x: 150, y: 230 });
+    expect(pick?.pickedNode.id).toBe(1);
+
+    const clickCandidates = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: { ...DEFAULT_RULE_SETTINGS, activityIds: "com.demo.MainActivity" },
+      pickResult: pick!,
+    });
+    expect(clickCandidates[0].rule.action).not.toBe("swipe");
+    expect(clickCandidates[0].rule.swipeArg).toBeUndefined();
+
+    const swipeUpSettings = {
+      ...DEFAULT_RULE_SETTINGS,
+      activityIds: "com.demo.MainActivity",
+      action: "swipe",
+      swipeDraft: buildPresetSwipeDraft("up", "screen", 280),
+    };
+    const swipeUp = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: swipeUpSettings,
+      pickResult: pick!,
+    });
+    expect(swipeUp[0].rule.action).toBe("swipe");
+    expect(swipeUp[0].rule.swipeArg?.duration).toBe(280);
+    expect(swipeUp[0].rule.swipeArg?.start.y).toBe("screenHeight * 0.72");
+
+    // 命中缓存并仅轻量重算 swipeDraft：应更新坐标与时长，且与直接调用 reapply 一致
+    const swipeLeftSettings = {
+      ...swipeUpSettings,
+      swipeDraft: buildPresetSwipeDraft("left", "node", 200),
+    };
+    const swipeLeft = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: swipeLeftSettings,
+      pickResult: pick!,
+    });
+    const directPatched = reapplySwipeDraftToCandidates({
+      candidates: swipeUp,
+      snapshot,
+      ruleSettings: swipeLeftSettings,
+    });
+    expect(swipeLeft[0].rule.swipeArg?.duration).toBe(200);
+    expect(swipeLeft[0].rule.swipeArg?.start.left).toBe("width * 0.82");
+    expect(swipeLeft[0].rule.swipeArg).toEqual(directPatched[0].rule.swipeArg);
+
+    // 非法草稿时应清除旧 swipeArg 并写入阻断说明
+    const invalidSwipe = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: {
+        ...swipeUpSettings,
+        swipeDraft: {
+          ...buildPresetSwipeDraft("up", "screen", 280),
+          duration: 0,
+        },
+      },
+      pickResult: pick!,
+    });
+    expect(invalidSwipe[0].rule.swipeArg).toBeUndefined();
+    expect(invalidSwipe[0].actionPlan.swipeArg).toBeUndefined();
+    expect(
+      invalidSwipe[0].riskNotes.some((note) => note.includes("滑动草稿尚不完整")),
+    ).toBe(true);
+
+    // 切回点击模式不污染点击缓存
+    const clickAgain = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: { ...DEFAULT_RULE_SETTINGS, activityIds: "com.demo.MainActivity" },
+      pickResult: pick!,
+    });
+    expect(clickAgain[0].rule.action).not.toBe("swipe");
+    expect(clickAgain[0].rule.swipeArg).toBeUndefined();
+  });
+
+  it("prepends extraFeatureNodes as AND matches segments in both click and swipe modes while keeping primary target last", () => {
+    const snapshot = buildSnapshot([
+      node(0, -1, attr({ name: "android.widget.FrameLayout", childCount: 3 })),
+      node(
+        1,
+        0,
+        attr({
+          id: "com.demo:id/close_btn",
+          vid: "close_btn",
+          name: "android.widget.Button",
+          text: "关闭",
+          clickable: true,
+          left: 860,
+          top: 120,
+          right: 980,
+          bottom: 200,
+          width: 120,
+          height: 80,
+        }),
+      ),
+      node(
+        2,
+        0,
+        attr({
+          id: "com.demo:id/ad_tag",
+          vid: "ad_tag",
+          name: "android.widget.TextView",
+          text: "广告",
+          clickable: false,
+          left: 60,
+          top: 1400,
+          right: 180,
+          bottom: 1460,
+          width: 120,
+          height: 60,
+        }),
+      ),
+      node(
+        3,
+        0,
+        attr({
+          name: "android.widget.ImageView",
+          desc: "立即下载标识",
+          clickable: false,
+          left: 220,
+          top: 1400,
+          right: 420,
+          bottom: 1460,
+          width: 200,
+          height: 60,
+        }),
+      ),
+    ]);
+    const primaryPick = pickNodeAtPoint(snapshot, { x: 900, y: 160 });
+    expect(primaryPick?.pickedNode.id).toBe(1);
+    const adTagNode = snapshot.nodeById.get(2)!;
+    const downloadDescNode = snapshot.nodeById.get(3)!;
+
+    // 点击模式 + 1 个支持 fastQuery 的补充特征
+    const clickMulti = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: { ...DEFAULT_RULE_SETTINGS, activityIds: "com.demo.MainActivity" },
+      pickResult: primaryPick!,
+      extraFeatureNodes: [adTagNode],
+    });
+    expect(clickMulti[0].rule.matches.length).toBeGreaterThanOrEqual(2);
+    expect(clickMulti[0].rule.matches[0]).toContain("ad_tag");
+    expect(clickMulti[0].rule.matches[clickMulti[0].rule.matches.length - 1]).toContain("close_btn");
+    expect(clickMulti[0].validation.clickNodes.map((n) => n.id)).toEqual([1]);
+    expect(clickMulti[0].validation.supportNodes.map((n) => n.id)).toContain(2);
+
+    // 再叠加一个纯 desc 补充特征：fastQuery 必须安全关闭
+    const clickWithDescExtra = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: { ...DEFAULT_RULE_SETTINGS, activityIds: "com.demo.MainActivity" },
+      pickResult: primaryPick!,
+      extraFeatureNodes: [adTagNode, downloadDescNode],
+    });
+    expect(clickWithDescExtra[0].rule.matches.length).toBeGreaterThanOrEqual(3);
+    expect(clickWithDescExtra[0].rule.fastQuery).toBeUndefined();
+    expect(clickWithDescExtra[0].validation.clickNodes.map((n) => n.id)).toEqual([1]);
+    expect(clickWithDescExtra[0].validation.supportNodes.map((n) => n.id)).toEqual(
+      expect.arrayContaining([2, 3]),
+    );
+
+    // 滑动模式 + 补充特征，且切方向后不丢失多段 matches
+    const swipeSettings = {
+      ...DEFAULT_RULE_SETTINGS,
+      activityIds: "com.demo.MainActivity",
+      action: "swipe",
+      swipeDraft: buildPresetSwipeDraft("up", "screen", 280),
+    };
+    const swipeMultiUp = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: swipeSettings,
+      pickResult: primaryPick!,
+      extraFeatureNodes: [adTagNode],
+    });
+    const swipeMultiDown = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: {
+        ...swipeSettings,
+        swipeDraft: buildPresetSwipeDraft("down", "screen", 300),
+      },
+      pickResult: primaryPick!,
+      extraFeatureNodes: [adTagNode],
+    });
+    expect(swipeMultiUp[0].rule.action).toBe("swipe");
+    expect(swipeMultiUp[0].rule.matches.length).toBeGreaterThanOrEqual(2);
+    expect(swipeMultiDown[0].rule.matches).toEqual(swipeMultiUp[0].rule.matches);
+    expect(swipeMultiDown[0].rule.swipeArg?.duration).toBe(300);
   });
 });
 

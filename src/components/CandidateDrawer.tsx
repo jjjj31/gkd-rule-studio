@@ -6,6 +6,8 @@ import {
   filterCandidates,
   type CandidateFilterCategory,
 } from "../lib/candidateFilter";
+import { RULE_ACTION_NAMES } from "../data/ruleSettings";
+import { formatSwipeSummary } from "../lib/swipeGuardrails";
 import type { SelectorCandidate } from "../types/ruleDraft";
 import "../styles/workspace-google.css";
 
@@ -20,10 +22,10 @@ export interface CandidateDrawerProps {
 
 const STRATEGY_LABELS: Record<SelectorCandidate["strategyName"], string> = {
   stableResourceSemantic: "稳定资源 + 跳过语义",
-  exactVid: "控件 vid 定位",
-  exactId: "完整 id 定位",
-  exactDesc: "无障碍描述定位",
-  typePlusExactAttr: "控件类型收窄",
+  exactVid: "按控件编号识别（vid）",
+  exactId: "按完整编号识别（id）",
+  exactDesc: "按无障碍说明识别",
+  typePlusExactAttr: "按类型 + 属性识别",
   exactTextWithContext: "上下文保护短文本",
   textSkipGuarded: "开屏跳过按钮",
   clickParentDirectChildText: "点击可点父节点",
@@ -47,9 +49,14 @@ function formatRiskBadge(level: SelectorCandidate["risk"]["level"]): {
   return { label: "高风险", tone: "tone-bad" };
 }
 
-function formatActionLabel(candidate: SelectorCandidate): string {
+export function formatActionLabel(candidate: SelectorCandidate): string {
   const action = candidate.actionPlan.action ?? candidate.rule.action;
-  return action ? action : "默认点击";
+  const swipeArg = candidate.actionPlan.swipeArg ?? candidate.rule.swipeArg;
+  if (action === "swipe" || swipeArg) {
+    return `滑动（${swipeArg ? formatSwipeSummary(swipeArg) : "缺少轨迹"}）`;
+  }
+  if (!action) return "默认点击";
+  return RULE_ACTION_NAMES[action] ?? action;
 }
 
 export function CandidateDrawer({
@@ -104,7 +111,7 @@ export function CandidateDrawer({
       >
         <div className="gkd-sheet-handle" aria-hidden="true" />
         <div className="gkd-sheet-head">
-          <h2>全部规则候选（{candidates.length}）</h2>
+          <h2>全部识别方案（{candidates.length}）</h2>
           <button
             aria-label="关闭全部候选"
             className="android-icon-button"

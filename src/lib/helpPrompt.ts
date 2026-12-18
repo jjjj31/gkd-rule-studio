@@ -9,13 +9,20 @@ import type {
   ParsedGkdSnapshot,
 } from "../types/gkdSnapshot";
 import type { PromptScenarioInfo, RuleSettings } from "../types/ruleDraft";
-import { AI_RULE_OUTPUT_CONTRACT, AI_RULE_OUTPUT_EXAMPLE } from "./aiRuleContract";
+import {
+  AI_RULE_OUTPUT_CONTRACT,
+  AI_RULE_OUTPUT_EXAMPLE,
+  AI_SWIPE_RULE_CONTRACT,
+  AI_SWIPE_RULE_EXAMPLE,
+} from "./aiRuleContract";
 import { isDynamicActivityId, isDynamicCountdownText } from "./countdownText";
 import {
   formatFewShotExamples,
   retrieveOnDeviceFewShot,
   type FewShotHit,
 } from "./fewShotRetrieval";
+import { detectSwipeAnchor } from "./swipeExpression";
+import { formatSwipeSummary, resolveSwipeDraftToArg } from "./swipeGuardrails";
 import {
   buildVisualTargetIds,
   findSafeClickableAncestorWithDiagnostics,
@@ -90,6 +97,31 @@ export const GKD_RULE_SELF_CHECK = [
   "9. 只输出一个 json5 代码块，candidates 2-4 个。",
 ];
 
+/** 滑动模式下替代点击专属硬规则/排查的滑动专属提示（避免 clickCenter / @ 抬升污染）。 */
+const SWIPE_RULE_HARD_RULES = [
+  "滑动规则硬规则（GKD v1.13+）：",
+  '- 必须显式写 action: "swipe" 且不混带 position；swipeArg 必须提供 start/end 与正整数 duration（翻页 180~350ms、卡片侧滑 120~250ms）。',
+  "- swipeArg.start/end 横轴（left/right/x）与纵轴（top/bottom/y）各至少填 1 个，严禁任何 null 键；坐标表达式仅允许 left/top/right/bottom/width/height/screenWidth/screenHeight/random 这 9 个变量 + 四则运算 + 圆括号 + 单前缀。",
+  "- 严禁使用 ^ / **、任何函数（min/max/clamp/round）、.5 / 2. 残缺小数、隐式乘法与写死的绝对像素常量。",
+  "- 触发节点只用于识别何时触发，不需要 clickable=true；不要为了可点击强行用 @ 抬升至外层容器，也不要把动作改写为 clickCenter。",
+  "- 选择器必须带 [visibleToUser=true]，并设 actionDelay + actionCd 防连滑（信息流 actionDelay: 200、actionCd: 1200，且不设 actionMaximum: 1）。",
+];
+
+const SWIPE_RULE_SELF_CHECK = [
+  "输出前自检（在内部完成，不要输出自检过程）：",
+  '1. 每条滑动规则是否显式 action: "swipe"、带 swipeArg，且不含 position？',
+  "2. swipeArg.start/end 是否横纵轴齐全、没有 null 键、duration 为正整数？",
+  "3. 坐标表达式是否只用了 9 个变量与四则运算，没有 ^、函数或写死像素？",
+  "4. 选择器是否带 [visibleToUser=true]，并设置了 actionCd/actionDelay 防狂滑？",
+  "5. 只输出一个 json5 代码块，candidates 2-4 个。",
+];
+
+const SWIPE_FEW_SHOT_LINES = [
+  "滑动历史范例（只学习滑动字段结构与防连滑思路，appId/selector 不可照抄）：",
+  '- 短视频按屏幕中轴上滑：matches: ["[text=\\"广告\\"][visibleToUser=true]"]；action: "swipe"；swipeArg: { start: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" }, end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" }, duration: 280 }；actionDelay: 200；actionCd: 1200。',
+  '- 广告卡片按节点右滑关闭：matches: ["[text=\\"广告\\"][visibleToUser=true]"]；action: "swipe"；swipeArg: { start: { left: "width * 0.18", top: "height * 0.5" }, end: { left: "width * 0.82", top: "height * 0.5" }, duration: 200 }；actionDelay: 300；actionCd: 1200。',
+];
+
 export interface PromptInput {
   snapshot: ParsedGkdSnapshot | null;
   pickResult: NodePickResult | null;
@@ -104,6 +136,8 @@ export interface PromptInput {
   scenario?: PromptScenarioInfo;
   /** 从官方真值库检索到的相似案例；只教写法，不替代当前快照上下文。 */
   fewShotExamples?: FewShotHit[];
+  /** 用户在截图上额外圈选的联合特征节点（AND：须与主目标同时出现，写入 matches 前置段）。 */
+  extraFeatureNodes?: NormalizedSnapshotNode[];
 }
 
 /** 评估视觉摞与祖先链中的安全可点击容器，直接复用 visualTarget.ts 的单一事实源。 */
@@ -212,6 +246,7 @@ export function buildHelpPrompt(input: PromptInput): string {
     includeFullTree = false,
     scenario,
     fewShotExamples,
+    extraFeatureNodes,
   } = input;
 
   if (!snapshot) {
@@ -219,6 +254,7 @@ export function buildHelpPrompt(input: PromptInput): string {
   }
 
   const isBuiltin = audience === "builtin";
+  const isSwipeMode = ruleSettings.action === "swipe";
 
   const outputFormatLines = [
     "输出格式（严格按此格式输出，否则提取失败）：",
@@ -226,7 +262,9 @@ export function buildHelpPrompt(input: PromptInput): string {
     "2. 每个候选的 id 使用 candidate-a/candidate-b 稳定短 id；title 使用“测试版 A / 测试版 B / 测试版 C”这种唯一短名称。",
     "3. app 必须是完整的 GKD 规则对象 { id, name, groups }，groups[].rules[].matches 是字符串数组。",
     "4. summary 用 1 句话（≤60 字）说明验证思路和可能失败点；risk 用 1 句话（≤60 字）说明误触风险。",
-    "5. 测试版默认 3 个：A=保守方案(高置信稳定 selector，不设 actionDelay 立即点击)，B=同框节点/父节点/真实按钮层验证（同样不设 actionDelay），C=调整 actionDelay/actionCd/actionMaximum 等执行参数（若当前已有明确跳过文案/容器，不要全套都加 actionDelay）；只有材料明确显示需要广告容器兜底时才加 D，不要为了凑数输出 4 个。",
+    isSwipeMode
+      ? "5. 测试版默认 3 个：A=保守方案（高置信稳定触发节点 selector + 标准 swipeArg 轨迹与合理防连滑参数），B=同框节点/父节点触发层验证或切换更稳的坐标基准/轨迹起终点，C=调整 actionDelay/actionCd/actionMaximum 等防连滑与触发时机参数；不要把滑动退化为 clickCenter，也不要为了凑数输出 4 个。"
+      : "5. 测试版默认 3 个：A=保守方案(高置信稳定 selector，不设 actionDelay 立即点击)，B=同框节点/父节点/真实按钮层验证（同样不设 actionDelay），C=调整 actionDelay/actionCd/actionMaximum 等执行参数（若当前已有明确跳过文案/容器，不要全套都加 actionDelay）；只有材料明确显示需要广告容器兜底时才加 D，不要为了凑数输出 4 个。",
     "6. 如果内容接近长度限制，优先保证 JSON 完整闭合；不要重复节点树或规则解释。",
     ...(isBuiltin
       ? []
@@ -236,39 +274,67 @@ export function buildHelpPrompt(input: PromptInput): string {
     `${isBuiltin ? "7" : "8"}. 不要输出节点树复述、不要输出无关长解释。不要加多个代码块——只允许一个 \`\`\`json5 块。`,
   ];
 
+  const importantPrincipleLines = isSwipeMode
+    ? [
+        "重要原则：",
+        "- 本次生成滑动规则：触发节点只用于识别何时触发，不需要 clickable=true；请按 GKD v1.13+ 契约输出 action: \"swipe\" 与 swipeArg，不要把滑动改写成 clickCenter，也不要为了可点击强行用 @ 抬升外层容器。",
+        "- 优先沿用用户已设定的滑动方向与坐标基准；若结合截图发现起点落入边缘手势区，或有更稳的起终点/防连滑参数，可在候选中一并优化。",
+      ]
+    : [
+        "重要原则：",
+        "- pickedNode 是用户选中的目标区域，不是可以随意跳过的参考。第一条候选必须命中 pickedNode 本身，或与它矩形重合的视觉摞/它的安全 clickable 父容器；只有材料明确显示遮罩层、WebView 遮挡或真实按钮层时，才允许改点父子层或使用 clickCenter。禁止用同屏标题、兄弟 CTA、无关关闭图标代替目标。",
+        "- 不要因为单次 exact text 命中就忽略倒计时、WebView 遮挡、广告热区和 action 执行策略。",
+      ];
+
+  const actionDiagnosisRequirement = isSwipeMode
+    ? "- 有触发但没滑走或反复狂滑时，优先调整 swipeArg（起终点/方向/时长）与 [visibleToUser=true]/actionCd/actionDelay；触发 selector 命中时可保留，不要只改 selector。"
+    : "- 有触发记录但没关时，优先诊断 actionDelay、clickCenter、actionMaximum、actionCd、forcedTime、matchRoot，不要只改 selector。";
+
   const lines = [
     "你是 GKD 规则专家。请根据下面的快照信息，为我生成稳定、低误触、尽量省电的 GKD 应用规则 JSON5。",
     "",
-    "重要原则：",
-    "- pickedNode 是用户选中的目标区域，不是可以随意跳过的参考。第一条候选必须命中 pickedNode 本身，或与它矩形重合的视觉摞/它的安全 clickable 父容器；只有材料明确显示遮罩层、WebView 遮挡或真实按钮层时，才允许改点父子层或使用 clickCenter。禁止用同屏标题、兄弟 CTA、无关关闭图标代替目标。",
-    "- 不要因为单次 exact text 命中就忽略倒计时、WebView 遮挡、广告热区和 action 执行策略。",
+    ...importantPrincipleLines,
     "",
     "要求：",
     "- 优先使用短、准、唯一命中的 selector。",
     "- 如果目标是关闭/取消/暂不/跳过等泛化文本，请加上下文或 activityIds。",
     "- 避免点击下载、安装、打开、查看详情等正向 CTA。",
     "- 特别注意流氓广告/广告 SDK：资源名含 shade/mask/hotArea/click_area/ad_click/splash_click 的节点通常是遮罩或广告热区，即使同时含 skip/close 也不要当成首选点击目标；优先找真实跳过按钮/布局，例如 *_skip_ll、*_skip_btn、tv_ad_skip。",
-    "- 有触发记录但没关时，优先诊断 actionDelay、clickCenter、actionMaximum、actionCd、forcedTime、matchRoot，不要只改 selector。",
+    actionDiagnosisRequirement,
     "- 说明 selector 为什么稳定，以及还需要人工确认的风险。",
     "- 输出可放入订阅仓库的 JSON5 规则片段，并保留必要的省电参数。",
     "",
-    ...GKD_RULE_DIAGNOSIS_STEPS,
-    "",
-    ...GKD_RULE_HARD_RULES,
-    "",
-    ...GKD_RULE_CONTRAST_EXAMPLES,
+    ...(isSwipeMode
+      ? SWIPE_RULE_HARD_RULES
+      : [
+          ...GKD_RULE_DIAGNOSIS_STEPS,
+          "",
+          ...GKD_RULE_HARD_RULES,
+          "",
+          ...GKD_RULE_CONTRAST_EXAMPLES,
+        ]),
     "",
     ...outputFormatLines,
-    ...(isBuiltin
-      ? [""]
-      : [
+    ...(isSwipeMode
+      ? [
+          ...(isBuiltin ? [] : ["", AI_RULE_OUTPUT_CONTRACT]),
           "",
-          AI_RULE_OUTPUT_CONTRACT,
+          AI_SWIPE_RULE_CONTRACT,
           "",
-          "完整 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：",
-          AI_RULE_OUTPUT_EXAMPLE,
+          "标准滑动 JSON5 示例（只学习滑动字段结构，不要照抄 appId/selector）：",
+          AI_SWIPE_RULE_EXAMPLE,
           "",
-        ]),
+        ]
+      : isBuiltin
+        ? [""]
+        : [
+            "",
+            AI_RULE_OUTPUT_CONTRACT,
+            "",
+            "完整 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：",
+            AI_RULE_OUTPUT_EXAMPLE,
+            "",
+          ]),
     "应用信息：",
     `- appId: ${snapshot.appId}`,
     `- appName: ${snapshot.appInfo?.name ?? "-"}`,
@@ -299,11 +365,26 @@ export function buildHelpPrompt(input: PromptInput): string {
 
   if (pickResult) {
     const pickedNode = pickResult.pickedNode;
+    const uniqueExtraFeatures = (extraFeatureNodes ?? []).filter(
+      (node, index, list) =>
+        node &&
+        node.id !== pickedNode.id &&
+        list.findIndex((item) => item.id === node.id) === index,
+    );
     lines.push(
       "用户点击的目标节点：",
       formatNodeDetail(pickedNode),
       "",
     );
+    if (uniqueExtraFeatures.length > 0) {
+      lines.push(
+        "用户补充的联合特征节点（AND 必须同时出现才触发；请将它们的定位 selector 放在 matches 前置段，主目标节点放在 matches 最后一项）：",
+        ...uniqueExtraFeatures.map(
+          (node, idx) => `- 特征 ${idx + 2}：\n${formatNodeDetail(node)}`,
+        ),
+        "",
+      );
+    }
 
     // 客观事实 1: 视觉摞与安全可点击性事实
     const clickAnalysis = analyzeClickableTarget(snapshot, pickResult);
@@ -323,7 +404,11 @@ export function buildHelpPrompt(input: PromptInput): string {
         ),
       );
     }
-    if (!pickedNode.attr.clickable) {
+    if (isSwipeMode) {
+      lines.push(
+        `【滑动规则】当前为滑动规则，触发节点 (#${pickedNode.id}) 仅用于识别何时触发，不需要 clickable=true，请勿强行用 @ 抬升或改为 clickCenter，并务必带 [visibleToUser=true]。`,
+      );
+    } else if (!pickedNode.attr.clickable) {
       if (safeClickableTarget) {
         const hint = formatClickTargetHint(pickedNode);
         const descNote = hint.usesDesc
@@ -353,7 +438,10 @@ export function buildHelpPrompt(input: PromptInput): string {
       safeClickableTarget,
       visualStackNodes,
     );
-    conflictNodesForTree = conflictReport.conflictNodes;
+    conflictNodesForTree = [
+      ...conflictReport.conflictNodes,
+      ...uniqueExtraFeatures,
+    ];
     fullscreenMasksForTree = conflictReport.fullscreenMasks;
     if (
       conflictReport.conflictLines.length > 0 ||
@@ -371,6 +459,7 @@ export function buildHelpPrompt(input: PromptInput): string {
     const localNodes = [
       ...visualStackNodes,
       pickedNode,
+      ...uniqueExtraFeatures,
       ...pickResult.ancestors.slice(0, 6),
       ...pickResult.siblings.slice(0, 10),
       ...pickResult.nearbyTextNodes.slice(0, 10),
@@ -430,23 +519,24 @@ export function buildHelpPrompt(input: PromptInput): string {
     lines.push("用户尚未选择目标节点。请先提示用户点击截图上的目标按钮。", "");
   }
 
-  const effectiveFewShots =
-    fewShotExamples !== undefined
-      ? fewShotExamples
-      : snapshot && pickResult
-        ? retrieveOnDeviceFewShot({
-            snapshot,
-            pickResult,
-            k: 2,
-          })
-        : [];
-
-  if (effectiveFewShots && effectiveFewShots.length > 0) {
+  if (fewShotExamples !== undefined && fewShotExamples.length > 0) {
     lines.push(
       "相似历史案例（来自其它应用的官方标准答案，只学习属性选择、层级/兄弟/联合写法；案例里的 appId、vid、id、text、selector 都不能直接用于当前快照）：",
-      ...formatFewShotExamples(effectiveFewShots),
+      ...formatFewShotExamples(fewShotExamples),
       "",
     );
+  } else if (isSwipeMode) {
+    // 点击模式的官方范例均为点击/关闭类，滑动模式只在存在滑动范例时召回滑动范例。
+    lines.push(...SWIPE_FEW_SHOT_LINES, "");
+  } else if (snapshot && pickResult) {
+    const clickFewShots = retrieveOnDeviceFewShot({ snapshot, pickResult, k: 2 });
+    if (clickFewShots.length > 0) {
+      lines.push(
+        "相似历史案例（来自其它应用的官方标准答案，只学习属性选择、层级/兄弟/联合写法；案例里的 appId、vid、id、text、selector 都不能直接用于当前快照）：",
+        ...formatFewShotExamples(clickFewShots),
+        "",
+      );
+    }
   }
 
   if (includeNodeTree) {
@@ -469,14 +559,14 @@ export function buildHelpPrompt(input: PromptInput): string {
     );
   }
 
-  lines.push("", ...GKD_RULE_SELF_CHECK);
+  lines.push("", ...(isSwipeMode ? SWIPE_RULE_SELF_CHECK : GKD_RULE_SELF_CHECK));
 
   return lines.join("\n");
 }
 
 /** 运行参数行（不带「期望运行参数：」标题），单步 prompt 和多步每步场景参数共用。 */
 export function formatRuleSettingsLines(ruleSettings: RuleSettings): string[] {
-  return [
+  const lines = [
     `- groupName: ${ruleSettings.groupName || "-"}`,
     `- activityIds: ${ruleSettings.activityIds || "(留空)"}`,
     `- matchTime: ${ruleSettings.matchTime ?? "(留空)"}`,
@@ -488,6 +578,27 @@ export function formatRuleSettingsLines(ruleSettings: RuleSettings): string[] {
     `- forcedTime: ${ruleSettings.forcedTime ?? "(工具自动判断)"}`,
     `- matchRoot: ${ruleSettings.matchRoot ?? "(工具自动判断)"}`,
   ];
+  if (ruleSettings.action === "swipe") {
+    const draft = ruleSettings.swipeDraft;
+    if (draft) {
+      const resolved = resolveSwipeDraftToArg(draft);
+      if (resolved.ok) {
+        const swipeArg = resolved.swipeArg;
+        const anchor = detectSwipeAnchor(swipeArg);
+        const anchorLabel =
+          anchor === "screen" ? "按屏幕滑动" : anchor === "node" ? "按节点滑动" : "自定义轨迹";
+        lines.push(
+          "- 用户当前滑动轨迹参考（优先沿用用户设定的方向与基准；若结合截图发现起点落入边缘手势区或有更稳的起终点/防连滑参数，可在候选中一并优化）：",
+          `  - 基准: ${anchorLabel}`,
+          `  - 轨迹摘要: ${formatSwipeSummary(swipeArg)}`,
+          `  - start: ${JSON.stringify(swipeArg.start)}`,
+          `  - end: ${JSON.stringify(swipeArg.end ?? {})}`,
+          `  - duration: ${swipeArg.duration}ms`,
+        );
+      }
+    }
+  }
+  return lines;
 }
 
 function detectSameScreenConflictsAndMasks(

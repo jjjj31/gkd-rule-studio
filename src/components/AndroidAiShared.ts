@@ -1,12 +1,18 @@
 import {
   categorizeAiError,
+  collectCandidateSwipeSummaries,
   maskApiKey,
   normalizeAiConfig,
   type AiModelConfig,
   type AiRuleCandidate,
 } from "../lib/aiModel";
 import { redactSecrets } from "../lib/secretRedaction";
+import { normalizeSwipeArgForCompare } from "../lib/swipeExpression";
 import { wasSelectorImported, type TestSubscriptionDraft } from "../lib/testSubscription";
+
+/** 滑动规则的真机「轨迹提示」轻引导，供测试区、导出区与反馈面板复用。 */
+export const GKD_SWIPE_TRAJECTORY_HINT =
+  "滑动规则需 GKD 1.13+；建议在 GKD 设置中开启「轨迹提示」便于真机核对滑行位置与时长。";
 
 export interface AiUiMessage {
   text: string;
@@ -96,7 +102,24 @@ export function isAiCandidateImported(
   return (
     rules.length > 0 &&
     rules.some((rule) =>
-      wasSelectorImported(draft, rulePrimarySelectorsForCheck(rule)),
+      wasSelectorImported(draft, rulePrimarySelectorsForCheck(rule), {
+        action: rule.action,
+        swipeArg: rule.swipeArg,
+        position: rule.position,
+      }),
     )
+  );
+}
+
+/** 选中滑动候选是否已被画布原地微调（当前轨迹与 AI 原始轨迹不同）。 */
+export function isAiCandidateSwipeTweaked(
+  candidate: AiRuleCandidate | null | undefined,
+): boolean {
+  if (!candidate?.originalSwipeArg) return false;
+  const current = collectCandidateSwipeSummaries(candidate)[0]?.swipeArg;
+  if (!current) return true;
+  return (
+    JSON.stringify(normalizeSwipeArgForCompare(current)) !==
+    JSON.stringify(normalizeSwipeArgForCompare(candidate.originalSwipeArg))
   );
 }

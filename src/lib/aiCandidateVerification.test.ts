@@ -8,9 +8,10 @@ import {
   rerankAiCandidates,
   runAiAutoRepairLoop,
   buildAiStaticFailurePrompt,
+  deduplicateCandidatesByRule,
 } from "./aiCandidateVerification";
 import type { AiRuleCandidate } from "./aiModel";
-import type { AppRuleDraft, RuleDraft } from "../types/ruleDraft";
+import type { AppRuleDraft, GkdSwipeArg, RuleDraft } from "../types/ruleDraft";
 import type {
   ParsedGkdSnapshot,
   RawGkdSnapshot,
@@ -1212,5 +1213,171 @@ describe("verifyAiCandidates", () => {
     expect(wrongTargetLoop.autoRepairTriggered).toBe(true);
     expect(wrongTargetLoop.bestPassed).toBe(false);
     expect(wrongTargetLoop.autoRepairSucceeded).toBe(false);
+  });
+});
+
+function buildSwipeSnapshot(): ParsedGkdSnapshot {
+  const raw: RawGkdSnapshot = {
+    id: 21,
+    appId: "com.demo",
+    activityId: "com.demo.FeedActivity",
+    screenWidth: 1080,
+    screenHeight: 2400,
+    isLandscape: false,
+    appInfo: { id: "com.demo", name: "Demo" },
+    nodes: [
+      node(0, -1, { name: "android.widget.FrameLayout" }),
+      node(1, 0, {
+        name: "android.widget.TextView",
+        text: "广告",
+        clickable: false,
+        left: 100,
+        top: 1000,
+        right: 980,
+        bottom: 1100,
+        width: 880,
+        height: 100,
+      }),
+    ],
+  };
+  return normalizeSnapshot(raw, "blob:swipe", "swipe.zip");
+}
+
+function swipeCandidate(
+  id: string,
+  rule: Partial<RuleDraft>,
+  matches: string[] = ['[text="广告"][visibleToUser=true]'],
+): AiRuleCandidate {
+  return {
+    id,
+    title: id,
+    summary: "",
+    risk: "",
+    app: {
+      id: "com.demo",
+      name: "Demo",
+      groups: [{ key: 0, name: "g", rules: [{ key: 0, matches, ...rule }] }],
+    },
+  };
+}
+
+const SCREEN_UP_ARG: GkdSwipeArg = {
+  start: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+  end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+  duration: 280,
+};
+
+describe("swipe verification", () => {
+  it("同 matches、不同 swipeArg 的候选不会被去重吞掉", () => {
+    const a = swipeCandidate("candidate-a", { action: "swipe", swipeArg: { ...SCREEN_UP_ARG, duration: 200 } });
+    const b = swipeCandidate("candidate-b", { action: "swipe", swipeArg: { ...SCREEN_UP_ARG, duration: 300 } });
+    const c = swipeCandidate("candidate-c", {
+      action: "swipe",
+      swipeArg: {
+        start: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+        end: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+        duration: 280,
+      },
+    });
+    expect(deduplicateCandidatesByRule([a, b]).length).toBe(2);
+    expect(deduplicateCandidatesByRule([a, b, c]).length).toBe(3);
+    // 完全相同的候选仍应被去重
+    expect(deduplicateCandidatesByRule([a, { ...a }]).length).toBe(1);
+  });
+
+  it("action: swipe 缺 swipeArg、混带 position、越界、非法表达式、非正 duration 均触发硬失败", () => {
+    const snapshot = buildSwipeSnapshot();
+    const picked = snapshot.nodeById.get(1) ?? null;
+    const cases: Array<Partial<RuleDraft>> = [
+      { action: "swipe" },
+      { action: "swipe", swipeArg: SCREEN_UP_ARG, position: { x: "screenWidth * 0.5", y: "screenHeight * 0.5" } },
+      {
+        action: "swipe",
+        swipeArg: {
+          start: { x: "screenWidth * 1.2", y: "screenHeight * 0.5" },
+          end: { x: "screenWidth * 0.5", y: "screenHeight * 0.5" },
+          duration: 280,
+        },
+      },
+      {
+        action: "swipe",
+        swipeArg: {
+          start: { x: "screenWidth ^ 0.5", y: "screenHeight * 0.5" },
+          end: { x: "screenWidth * 0.5", y: "screenHeight * 0.3" },
+          duration: 280,
+        },
+      },
+      {
+        action: "swipe",
+        swipeArg: {
+          start: { x: "min(left, right)", y: "screenHeight * 0.5" },
+          end: { x: "screenWidth * 0.5", y: "screenHeight * 0.3" },
+          duration: 280,
+        },
+      },
+      { action: "swipe", swipeArg: { ...SCREEN_UP_ARG, duration: 0 } },
+    ];
+    for (const rule of cases) {
+      const candidate = swipeCandidate("candidate-x", rule);
+      const verification = verifyAiCandidates(snapshot, [candidate], picked)[0];
+      expect(verification.rules[0].failureCodes).toContain("swipe_invalid");
+      expect(verification.status).toBe("fail");
+    }
+
+    // 缺 swipeArg 会触发自动返修评估
+    const reranked = rerankAiCandidates(
+      snapshot,
+      [swipeCandidate("candidate-missing", { action: "swipe" })],
+      picked,
+    );
+    expect(assessAiAutoRepairNeed(snapshot, reranked, picked).needsRepair).toBe(true);
+  });
+
+  it("合法滑动候选命中 clickable=false 节点不扣分不返修；写死像素/落边缘手势区仅软扣分", () => {
+    const snapshot = buildSwipeSnapshot();
+    const picked = snapshot.nodeById.get(1) ?? null;
+    const clean = swipeCandidate("candidate-clean", { action: "swipe", swipeArg: SCREEN_UP_ARG });
+
+    const verification = verifyAiCandidates(snapshot, [clean], picked)[0];
+    expect(verification.status).toBe("pass");
+    expect(verification.failureCodes).not.toContain("swipe_invalid");
+    expect(assessAiAutoRepairNeed(snapshot, rerankAiCandidates(snapshot, [clean], picked), picked).needsRepair).toBe(false);
+
+    const hardcoded = swipeCandidate("candidate-hardcoded", {
+      action: "swipe",
+      swipeArg: { start: { x: 540, y: 400 }, end: { x: 540, y: 1800 }, duration: 280 },
+    });
+    const edge = swipeCandidate("candidate-edge", {
+      action: "swipe",
+      swipeArg: {
+        start: { x: "screenWidth * 0.5", y: "screenHeight * 0.97" },
+        end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+        duration: 280,
+      },
+    });
+    // 三条都能通过静态验靶（软风险不硬失败），但写死像素/落边缘会被软扣分，故干净的排在首位。
+    const reranked = rerankAiCandidates(snapshot, [hardcoded, edge, clean], picked);
+    expect(reranked.rankedCandidates.length).toBe(3);
+    expect(reranked.rankedCandidates[0].id).toBe("candidate-clean");
+  });
+
+  it("buildAiStaticFailurePrompt 在滑动场景不输出 clickCenter 误导", () => {
+    const snapshot = buildSwipeSnapshot();
+    const picked = snapshot.nodeById.get(1) ?? null;
+    const reranked = rerankAiCandidates(
+      snapshot,
+      [swipeCandidate("candidate-missing", { action: "swipe" })],
+      picked,
+    );
+    const prompt = buildAiStaticFailurePrompt({
+      snapshot,
+      candidates: reranked.rankedCandidates,
+      verifications: reranked.verifications,
+      pickedNode: picked,
+    });
+    expect(prompt).toContain("滑动修复指导");
+    expect(prompt).toContain("swipeArg");
+    expect(prompt).not.toContain("clickCenter");
+    expect(prompt).not.toContain("@[clickable=true] > [text");
   });
 });

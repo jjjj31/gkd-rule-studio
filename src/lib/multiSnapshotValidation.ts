@@ -1,9 +1,11 @@
 import type { ParsedGkdSnapshot } from "../types/gkdSnapshot";
-import type { AppRuleDraft, SelectorValidation } from "../types/ruleDraft";
+import type { AppRuleDraft, RuleDraft, SelectorValidation } from "../types/ruleDraft";
 import {
   validateAiCandidateAgainstSnapshot,
   validateAppRuleAgainstSnapshot,
 } from "./selectorMatcher";
+import { evaluateGkdSwipeArg } from "./swipeExpression";
+import { buildCoordinateEnv } from "./swipeGuardrails";
 
 export type MultiSnapshotExpectation = "positive" | "negative";
 
@@ -116,13 +118,22 @@ export function evaluateMultiSnapshotSample({
   const knownNegativeTargets = ruleValidations
     .filter((result) => result.status === "satisfied")
     .flatMap((result) => result.clickNodes);
-  const verdict = classifyVerdict(sample.expectation, status, ruleValidations);
+  let verdict = classifyVerdict(sample.expectation, status, ruleValidations);
+  let message = describeVerdict(sample.expectation, status, verdict);
+  const swipeFailure =
+    sample.expectation === "positive"
+      ? findSwipeTrajectoryFailure(app, snapshot, ruleValidations)
+      : null;
+  if (swipeFailure) {
+    verdict = "fail";
+    message = swipeFailure;
+  }
   return {
     sample,
     validation,
     rules: ruleValidations,
     verdict,
-    message: describeVerdict(sample.expectation, status, verdict),
+    message,
     targets:
       sample.expectation === "negative"
         ? knownNegativeTargets.length > 0
@@ -152,6 +163,51 @@ export function releaseSnapshotResource(
   revoke: (url: string) => void = URL.revokeObjectURL,
 ): void {
   if (resource.ownedUrl) revoke(resource.screenshotUrl);
+}
+
+/**
+ * 正例快照命中滑动触发节点后，按当前快照分辨率求值 swipeArg：
+ * 求值失败或起终点越界时返回明确失败原因，供跨分辨率验界判定为 fail。
+ */
+function findSwipeTrajectoryFailure(
+  app: AppRuleDraft,
+  snapshot: ParsedGkdSnapshot,
+  ruleValidations: SelectorValidation[],
+): string | null {
+  const contexts: Array<{ group: AppRuleDraft["groups"][number]; rule: RuleDraft }> = [];
+  app.groups.forEach((group) => {
+    group.rules.forEach((rule) => contexts.push({ group, rule }));
+  });
+  if (contexts.length !== ruleValidations.length) return null;
+
+  for (let i = 0; i < ruleValidations.length; i += 1) {
+    const result = ruleValidations[i];
+    if (result.status !== "satisfied" || result.clickNodes.length === 0) continue;
+    const context = contexts[i];
+    const effective = { ...context.group, ...context.rule };
+    if (effective.action !== "swipe" && !effective.swipeArg) continue;
+    const swipeArg = context.rule.swipeArg ?? context.group.swipeArg;
+    if (!swipeArg) {
+      return "触发节点命中，但滑动轨迹在当前快照分辨率下越界或表达式求值失败（缺少 swipeArg）";
+    }
+    const env = buildCoordinateEnv(snapshot, result.clickNodes[0]);
+    const evaluation = evaluateGkdSwipeArg(swipeArg, env);
+    if (!evaluation.ok) {
+      return `触发节点命中，但滑动轨迹在当前快照分辨率下越界或表达式求值失败（${evaluation.error}）`;
+    }
+    if (!evaluation.inBounds) {
+      const startText = `起点 ${Math.round(evaluation.startX)},${Math.round(evaluation.startY)}`;
+      const endText = `终点 ${Math.round(evaluation.endX)},${Math.round(evaluation.endY)}`;
+      const outPart =
+        !evaluation.startInBounds && !evaluation.endInBounds
+          ? `${startText} 与 ${endText}`
+          : !evaluation.startInBounds
+            ? startText
+            : endText;
+      return `触发节点命中，但滑动轨迹在当前快照分辨率下越界或表达式求值失败（${outPart} 超出屏幕 ${snapshot.screenWidth}×${snapshot.screenHeight}）`;
+    }
+  }
+  return null;
 }
 
 function classifyVerdict(

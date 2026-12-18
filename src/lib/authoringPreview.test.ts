@@ -2,13 +2,19 @@ import { describe, expect, it } from "vitest";
 import { describeRulePreview } from "./authoringPreview";
 import { normalizeSnapshot } from "./snapshotNormalize";
 import type { RawGkdSnapshot } from "../types/gkdSnapshot";
-import type { AppRuleDraft, SelectorValidation } from "../types/ruleDraft";
+import type { AppRuleDraft, GkdSwipeArg, SelectorValidation } from "../types/ruleDraft";
 
 const snapshot = normalizeSnapshot({
   id: 1, appId: "com.demo", activityId: "com.demo.MainActivity",
   screenWidth: 100, screenHeight: 200, isLandscape: false, nodes: [],
 } satisfies RawGkdSnapshot, "", "fixture");
 const validation: SelectorValidation = { hitCount: 1, clickNodes: [], supportNodes: [] };
+
+const screenUpSwipe: GkdSwipeArg = {
+  start: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+  end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+  duration: 280,
+};
 
 describe("rule preview shown before device testing", () => {
   it("describes inherited limits and rule overrides from the delivered app rule", () => {
@@ -51,5 +57,32 @@ describe("rule preview shown before device testing", () => {
       ...validation, hitCount: 0, status: "unsatisfied", diagnostics: ["当前 Activity 不匹配"],
     });
     expect(failed.status).toBe("当前快照不满足规则条件");
+  });
+
+  it("describes a swipe rule with human trajectory, trigger-node wording and a device reminder", () => {
+    const app: AppRuleDraft = {
+      id: "com.demo", name: "Demo", groups: [{
+        key: 0, name: "信息流滑动跳过", actionCd: 1200,
+        rules: [{ key: 0, matches: ['[text="广告"][visibleToUser=true]'], swipeArg: screenUpSwipe }],
+      }],
+    };
+    const preview = describeRulePreview(app, snapshot, { hitCount: 1, clickNodes: [], supportNodes: [] });
+    expect(preview.summaries[0]).toContain("滑动（按屏幕·上滑，280ms）");
+    expect(preview.status).toBe("当前快照命中 1 个触发节点");
+    expect(preview.targetLabel).toBe("当前没有已确认的触发节点");
+    expect(preview.unknowns.join(" ")).toContain("滑动惯性");
+  });
+
+  it("inherits group-level swipe config when the rule only carries matches", () => {
+    const app: AppRuleDraft = {
+      id: "com.demo", name: "Demo", groups: [{
+        key: 0, name: "组级滑动", action: "swipe", actionCd: 1200, swipeArg: screenUpSwipe,
+        rules: [{ key: 0, matches: ['[text="上滑"][visibleToUser=true]'] }],
+      }],
+    };
+    const preview = describeRulePreview(app, snapshot, { hitCount: 1, clickNodes: [], supportNodes: [] });
+    expect(preview.summaries[0]).toContain("滑动（按屏幕·上滑，280ms）");
+    expect(preview.status).toBe("当前快照命中 1 个触发节点");
+    expect(preview.unknowns.join(" ")).toContain("滑动惯性");
   });
 });

@@ -6,7 +6,7 @@
  * 选中后绘制节点框（picked/hit/support 三种颜色）。
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { MouseEvent, PointerEvent } from "react";
+import type { MouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import {
   chooseDragStartLocalPoint,
   computeMagnifiedNodeRect,
@@ -14,20 +14,46 @@ import {
   computeRelativeDragLocalPoint,
   type DragLocalPoint,
 } from "../lib/dragMagnifier";
+import { buildCoordinateEnv } from "../lib/swipeGuardrails";
+import {
+  evaluateGkdSwipeArg,
+  isSwipePointInSystemEdgeZone,
+} from "../lib/swipeExpression";
 import type {
   NodePickResult,
   NodePoint,
   NormalizedSnapshotNode,
   ParsedGkdSnapshot,
 } from "../types/gkdSnapshot";
-import type { SelectorCandidate, SelectorValidation } from "../types/ruleDraft";
+import type {
+  GkdSwipeArg,
+  SelectorCandidate,
+  SelectorValidation,
+} from "../types/ruleDraft";
+
+export interface ScreenshotSwipeOverlay {
+  swipeArg: GkdSwipeArg;
+  triggerNode?: NormalizedSnapshotNode | null;
+  editable?: boolean;
+  onChangePixels?: (points: {
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+  }) => void;
+}
 
 interface ScreenshotCanvasProps {
   snapshot: ParsedGkdSnapshot;
   pickResult: NodePickResult | null;
   selectedCandidate: SelectorCandidate | null;
   aiValidation?: SelectorValidation | null;
+  extraFeatureNodes?: NormalizedSnapshotNode[];
   interactionMode?: "click" | "dragMagnifier";
+  magnifierPickDisabled?: boolean;
+  /** 显式进入「重选节点 / + 加特征」模式时，清零 2 秒滚动冷却并确保下一指立刻呼出放大镜。 */
+  magnifierForceReady?: boolean;
+  swipeOverlay?: ScreenshotSwipeOverlay | null;
   onPointSelected: (point: NodePoint) => void;
 }
 
@@ -36,7 +62,11 @@ export function ScreenshotCanvas({
   pickResult,
   selectedCandidate,
   aiValidation,
+  extraFeatureNodes,
   interactionMode = "click",
+  magnifierPickDisabled = false,
+  magnifierForceReady = false,
+  swipeOverlay,
   onPointSelected,
 }: ScreenshotCanvasProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -53,6 +83,47 @@ export function ScreenshotCanvas({
   const [magnifier, setMagnifier] = useState<MagnifierState | null>(null);
   const idleTimerRef = useRef<number | null>(null);
   const nextTouchIsScrollRef = useRef(false);
+  const [swipeDragHandle, setSwipeDragHandle] = useState<"start" | "end" | null>(
+    null,
+  );
+  const [swipeDragPreview, setSwipeDragPreview] = useState<{
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+  } | null>(null);
+  const swipeDragRef = useRef<SwipeHandleDragState | null>(null);
+  const swipeWatchdogTimerRef = useRef<number | null>(null);
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const imageBoxRef = useRef<ImageBox | null>(imageBox);
+  imageBoxRef.current = imageBox;
+  const swipeOverlayRef = useRef<ScreenshotSwipeOverlay | null | undefined>(
+    swipeOverlay,
+  );
+  swipeOverlayRef.current = swipeOverlay;
+  const swipeGeometry = swipeDragPreview && imageBox && swipeOverlay
+    ? swipePointsToGeometry(swipeDragPreview, snapshot, imageBox)
+    : buildSwipeGeometry(snapshot, imageBox, swipeOverlay);
+  const swipeGeometryRef = useRef<SwipeGeometry | null>(swipeGeometry);
+  swipeGeometryRef.current = swipeGeometry;
+
+  useEffect(() => {
+    if (magnifierPickDisabled) {
+      clearHideMagnifierTimer();
+      setMagnifier(null);
+    }
+  }, [magnifierPickDisabled]);
+
+  useEffect(() => {
+    if (magnifierForceReady) {
+      clearIdleTimer();
+      nextTouchIsScrollRef.current = false;
+      if (stageRef.current) {
+        stageRef.current.style.touchAction = "none";
+      }
+    }
+  }, [magnifierForceReady]);
 
   useLayoutEffect(() => {
     const img = imgRef.current;
@@ -76,21 +147,45 @@ export function ScreenshotCanvas({
 
   useEffect(() => {
     const release = () => releaseDragCapture(true);
+    const releaseSwipeCommit = () => releaseSwipeHandleDrag(true);
+    const releaseSwipeDiscard = () => releaseSwipeHandleDrag(false);
+    const moveSwipe = (event: globalThis.PointerEvent) => {
+      const drag = swipeDragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      event.preventDefault();
+      moveSwipeHandleToClient(event.clientX, event.clientY);
+    };
+    window.addEventListener("pointermove", moveSwipe);
     window.addEventListener("pointerup", release);
+    window.addEventListener("pointerup", releaseSwipeCommit);
     window.addEventListener("pointercancel", release);
+    window.addEventListener("pointercancel", releaseSwipeDiscard);
     window.addEventListener("touchend", release);
+    window.addEventListener("touchend", releaseSwipeCommit);
     window.addEventListener("touchcancel", release);
+    window.addEventListener("touchcancel", releaseSwipeDiscard);
     window.addEventListener("blur", release);
+    window.addEventListener("blur", releaseSwipeDiscard);
     document.addEventListener("visibilitychange", release);
+    document.addEventListener("visibilitychange", releaseSwipeDiscard);
     return () => {
       clearIdleTimer();
+      clearSwipeWatchdogTimer();
+      releaseSwipeHandleDrag(false);
       releaseDragCapture(true);
+      window.removeEventListener("pointermove", moveSwipe);
       window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointerup", releaseSwipeCommit);
       window.removeEventListener("pointercancel", release);
+      window.removeEventListener("pointercancel", releaseSwipeDiscard);
       window.removeEventListener("touchend", release);
+      window.removeEventListener("touchend", releaseSwipeCommit);
       window.removeEventListener("touchcancel", release);
+      window.removeEventListener("touchcancel", releaseSwipeDiscard);
       window.removeEventListener("blur", release);
+      window.removeEventListener("blur", releaseSwipeDiscard);
       document.removeEventListener("visibilitychange", release);
+      document.removeEventListener("visibilitychange", releaseSwipeDiscard);
     };
   }, []);
 
@@ -123,12 +218,17 @@ export function ScreenshotCanvas({
     updateMagnifierFromClient(event.clientX, event.clientY, event.currentTarget, box);
   }
 
-  function handlePointerDown(event: PointerEvent<HTMLDivElement>): void {
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
     if (interactionMode !== "dragMagnifier") return;
 
     clearIdleTimer();
 
-    if (nextTouchIsScrollRef.current) {
+    if (magnifierPickDisabled) {
+      event.currentTarget.style.touchAction = "pan-y";
+      return;
+    }
+
+    if (!magnifierForceReady && nextTouchIsScrollRef.current) {
       nextTouchIsScrollRef.current = false;
       event.currentTarget.style.touchAction = "pan-y";
       return;
@@ -172,7 +272,7 @@ export function ScreenshotCanvas({
     );
   }
 
-  function handlePointerMove(event: PointerEvent<HTMLDivElement>): void {
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>): void {
     if (
       interactionMode !== "dragMagnifier" ||
       dragPointerIdRef.current !== event.pointerId
@@ -201,7 +301,7 @@ export function ScreenshotCanvas({
     );
   }
 
-  function handlePointerUp(event: PointerEvent<HTMLDivElement>): void {
+  function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>): void {
     if (interactionMode !== "dragMagnifier") return;
 
     // Cooldown scroll touch ended — reset touch-action
@@ -241,7 +341,7 @@ export function ScreenshotCanvas({
     }
   }
 
-  function handlePointerCancel(event: PointerEvent<HTMLDivElement>): void {
+  function handlePointerCancel(event: ReactPointerEvent<HTMLDivElement>): void {
     if (interactionMode !== "dragMagnifier") return;
 
     if (dragPointerIdRef.current === null) {
@@ -272,6 +372,123 @@ export function ScreenshotCanvas({
     }
     if (hideMagnifier) setMagnifier(null);
     if (!hideMagnifier) startIdleCooldown();
+  }
+
+  function clearSwipeWatchdogTimer(): void {
+    if (swipeWatchdogTimerRef.current === null) return;
+    window.clearTimeout(swipeWatchdogTimerRef.current);
+    swipeWatchdogTimerRef.current = null;
+  }
+
+  function releaseSwipeHandleDrag(commit = true): void {
+    const drag = swipeDragRef.current;
+    if (drag) {
+      try {
+        if (drag.element.hasPointerCapture(drag.pointerId)) {
+          drag.element.releasePointerCapture(drag.pointerId);
+        }
+      } catch {
+        // Android WebView 在触摸序列被系统打断后可能已自动释放 capture。
+      }
+      swipeDragRef.current = null;
+      if (commit && drag.moved) {
+        swipeOverlayRef.current?.onChangePixels?.({ ...drag.points });
+      }
+    }
+    clearSwipeWatchdogTimer();
+    setSwipeDragHandle(null);
+    setSwipeDragPreview(null);
+  }
+
+  function moveSwipeHandleToClient(clientX: number, clientY: number): void {
+    const drag = swipeDragRef.current;
+    if (!drag) return;
+    const overlay = swipeOverlayRef.current;
+    const box = imageBoxRef.current;
+    const currentSnapshot = snapshotRef.current;
+    if (!overlay || !box || !currentSnapshot) return;
+    const point = toClampedSnapshotPointFromClient(
+      clientX,
+      clientY,
+      drag.stage,
+      box,
+      currentSnapshot,
+    );
+    if (drag.handle === "start") {
+      drag.points.startX = point.x;
+      drag.points.startY = point.y;
+    } else {
+      drag.points.endX = point.x;
+      drag.points.endY = point.y;
+    }
+    drag.moved = true;
+    // 拖动过程中仅在画布本地 60fps 预览轨迹，松手时再统一提交草稿，避免逐帧重渲染整页。
+    setSwipeDragPreview({ ...drag.points });
+  }
+
+  function handleSwipeHandlePointerDown(
+    handle: "start" | "end",
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ): void {
+    // 隔离画布外层选点/放大镜：手柄只操作自身轨迹，不触发 handlePointerDown。
+    event.stopPropagation();
+    event.preventDefault();
+    const geometry = swipeGeometryRef.current;
+    const overlay = swipeOverlayRef.current;
+    const stage = stageRef.current;
+    if (
+      !geometry ||
+      !overlay ||
+      !stage ||
+      overlay.editable === false ||
+      geometry.isPressOnly
+    ) {
+      return;
+    }
+    clearSwipeWatchdogTimer();
+    const element = event.currentTarget;
+    swipeDragRef.current = {
+      pointerId: event.pointerId,
+      handle,
+      element,
+      stage,
+      moved: false,
+      points: {
+        startX: geometry.startX,
+        startY: geometry.startY,
+        endX: geometry.endX,
+        endY: geometry.endY,
+      },
+    };
+    try {
+      element.setPointerCapture(event.pointerId);
+    } catch {
+      // Android WebView 可能拒绝在中断的触摸序列中 capture，仍由 window 监听兜底。
+    }
+    setSwipeDragHandle(handle);
+    setSwipeDragPreview({ ...swipeDragRef.current.points });
+    swipeWatchdogTimerRef.current = window.setTimeout(() => {
+      releaseSwipeHandleDrag(true);
+    }, 8000);
+  }
+
+  function handleSwipeHandlePointerUp(
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ): void {
+    event.stopPropagation();
+    const drag = swipeDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    releaseSwipeHandleDrag(true);
+  }
+
+  function handleSwipeHandlePointerCancel(
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ): void {
+    event.stopPropagation();
+    const drag = swipeDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    releaseSwipeHandleDrag(false);
   }
 
   function clearDragWatchdogTimer(): void {
@@ -373,8 +590,11 @@ export function ScreenshotCanvas({
       <div
         ref={stageRef}
         className={`screenshot-stage ${
-          interactionMode === "dragMagnifier" ? "screenshot-stage-drag" : ""
+          interactionMode === "dragMagnifier" && !magnifierPickDisabled
+            ? "screenshot-stage-drag"
+            : ""
         } ${magnifier ? "screenshot-stage-magnifying" : ""}`}
+        style={magnifierPickDisabled ? { touchAction: "pan-y" } : undefined}
         onClick={handleClick}
         onMouseLeave={() => {
           if (interactionMode !== "dragMagnifier") setMagnifier(null);
@@ -396,15 +616,32 @@ export function ScreenshotCanvas({
           }}
         />
         {imageBox &&
-          effectiveValidation(selectedCandidate, aiValidation).supportNodes.map((node) => (
-            <NodeRect
-              key={`support-${node.id}`}
-              box={imageBox}
-              kind="support"
-              node={node}
-              snapshot={snapshot}
-            />
-          ))}
+          (() => {
+            const supportNodes = effectiveValidation(
+              selectedCandidate,
+              aiValidation,
+            ).supportNodes;
+            const seenIds = new Set(supportNodes.map((n) => n.id));
+            const merged = supportNodes.slice();
+            if (extraFeatureNodes) {
+              for (let i = 0; i < extraFeatureNodes.length; i += 1) {
+                const node = extraFeatureNodes[i];
+                if (!seenIds.has(node.id)) {
+                  seenIds.add(node.id);
+                  merged.push(node);
+                }
+              }
+            }
+            return merged.map((node) => (
+              <NodeRect
+                key={`support-${node.id}`}
+                box={imageBox}
+                kind="support"
+                node={node}
+                snapshot={snapshot}
+              />
+            ));
+          })()}
         {imageBox &&
           effectiveValidation(selectedCandidate, aiValidation).clickNodes.map((node) => (
             <NodeRect
@@ -421,6 +658,22 @@ export function ScreenshotCanvas({
             kind="picked"
             node={pickResult.pickedNode}
             snapshot={snapshot}
+          />
+        )}
+        {imageBox && swipeGeometry && swipeOverlay && (
+          <SwipeOverlay
+            box={imageBox}
+            dragging={swipeDragHandle !== null}
+            geometry={swipeGeometry}
+            overlay={swipeOverlay}
+            onStartPointerDown={(event) =>
+              handleSwipeHandlePointerDown("start", event)}
+            onStartPointerUp={handleSwipeHandlePointerUp}
+            onStartPointerCancel={handleSwipeHandlePointerCancel}
+            onEndPointerDown={(event) =>
+              handleSwipeHandlePointerDown("end", event)}
+            onEndPointerUp={handleSwipeHandlePointerUp}
+            onEndPointerCancel={handleSwipeHandlePointerCancel}
           />
         )}
         {imageBox && magnifier && (
@@ -456,6 +709,311 @@ interface MagnifierState {
 interface DragStartState {
   localPoint: DragLocalPoint;
   pointer: { clientX: number; clientY: number };
+}
+
+interface SwipeHandleDragState {
+  pointerId: number;
+  handle: "start" | "end";
+  element: HTMLButtonElement;
+  stage: HTMLDivElement;
+  moved: boolean;
+  points: { startX: number; startY: number; endX: number; endY: number };
+}
+
+interface SwipeGeometry {
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  startLocalX: number;
+  startLocalY: number;
+  endLocalX: number;
+  endLocalY: number;
+  isPressOnly: boolean;
+  startInEdgeZone: boolean;
+  endInEdgeZone: boolean;
+}
+
+function buildSwipeGeometry(
+  snapshot: ParsedGkdSnapshot,
+  box: ImageBox | null,
+  overlay: ScreenshotSwipeOverlay | null | undefined,
+): SwipeGeometry | null {
+  if (!box || !overlay) return null;
+  const evaluation = evaluateGkdSwipeArg(
+    overlay.swipeArg,
+    buildCoordinateEnv(snapshot, overlay.triggerNode),
+  );
+  if (!evaluation.ok) return null;
+  return swipeEvaluationToGeometry(evaluation, snapshot, box);
+}
+
+function swipePointsToGeometry(
+  points: { startX: number; startY: number; endX: number; endY: number },
+  snapshot: ParsedGkdSnapshot,
+  box: ImageBox,
+): SwipeGeometry {
+  const toLocal = (value: number, total: number, size: number): number => {
+    if (total <= 0) return 0;
+    return clamp((value / total) * size, 0, size);
+  };
+  return {
+    startX: points.startX,
+    startY: points.startY,
+    endX: points.endX,
+    endY: points.endY,
+    startLocalX: toLocal(points.startX, snapshot.screenWidth, box.width),
+    startLocalY: toLocal(points.startY, snapshot.screenHeight, box.height),
+    endLocalX: toLocal(points.endX, snapshot.screenWidth, box.width),
+    endLocalY: toLocal(points.endY, snapshot.screenHeight, box.height),
+    isPressOnly: false,
+    startInEdgeZone: isSwipeStartInSystemEdgeZone(
+      points.startX,
+      points.startY,
+      snapshot.screenWidth,
+      snapshot.screenHeight,
+    ),
+    endInEdgeZone: isSwipePointInSystemEdgeZone(
+      points.endX,
+      points.endY,
+      snapshot.screenWidth,
+      snapshot.screenHeight,
+    ),
+  };
+}
+
+function swipeEvaluationToGeometry(
+  evaluation: Extract<
+    ReturnType<typeof evaluateGkdSwipeArg>,
+    { ok: true }
+  >,
+  snapshot: ParsedGkdSnapshot,
+  box: ImageBox,
+): SwipeGeometry {
+  const toLocal = (value: number, total: number, size: number): number => {
+    if (total <= 0) return 0;
+    return clamp((value / total) * size, 0, size);
+  };
+  return {
+    startX: evaluation.startX,
+    startY: evaluation.startY,
+    endX: evaluation.endX,
+    endY: evaluation.endY,
+    startLocalX: toLocal(evaluation.startX, snapshot.screenWidth, box.width),
+    startLocalY: toLocal(evaluation.startY, snapshot.screenHeight, box.height),
+    endLocalX: toLocal(evaluation.endX, snapshot.screenWidth, box.width),
+    endLocalY: toLocal(evaluation.endY, snapshot.screenHeight, box.height),
+    isPressOnly: evaluation.isPressOnly,
+    startInEdgeZone: isSwipeStartInSystemEdgeZone(
+      evaluation.startX,
+      evaluation.startY,
+      snapshot.screenWidth,
+      snapshot.screenHeight,
+    ),
+    endInEdgeZone: evaluation.isPressOnly
+      ? false
+      : isSwipePointInSystemEdgeZone(
+          evaluation.endX,
+          evaluation.endY,
+          snapshot.screenWidth,
+          snapshot.screenHeight,
+        ),
+  };
+}
+
+/** 起点是否落在系统边缘手势区（左右 10% / 顶底 8%）。 */
+export function isSwipeStartInSystemEdgeZone(
+  startX: number,
+  startY: number,
+  screenWidth: number,
+  screenHeight: number,
+): boolean {
+  return isSwipePointInSystemEdgeZone(startX, startY, screenWidth, screenHeight);
+}
+
+function SwipeOverlay({
+  box,
+  geometry,
+  overlay,
+  dragging,
+  onStartPointerDown,
+  onStartPointerUp,
+  onStartPointerCancel,
+  onEndPointerDown,
+  onEndPointerUp,
+  onEndPointerCancel,
+}: {
+  box: ImageBox;
+  geometry: SwipeGeometry;
+  overlay: ScreenshotSwipeOverlay;
+  dragging: boolean;
+  onStartPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onStartPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onStartPointerCancel: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onEndPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onEndPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onEndPointerCancel: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+}) {
+  const editable =
+    overlay.editable !== false && !geometry.isPressOnly;
+  const showEdgeBands =
+    dragging || geometry.startInEdgeZone || geometry.endInEdgeZone;
+  const linePoints = computeSwipeLinePoints(geometry);
+
+  return (
+    <div
+      className="swipe-overlay"
+      style={{
+        left: `${box.offsetLeft}px`,
+        top: `${box.offsetTop}px`,
+        width: `${box.width}px`,
+        height: `${box.height}px`,
+      }}
+    >
+      {showEdgeBands && (
+        <div className="swipe-edge-bands" aria-hidden="true">
+          <span className="swipe-edge-band swipe-edge-band-left" />
+          <span className="swipe-edge-band swipe-edge-band-right" />
+          <span className="swipe-edge-band swipe-edge-band-top" />
+          <span className="swipe-edge-band swipe-edge-band-bottom" />
+        </div>
+      )}
+      <svg
+        aria-hidden="true"
+        className="swipe-overlay-svg"
+        height={box.height}
+        width={box.width}
+      >
+        <defs>
+          <marker
+            id="gkd-swipe-arrowhead"
+            markerHeight="10"
+            markerUnits="userSpaceOnUse"
+            markerWidth="10"
+            orient="auto"
+            refX="8"
+            refY="5"
+          >
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#f97316" />
+          </marker>
+        </defs>
+        {geometry.isPressOnly ? (
+          <>
+            <circle
+              className="swipe-overlay-press-ring"
+              cx={geometry.startLocalX}
+              cy={geometry.startLocalY}
+              r="16"
+            />
+            <text
+              className="swipe-overlay-label"
+              textAnchor="middle"
+              x={geometry.startLocalX}
+              y={Math.max(14, geometry.startLocalY - 24)}
+            >
+              按压 {overlay.swipeArg.duration}ms（只读兼容）
+            </text>
+          </>
+        ) : (
+          <line
+            className="swipe-overlay-line"
+            markerEnd="url(#gkd-swipe-arrowhead)"
+            x1={geometry.startLocalX}
+            x2={linePoints.x2}
+            y1={geometry.startLocalY}
+            y2={linePoints.y2}
+          />
+        )}
+      </svg>
+      <SwipeHandleButton
+        interactive={editable}
+        kind="start"
+        label="起"
+        x={geometry.startLocalX}
+        y={geometry.startLocalY}
+        onPointerCancel={onStartPointerCancel}
+        onPointerDown={onStartPointerDown}
+        onPointerUp={onStartPointerUp}
+      />
+      {!geometry.isPressOnly && (
+        <SwipeHandleButton
+          interactive={editable}
+          kind="end"
+          label="终"
+          x={geometry.endLocalX}
+          y={geometry.endLocalY}
+          onPointerCancel={onEndPointerCancel}
+          onPointerDown={onEndPointerDown}
+          onPointerUp={onEndPointerUp}
+        />
+      )}
+    </div>
+  );
+}
+
+function computeSwipeLinePoints(geometry: SwipeGeometry): {
+  x2: number;
+  y2: number;
+} {
+  const dx = geometry.endLocalX - geometry.startLocalX;
+  const dy = geometry.endLocalY - geometry.startLocalY;
+  const length = Math.sqrt(dx * dx + dy * dy);
+  if (length < 28) {
+    return { x2: geometry.endLocalX, y2: geometry.endLocalY };
+  }
+  const inset = 18;
+  return {
+    x2: geometry.endLocalX - (dx / length) * inset,
+    y2: geometry.endLocalY - (dy / length) * inset,
+  };
+}
+
+function SwipeHandleButton({
+  kind,
+  label,
+  x,
+  y,
+  interactive,
+  onPointerDown,
+  onPointerUp,
+  onPointerCancel,
+}: {
+  kind: "start" | "end";
+  label: string;
+  x: number;
+  y: number;
+  interactive: boolean;
+  onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onPointerCancel: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={kind === "start" ? "拖动滑动起点" : "拖动滑动终点"}
+      className={`swipe-handle swipe-handle-${kind}${
+        interactive ? "" : " swipe-handle-readonly"
+      }`}
+      style={{
+        left: `${x}px`,
+        top: `${y}px`,
+        touchAction: "none",
+        pointerEvents: interactive ? "auto" : "none",
+      }}
+      tabIndex={interactive ? 0 : -1}
+      onClick={(event) => {
+        // 桌面 click 模式下手柄松手不冒泡到 stage，避免误触发重选点。
+        event.stopPropagation();
+      }}
+      onPointerCancel={onPointerCancel}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+    >
+      <span className={`swipe-handle-dot swipe-handle-dot-${kind}`}>
+        {label}
+      </span>
+    </button>
+  );
 }
 
 function Magnifier({
@@ -660,6 +1218,30 @@ function toSnapshotPointFromClient(
   if (!localPoint) return null;
 
   return localPointToSnapshotPoint(localPoint, box, snapshot);
+}
+
+function toClampedSnapshotPointFromClient(
+  clientX: number,
+  clientY: number,
+  stage: HTMLDivElement,
+  box: ImageBox,
+  snapshot: ParsedGkdSnapshot,
+): NodePoint {
+  const rect = stage.getBoundingClientRect();
+  const localX = clamp(clientX - rect.left - box.offsetLeft, 0, box.width);
+  const localY = clamp(clientY - rect.top - box.offsetTop, 0, box.height);
+  return {
+    x: clamp(
+      Math.round((localX / Math.max(box.width, 1)) * snapshot.screenWidth),
+      0,
+      snapshot.screenWidth,
+    ),
+    y: clamp(
+      Math.round((localY / Math.max(box.height, 1)) * snapshot.screenHeight),
+      0,
+      snapshot.screenHeight,
+    ),
+  };
 }
 
 function localPointToSnapshotPoint(

@@ -14,6 +14,7 @@ import { RULE_ACTION_NAMES } from "../data/ruleSettings";
 import { canSelectorFastQuery } from "./selectorAdapter";
 import { validateAppRuleAgainstSnapshot } from "./selectorMatcher";
 import { serializePlan } from "./selectorSerialize";
+import { normalizeSwipeArgForCompare } from "./swipeExpression";
 
 type EditableAttr = "text" | "desc" | "id" | "vid";
 type EditableOperator = "eq" | "contains" | "startsWith" | "endsWith" | "matches";
@@ -88,6 +89,8 @@ const RULE_FIELDS = new Set([
   "forcedTime",
   "matchRoot",
   "resetMatch",
+  "swipeArg",
+  "position",
 ]);
 
 const RULE_PASSTHROUGH_FIELDS = new Set<keyof RuleDraft>([
@@ -101,6 +104,8 @@ const RULE_PASSTHROUGH_FIELDS = new Set<keyof RuleDraft>([
   "forcedTime",
   "matchRoot",
   "resetMatch",
+  "swipeArg",
+  "position",
 ]);
 
 const RULE_CONTENT_FIELDS = [
@@ -113,6 +118,7 @@ const RULE_CONTENT_FIELDS = [
   "forcedTime",
   "matchRoot",
   "resetMatch",
+  "swipeArg",
 ] as const;
 
 const ACTION_PLAN_FIELDS = [
@@ -125,6 +131,7 @@ const ACTION_PLAN_FIELDS = [
   "forcedTime",
   "matchRoot",
   "resetMatch",
+  "swipeArg",
 ] as const;
 
 /**
@@ -562,6 +569,7 @@ function actionPlanFromRule(rule: RuleDraft, original: RuleActionPlan): RuleActi
     ...(rule.forcedTime === undefined ? {} : { forcedTime: rule.forcedTime }),
     ...(rule.matchRoot === undefined ? {} : { matchRoot: rule.matchRoot }),
     ...(rule.resetMatch === undefined ? {} : { resetMatch: rule.resetMatch }),
+    ...(rule.swipeArg === undefined ? {} : { swipeArg: rule.swipeArg }),
   };
 }
 
@@ -619,6 +627,19 @@ function sameStrings(a: string[], b: string[]): boolean {
 
 function sameValue(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) && Array.isArray(b)) return sameStrings(a.map(String), b.map(String));
+  if (
+    a !== null &&
+    b !== null &&
+    typeof a === "object" &&
+    typeof b === "object" &&
+    !Array.isArray(a) &&
+    !Array.isArray(b)
+  ) {
+    return (
+      JSON.stringify(normalizeSwipeArgForCompare(a)) ===
+      JSON.stringify(normalizeSwipeArgForCompare(b))
+    );
+  }
   return a === b;
 }
 
@@ -634,6 +655,9 @@ function preservedRuleFields(candidate: SelectorCandidate): (keyof RuleDraft)[] 
 
 function executionValueSupported(field: string, value: unknown): boolean {
   if (value === undefined) return true;
+  if (field === "swipeArg" || field === "position") {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  }
   if (field === "activityIds") {
     return typeof value === "string" ||
       (Array.isArray(value) && value.every((item) => typeof item === "string"));

@@ -53,10 +53,19 @@ interface CandidateSeed {
 /** 候选点击目标偏离用户所选控件（且不是其可点祖先）时的排序降权分。 */
 const OFF_TARGET_RANK_PENALTY = 25;
 
+/** 滑动模式下应跳过的点击专属策略：这些策略会把可点击父容器/广告容器抬上来。 */
+const SWIPE_SKIPPED_STRATEGIES: Record<string, true> = {
+  clickableAncestorFallback: true,
+  clickParentDirectChildText: true,
+  clickParentByChildIdVid: true,
+  adContainerSkipFallback: true,
+};
+
 export function generateSelectorCandidates(
   context: GenerationContext,
 ): SelectorCandidate[] {
-  const seeds = [
+  const isSwipeMode = context.ruleSettings.action === "swipe";
+  const rawSeeds = [
     ...stableResourceSemantic(context),
     ...exactVid(context),
     ...exactId(context),
@@ -75,6 +84,13 @@ export function generateSelectorCandidates(
     ...visibleNodeFallback(context),
     ...negativeActionVariantUnion(context),
   ];
+  const seeds = rawSeeds
+    .filter(
+      (seed) => !isSwipeMode || SWIPE_SKIPPED_STRATEGIES[seed.strategyName] !== true,
+    )
+    .map((seed) =>
+      isSwipeMode ? { ...seed, plan: ensureSwipeVisibleToUser(seed.plan) } : seed,
+    );
 
   const visualTargetIds = buildVisualTargetIds({
     snapshot: context.snapshot,
@@ -1407,6 +1423,39 @@ function singleSeed(
     groupName: strategyName === "textSkipGuarded" ? "开屏广告" : "功能类-自动生成",
     debugReasons,
   };
+}
+
+function addVisibleToUser(selector: SimpleSelector): SimpleSelector {
+  if (selector.conditions.some((condition) => condition.attr === "visibleToUser")) {
+    return selector;
+  }
+  return {
+    ...selector,
+    conditions: [
+      ...selector.conditions,
+      { attr: "visibleToUser", op: "eq", value: true },
+    ],
+  };
+}
+
+/** 滑动模式下给目标选择器默认补 [visibleToUser=true]，防止 ViewPager 离屏节点反复狂滑。 */
+function ensureSwipeVisibleToUser(plan: SelectorPlan): SelectorPlan {
+  switch (plan.kind) {
+    case "simple":
+      return { kind: "simple", selector: addVisibleToUser(plan.selector) };
+    case "parentChild":
+      return plan.clickTarget === "parent"
+        ? { ...plan, parent: addVisibleToUser(plan.parent) }
+        : { ...plan, child: addVisibleToUser(plan.child) };
+    case "sibling":
+      return { ...plan, target: addVisibleToUser(plan.target) };
+    case "contextSibling":
+      return { ...plan, target: addVisibleToUser(plan.target) };
+    case "matchesChain":
+      return { ...plan, target: addVisibleToUser(plan.target) };
+    case "ancestorDescendant":
+      return { ...plan, descendant: addVisibleToUser(plan.descendant) };
+  }
 }
 
 function buildCandidate(

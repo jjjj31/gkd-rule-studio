@@ -12,11 +12,82 @@ import { scoreCandidate } from "./riskScoring";
 import { createAppRuleDraft, stringifyRuleDraft } from "./ruleDraft";
 import { serializePlan } from "./selectorSerialize";
 import { DEFAULT_RULE_SETTINGS } from "../data/ruleSettings";
+import { buildPresetSwipeDraft } from "./swipeExpression";
 import type {
   RawGkdSnapshot,
   SnapshotNode,
   SnapshotNodeAttr,
 } from "../types/gkdSnapshot";
+
+describe("swipe mode selector strategies", () => {
+  it("focuses the trigger node, injects visibleToUser and exempts click-oriented penalties", () => {
+    const snapshot = buildSnapshot([
+      node(0, -1, attr({ name: "android.widget.FrameLayout", childCount: 1 })),
+      node(
+        1,
+        0,
+        attr({
+          name: "android.widget.AdvertView",
+          id: "com.demo:id/ad_card",
+          vid: "ad_card",
+          text: "广告推荐",
+          clickable: false,
+          left: 0,
+          top: 600,
+          right: 600,
+          bottom: 1400,
+          width: 600,
+          height: 800,
+          index: 0,
+        }),
+      ),
+    ]);
+    const pick = pickNodeAtPoint(snapshot, { x: 300, y: 1000 });
+    const candidates = generateSelectorCandidates({
+      snapshot,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        action: "swipe",
+        swipeDraft: buildPresetSwipeDraft("up", "screen", 280),
+      },
+      pickedNode: pick!.pickedNode,
+      ancestors: pick!.ancestors,
+      siblings: pick!.siblings,
+      clickableAncestor: pick!.clickableAncestor,
+      nearbyTextNodes: pick!.nearbyTextNodes,
+    });
+
+    expect(candidates.length).toBeGreaterThan(0);
+    // 不再被改写为 clickCenter，统一输出 swipe 动作且不带 position。
+    expect(candidates.every((candidate) => candidate.rule.action === "swipe")).toBe(true);
+    expect(candidates.every((candidate) => candidate.rule.position === undefined)).toBe(true);
+    // 跳过强制抬升可点击父容器/广告容器的点击专属策略。
+    const skipped = [
+      "clickParentDirectChildText",
+      "clickParentByChildIdVid",
+      "clickableAncestorFallback",
+      "adContainerSkipFallback",
+    ];
+    expect(
+      candidates.some((candidate) => skipped.includes(candidate.strategyName)),
+    ).toBe(false);
+
+    const sample =
+      candidates.find((candidate) => candidate.strategyName === "exactVid") ??
+      candidates[0];
+    expect(sample.rule.swipeArg).toBeDefined();
+    expect(sample.rule.matches.join(" ")).toContain("[visibleToUser=true]");
+
+    const values = sample.risk.items.map((item) => item.value);
+    expect(values).not.toContain(-22);
+    expect(values).not.toContain(-90);
+    expect(
+      sample.risk.items.some((item) =>
+        ["广告热区", "危险 CTA", "广告遮罩热区", "不可点击且未坐标点击"].includes(item.label),
+      ),
+    ).toBe(false);
+  });
+});
 
 describe("selector MVP flow", () => {
   it("generates exact and context candidates for a clicked action button", () => {

@@ -7,6 +7,39 @@
 
 import type { NormalizedSnapshotNode, ParsedGkdSnapshot } from "./gkdSnapshot";
 
+export type GkdCoordValue = string | number;
+
+/** GKD Position 对象：横轴(left/right/x)与纵轴(top/bottom/y)各至少一项；严禁序列化 null 键。 */
+export interface GkdPosition {
+  left?: GkdCoordValue;
+  top?: GkdCoordValue;
+  right?: GkdCoordValue;
+  bottom?: GkdCoordValue;
+  x?: GkdCoordValue;
+  y?: GkdCoordValue;
+}
+
+/** GKD SwipeArg 产物对象：duration 必填正整数；本工具生成时 start 与 end 均必填且无 null 键。 */
+export interface GkdSwipeArg {
+  start: GkdPosition;
+  end?: GkdPosition;
+  duration: number;
+}
+
+export type SwipeCoordinateAnchor = "screen" | "node" | "custom";
+export type SwipeDirectionPreset = "up" | "down" | "left" | "right" | "custom";
+
+/** 编辑态滑动草稿：保存在 RuleSettings 中，切换回点击模式时不丢失，仅在 action==="swipe" 时参与装配。 */
+export interface SwipeDraftConfig {
+  anchor: SwipeCoordinateAnchor;
+  direction: SwipeDirectionPreset;
+  /** 起点/终点原始输入（支持标准比例表达式或用户手写表达式） */
+  start: GkdPosition;
+  end: GkdPosition;
+  /** 正整数毫秒；编辑态允许暂存非法值以便字段旁报错而不清空 */
+  duration: number | string;
+}
+
 export interface RuleSettings {
   groupName: string;
   activityIds: string;
@@ -18,6 +51,7 @@ export interface RuleSettings {
   actionDelay?: number | null;
   forcedTime?: number | null;
   matchRoot?: boolean | null;
+  swipeDraft?: SwipeDraftConfig;
 }
 
 /** prompt 里携带的场景信息：预设/自定义场景的名称和说明，帮助 AI 理解参数为什么这么选。 */
@@ -138,6 +172,8 @@ export interface RuleDraft {
   forcedTime?: number;
   matchRoot?: boolean;
   resetMatch?: "app" | "activity" | "match";
+  swipeArg?: GkdSwipeArg;
+  position?: GkdPosition;
 }
 
 export interface RuleActionPlan {
@@ -150,6 +186,7 @@ export interface RuleActionPlan {
   forcedTime?: number;
   matchRoot?: boolean;
   resetMatch?: "app" | "activity" | "match";
+  swipeArg?: GkdSwipeArg;
   rankAdjustment: number;
   riskNotes: string[];
   debugAdvice: string[];
@@ -187,6 +224,9 @@ export interface AppRuleDraft {
     forcedTime?: number;
     matchRoot?: boolean;
     resetMatch?: "app" | "activity" | "match";
+    action?: string;
+    swipeArg?: GkdSwipeArg;
+    position?: GkdPosition;
     rules: RuleDraft[];
   }>;
 }

@@ -6,6 +6,7 @@
  */
 import type { AppRuleDraft } from "../types/ruleDraft";
 import { validateGkdSelectorSyntax } from "./selectorAdapter";
+import { validateGkdCoordinateExpression } from "./swipeExpression";
 
 export type GkdRuleValidationCode =
   | "missing"
@@ -69,6 +70,9 @@ const GROUP_FIELDS = new Set([
   "priorityActionMaximum",
   "scopeKeys",
   "ignoreGlobalGroupMatch",
+  "action",
+  "position",
+  "swipeArg",
 ]);
 
 const RULE_FIELDS = new Set([
@@ -125,6 +129,8 @@ const ACTION_NAMES = new Set([
 ]);
 
 const RESET_MATCH_VALUES = new Set(["app", "activity", "match"]);
+const POSITION_FIELDS = new Set(["left", "top", "right", "bottom", "x", "y"]);
+const SWIPE_ARG_FIELDS = new Set(["start", "end", "duration"]);
 const SELECTOR_FIELDS = [
   "matches",
   "anyMatches",
@@ -190,6 +196,12 @@ interface ValidationContext {
   strict: boolean;
   validateSelectors: boolean;
   issues: GkdRuleValidationIssue[];
+}
+
+interface GroupInheritedFields {
+  action?: string;
+  swipeArg?: unknown;
+  position?: unknown;
 }
 
 function validateGroup(
@@ -269,6 +281,10 @@ function validateGroup(
     context.issues,
   );
 
+  checkOptionalEnum(value.action, `${path}.action`, ACTION_NAMES, context.issues);
+  checkOptionalPosition(value.position, `${path}.position`, context.issues, context.strict);
+  checkOptionalSwipeArg(value.swipeArg, `${path}.swipeArg`, context.issues, context.strict);
+
   if (!Array.isArray(value.rules)) {
     issue(`${path}.rules`, "必须是数组", "type", context.issues);
     return;
@@ -276,8 +292,13 @@ function validateGroup(
   if (value.rules.length === 0) {
     issue(`${path}.rules`, "至少需要一条规则", "value", context.issues);
   }
+  const groupInherited: GroupInheritedFields = {
+    action: typeof value.action === "string" ? value.action : undefined,
+    swipeArg: value.swipeArg,
+    position: value.position,
+  };
   value.rules.forEach((rule, ruleIndex) => {
-    validateRule(rule, `${path}.rules[${ruleIndex}]`, context);
+    validateRule(rule, `${path}.rules[${ruleIndex}]`, context, groupInherited);
   });
 }
 
@@ -285,6 +306,7 @@ function validateRule(
   value: unknown,
   path: string,
   context: ValidationContext,
+  groupInherited: GroupInheritedFields,
 ): void {
   if (!isRecord(value)) {
     issue(path, "必须是对象", "type", context.issues);
@@ -352,8 +374,8 @@ function validateRule(
     context.issues,
   );
   checkOptionalStringList(value.exampleUrls, `${path}.exampleUrls`, context.issues);
-  checkOptionalPosition(value.position, `${path}.position`, context.issues);
-  checkOptionalSwipeArg(value.swipeArg, `${path}.swipeArg`, context.issues);
+  checkOptionalPosition(value.position, `${path}.position`, context.issues, context.strict);
+  checkOptionalSwipeArg(value.swipeArg, `${path}.swipeArg`, context.issues, context.strict);
 
   let hasMatches = false;
   for (const field of SELECTOR_FIELDS) {
@@ -400,6 +422,45 @@ function validateRule(
       "至少需要 matches 或 anyMatches 中的一条非空选择器",
       "value",
       context.issues,
+    );
+  }
+
+  if (context.strict) {
+    validateActionSwipeLinkage(value, path, groupInherited, context.issues);
+  }
+}
+
+/**
+ * strict 下的动作/坐标联动：滑动规则必须显式 action: "swipe" 且必带 swipeArg、不混带 position；
+ * 非滑动动作携带 swipeArg 一律拦截。考虑组级继承的有效字段（{ ...group, ...rule }）。
+ */
+function validateActionSwipeLinkage(
+  value: Record<string, unknown>,
+  path: string,
+  groupInherited: GroupInheritedFields,
+  issues: GkdRuleValidationIssue[],
+): void {
+  const effectiveAction = value.action !== undefined ? value.action : groupInherited.action;
+  const effectiveSwipeArg = value.swipeArg !== undefined ? value.swipeArg : groupInherited.swipeArg;
+  const effectivePosition = value.position !== undefined ? value.position : groupInherited.position;
+
+  const actionIsSwipe = effectiveAction === "swipe";
+  const hasSwipeArg = effectiveSwipeArg !== undefined && effectiveSwipeArg !== null;
+  const hasPosition = effectivePosition !== undefined && effectivePosition !== null;
+
+  if (actionIsSwipe) {
+    if (!hasSwipeArg) {
+      issue(`${path}.swipeArg`, "滑动规则（action: swipe）必须提供 swipeArg", "missing", issues);
+    }
+    if (hasPosition) {
+      issue(`${path}.position`, "滑动规则不能同时携带 position 坐标", "value", issues);
+    }
+  } else if (hasSwipeArg) {
+    issue(
+      `${path}.action`,
+      '规则携带 swipeArg 时必须显式声明 action: "swipe"',
+      "value",
+      issues,
     );
   }
 }
@@ -636,44 +697,123 @@ function checkOptionalPosition(
   value: unknown,
   path: string,
   issues: GkdRuleValidationIssue[],
+  strict: boolean,
 ): void {
   if (value === undefined || value === null) return;
   if (!isRecord(value)) {
     issue(path, "必须是对象", "type", issues);
     return;
   }
-  for (const key of ["left", "top", "right", "bottom", "x", "y"]) {
-    const item = value[key];
-    if (
-      item !== undefined &&
-      item !== null &&
-      typeof item !== "string" &&
-      typeof item !== "number"
-    ) {
-      issue(`${path}.${key}`, "必须是字符串或数字", "type", issues);
+
+  // strict 下拦截 AI 幻觉子键；非 strict（外部订阅）保留未知键以兼容既有合规规则。
+  checkKnownFields(value, path, POSITION_FIELDS, strict, issues);
+
+  // 无论 strict 真假，null 键一律拦截：GKD v1.13+ 解析器会把 null 当未知变量导致整组报废。
+  POSITION_FIELDS.forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(value, key) && value[key] === null) {
+      issue(
+        `${path}.${key}`,
+        "坐标键不能显式为 null，未使用的键必须省略",
+        "value",
+        issues,
+      );
     }
+  });
+
+  const isFilled = (key: string): boolean =>
+    value[key] !== undefined && value[key] !== null;
+  const hasHorizontal = ["left", "right", "x"].some(isFilled);
+  const hasVertical = ["top", "bottom", "y"].some(isFilled);
+  if (!hasHorizontal) {
+    issue(path, "缺少水平坐标（left/right/x 至少填一个）", "missing", issues);
   }
+  if (!hasVertical) {
+    issue(path, "缺少垂直坐标（top/bottom/y 至少填一个）", "missing", issues);
+  }
+
+  // 所有已填键（含被同轴高优先级遮盖的键）都必须通过 v1.13+ 表达式编译校验。
+  POSITION_FIELDS.forEach((key) => {
+    const item = value[key];
+    if (item === undefined || item === null) return;
+    if (typeof item === "string") {
+      if (!item.trim()) {
+        issue(`${path}.${key}`, "坐标表达式不能为空字符串", "value", issues);
+        return;
+      }
+    } else if (typeof item !== "number") {
+      issue(`${path}.${key}`, "必须是字符串或数字", "type", issues);
+      return;
+    }
+    const compiled = validateGkdCoordinateExpression(item as string | number);
+    if (!compiled.ok) {
+      issue(`${path}.${key}`, `坐标表达式不合法：${compiled.error}`, "value", issues);
+    }
+  });
 }
 
 function checkOptionalSwipeArg(
   value: unknown,
   path: string,
   issues: GkdRuleValidationIssue[],
+  strict: boolean,
 ): void {
   if (value === undefined || value === null) return;
   if (!isRecord(value)) {
     issue(path, "必须是对象", "type", issues);
     return;
   }
-  if (!isRecord(value.start)) {
-    issue(`${path}.start`, "必须是对象", "type", issues);
+
+  checkKnownFields(value, path, SWIPE_ARG_FIELDS, strict, issues);
+
+  if (value.start === undefined || value.start === null) {
+    issue(`${path}.start`, "必填字段缺失", "missing", issues);
   } else {
-    checkOptionalPosition(value.start, `${path}.start`, issues);
+    checkOptionalPosition(value.start, `${path}.start`, issues, strict);
   }
-  if (value.end !== undefined && value.end !== null) {
-    checkOptionalPosition(value.end, `${path}.end`, issues);
+
+  if (value.end === null) {
+    // end: null 在 GKD RawSubscriptionParser 会抛 "Expected an object"，无论 strict 真假均拦截。
+    issue(
+      `${path}.end`,
+      "end 不能为 null（GKD 会抛 Expected an object）；省略该键表示原地按压",
+      "value",
+      issues,
+    );
+  } else if (value.end === undefined) {
+    if (strict) {
+      issue(`${path}.end`, "必填字段缺失（本工具生成的滑动规则必须带终点）", "missing", issues);
+    }
+  } else {
+    checkOptionalPosition(value.end, `${path}.end`, issues, strict);
   }
-  checkOptionalInteger(value.duration, `${path}.duration`, issues);
+
+  checkSwipeDuration(value.duration, `${path}.duration`, issues, strict);
+}
+
+function checkSwipeDuration(
+  value: unknown,
+  path: string,
+  issues: GkdRuleValidationIssue[],
+  strict: boolean,
+): void {
+  if (value === undefined || value === null) {
+    issue(path, "必填字段缺失：duration 必须是正整数", "missing", issues);
+    return;
+  }
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      issue(path, "必须是正整数（> 0）", "value", issues);
+    }
+    return;
+  }
+  if (typeof value === "string" && !strict) {
+    // 非 strict 兼容外部订阅的纯正整数字符串（如 "300"）。
+    if (!/^[0-9]+$/.test(value) || Number(value) <= 0) {
+      issue(path, "必须是正整数或纯正整数字符串", "value", issues);
+    }
+    return;
+  }
+  issue(path, "必须是正整数（> 0）", "value", issues);
 }
 
 function readStringList(value: unknown): string[] | null {

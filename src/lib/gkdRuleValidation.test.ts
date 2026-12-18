@@ -178,3 +178,303 @@ describe("gkd rule runtime validation", () => {
     expect(actionIssues[0].code).toBe("type");
   });
 });
+
+function buildApp(
+  groupExtra: Record<string, unknown>,
+  rules: Array<Record<string, unknown>>,
+): Record<string, unknown> {
+  return {
+    id: "com.demo",
+    name: "Demo",
+    groups: [{ key: 0, name: "g", ...groupExtra, rules }],
+  };
+}
+
+function strictValidate(app: Record<string, unknown>) {
+  return validateAppRuleDraft(app, { strict: true, validateSelectors: false });
+}
+
+function looseValidate(app: Record<string, unknown>) {
+  return validateAppRuleDraft(app, { strict: false, validateSelectors: false });
+}
+
+function hasIssue(
+  validation: { issues: Array<{ path: string; code: string }> },
+  path: string,
+  code?: string,
+): boolean {
+  return validation.issues.some(
+    (item) => item.path === path && (code === undefined || item.code === code),
+  );
+}
+
+const validSwipeArg = {
+  start: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+  end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+  duration: 280,
+};
+
+describe("swipe rule strict validation", () => {
+  it("accepts a complete swipe rule", () => {
+    const validation = strictValidate(
+      buildApp({}, [{ key: 0, action: "swipe", matches: ['[vid="skip"]'], swipeArg: validSwipeArg }]),
+    );
+    expect(validation.valid).toBe(true);
+  });
+
+  it("rejects a swipe rule without swipeArg", () => {
+    const validation = strictValidate(
+      buildApp({}, [{ key: 0, action: "swipe", matches: ['[vid="skip"]'] }]),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].rules[0].swipeArg", "missing")).toBe(true);
+  });
+
+  it("rejects a swipe rule missing end", () => {
+    const validation = strictValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "100", y: "100" }, duration: 280 },
+      }]),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].rules[0].swipeArg.end", "missing")).toBe(true);
+  });
+
+  it("rejects end: null", () => {
+    const validation = strictValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "100", y: "100" }, end: null, duration: 280 },
+      }]),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].rules[0].swipeArg.end", "value")).toBe(true);
+  });
+
+  it("rejects a null coordinate key inside a Position", () => {
+    const validation = strictValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: {
+          start: { left: null, top: "5" },
+          end: { x: "1", y: "1" },
+          duration: 280,
+        },
+      }]),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].rules[0].swipeArg.start.left", "value")).toBe(true);
+  });
+
+  it("rejects missing, zero and negative duration", () => {
+    const missing = strictValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "1", y: "1" }, end: { x: "2", y: "2" } },
+      }]),
+    );
+    expect(hasIssue(missing, "app.groups[0].rules[0].swipeArg.duration", "missing")).toBe(true);
+
+    const zero = strictValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "1", y: "1" }, end: { x: "2", y: "2" }, duration: 0 },
+      }]),
+    );
+    expect(hasIssue(zero, "app.groups[0].rules[0].swipeArg.duration", "value")).toBe(true);
+
+    const negative = strictValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "1", y: "1" }, end: { x: "2", y: "2" }, duration: -100 },
+      }]),
+    );
+    expect(hasIssue(negative, "app.groups[0].rules[0].swipeArg.duration", "value")).toBe(true);
+  });
+
+  it("rejects a Position missing a single axis", () => {
+    const validation = strictValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "100" }, end: { x: "1", y: "1" }, duration: 280 },
+      }]),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].rules[0].swipeArg.start", "missing")).toBe(true);
+  });
+
+  it("rejects a swipe rule that also carries position", () => {
+    const validation = strictValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: validSwipeArg,
+        position: { x: "1", y: "1" },
+      }]),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].rules[0].position", "value")).toBe(true);
+  });
+
+  it("rejects swipeArg without an explicit action", () => {
+    const validation = strictValidate(
+      buildApp({}, [{ key: 0, matches: ['[vid="skip"]'], swipeArg: validSwipeArg }]),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].rules[0].action", "value")).toBe(true);
+  });
+
+  it("rejects ^ and min() expressions in swipeArg coordinates", () => {
+    const pow = strictValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "100 ^ 2", y: "100" }, end: { x: "1", y: "1" }, duration: 280 },
+      }]),
+    );
+    expect(hasIssue(pow, "app.groups[0].rules[0].swipeArg.start.x", "value")).toBe(true);
+
+    const fn = strictValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "min(1,2)", y: "100" }, end: { x: "1", y: "1" }, duration: 280 },
+      }]),
+    );
+    expect(hasIssue(fn, "app.groups[0].rules[0].swipeArg.start.x", "value")).toBe(true);
+  });
+
+  it("rejects hallucinated swipeArg subkeys such as startX", () => {
+    const validation = strictValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "1", y: "1" }, end: { x: "2", y: "2" }, duration: 100, startX: 5 },
+      }]),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].rules[0].swipeArg.startX", "unknown-field")).toBe(true);
+  });
+});
+
+describe("swipe rule non-strict (external subscription) validation", () => {
+  it("accepts group-level inherited swipeArg", () => {
+    const validation = looseValidate(
+      buildApp(
+        {
+          action: "swipe",
+          swipeArg: {
+            start: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+            end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+            duration: 280,
+          },
+        },
+        [{ key: 0, matches: ['[vid="skip"]'] }],
+      ),
+    );
+    expect(validation.valid).toBe(true);
+  });
+
+  it("accepts an omitted end as a press-only rule", () => {
+    const validation = looseValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "100", y: "200" }, duration: 100 },
+      }]),
+    );
+    expect(validation.valid).toBe(true);
+  });
+
+  it("accepts swipeArg without an explicit action", () => {
+    const validation = looseValidate(
+      buildApp({}, [{ key: 0, matches: ['[vid="skip"]'], swipeArg: validSwipeArg }]),
+    );
+    expect(validation.valid).toBe(true);
+  });
+
+  it("still rejects null coordinate keys", () => {
+    const validation = looseValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: {
+          start: { left: null, top: "5" },
+          end: { x: "1", y: "1" },
+          duration: 100,
+        },
+      }]),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].rules[0].swipeArg.start.left", "value")).toBe(true);
+  });
+
+  it("still rejects duration <= 0", () => {
+    const validation = looseValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "1", y: "1" }, end: { x: "2", y: "2" }, duration: 0 },
+      }]),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].rules[0].swipeArg.duration", "value")).toBe(true);
+  });
+
+  it("still rejects ^ and min() expressions", () => {
+    const pow = looseValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "100 ^ 2", y: "100" }, end: { x: "1", y: "1" }, duration: 100 },
+      }]),
+    );
+    expect(hasIssue(pow, "app.groups[0].rules[0].swipeArg.start.x", "value")).toBe(true);
+
+    const fn = looseValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "min(1,2)", y: "100" }, end: { x: "1", y: "1" }, duration: 100 },
+      }]),
+    );
+    expect(hasIssue(fn, "app.groups[0].rules[0].swipeArg.start.x", "value")).toBe(true);
+  });
+
+  it("still rejects a Position missing a single axis", () => {
+    const validation = looseValidate(
+      buildApp({}, [{
+        key: 0,
+        action: "swipe",
+        matches: ['[vid="skip"]'],
+        swipeArg: { start: { x: "100" }, end: { x: "1", y: "1" }, duration: 100 },
+      }]),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].rules[0].swipeArg.start", "missing")).toBe(true);
+  });
+});

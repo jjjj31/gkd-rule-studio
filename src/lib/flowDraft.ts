@@ -8,7 +8,12 @@ import type { NormalizedSnapshotNode } from "../types/gkdSnapshot";
 import JSON5 from "json5";
 import type { AppRuleDraft, RuleDraft } from "../types/ruleDraft";
 import type { FlowDraftInput, FlowRuleStep } from "../types/flowDraft";
-import { AI_RULE_OUTPUT_CONTRACT, AI_RULE_OUTPUT_EXAMPLE } from "./aiRuleContract";
+import {
+  AI_RULE_OUTPUT_CONTRACT,
+  AI_RULE_OUTPUT_EXAMPLE,
+  AI_SWIPE_RULE_CONTRACT,
+  AI_SWIPE_RULE_EXAMPLE,
+} from "./aiRuleContract";
 import { isDynamicActivityId } from "./countdownText";
 import {
   GKD_RULE_SELF_CHECK,
@@ -70,6 +75,10 @@ export function buildFlowHelpPrompt(input: FlowHelpPromptInput): string {
   const includeNodeTrees = input.includeNodeTrees ?? true;
   const isBuiltin = input.audience === "builtin";
   const appIds = Array.from(new Set(input.steps.map((step) => step.snapshot.appId)));
+  const hasSwipeStep = input.steps.some((step) => step.ruleSettings.action === "swipe");
+  const allSwipe =
+    input.steps.length > 0 &&
+    input.steps.every((step) => step.ruleSettings.action === "swipe");
   const lines = [
     "你是 GKD 规则专家。请根据下面的多快照流程信息生成完整的多步骤 GKD 规则。",
     "这是一份求助 prompt：用户已经在本地选好了多个快照、步骤顺序和目标节点，你需要把这些信息合成为可用规则。",
@@ -87,7 +96,13 @@ export function buildFlowHelpPrompt(input: FlowHelpPromptInput): string {
     "- 步骤备注和延迟说明只作为判断上下文，不要生成 GKD 不支持的字段。",
     "- 避免点击下载、安装、打开、查看详情、广告热区等危险 CTA。",
     "- 特别注意流氓广告/广告 SDK：资源名含 shade/mask/hotArea/click_area/ad_click/splash_click 的节点通常是遮罩或广告热区，即使同时含 skip/close 也不要当成首选点击目标；优先找真实跳过按钮/布局，例如 *_skip_ll、*_skip_btn、tv_ad_skip。",
-    "- pickedNode 是用户选中的目标区域，不是可以随意跳过的参考；第一条候选必须命中每步 pickedNode 本身、与它矩形重合的视觉摞或安全 clickable 父容器（禁止跳到同屏标题、兄弟 CTA 或无关关闭图标）。同时注意用户点击只是手指常点的大概区域，同一可视区域可能有多个节点（视觉摞、父子层、遮罩层与真实按钮层），在同一目标区域内不要把当前 pickedNode 当成唯一正确目标，必须结合每一步的节点树、bounds、clickable、id/vid/text、父子关系判断安全可点击层（无安全可点击父容器时改用 action: \"clickCenter\"）。",
+    ...(allSwipe
+      ? [
+          "- 本流程包含滑动步骤：触发节点只用于识别何时触发，不需要 clickable=true；请按 GKD v1.13+ 契约输出 action: \"swipe\" 与 swipeArg，不要把滑动改写成 clickCenter，也不要为了可点击强行用 @ 抬升外层容器。",
+        ]
+      : [
+          "- pickedNode 是用户选中的目标区域，不是可以随意跳过的参考；第一条候选必须命中每步 pickedNode 本身、与它矩形重合的视觉摞或安全 clickable 父容器（禁止跳到同屏标题、兄弟 CTA 或无关关闭图标）。同时注意用户点击只是手指常点的大概区域，同一可视区域可能有多个节点（视觉摞、父子层、遮罩层与真实按钮层），在同一目标区域内不要把当前 pickedNode 当成唯一正确目标，必须结合每一步的节点树、bounds、clickable、id/vid/text、父子关系判断安全可点击层（无安全可点击父容器时改用 action: \"clickCenter\"）。",
+        ]),
     "- fastQuery: true 严苛约束：仅当规则中每条 selector 最右侧匹配单元都包含精确 id/vid 或非正则 text，且 id/vid/text 必须位于最右侧节点首个独立 [...] 中，不与其它属性用 && 混写（如 [vid=\"x\"][clickable=true] 支持，但 [clickable=true][vid=\"x\"] 和 [vid=\"x\" && clickable=true] 均不支持 fastQuery），且目标不在 WebView 内时才开启；纯 desc、无字图标、纯类名/宽高结构、或最右侧节点无 id/vid/text 必须省略 fastQuery 或设为 false。",
     "- 严禁默认添加 actionDelay；测试版 A/B 默认立即点击，仅在倒计时刚出现不可点、过渡动画未就绪或已触发未关闭时，才在测试版 C 按需测试 actionDelay。",
     "- 禁止编造 vid/id 或把 id 改写成 vid；禁止写死 left/top/right/bottom 固定像素坐标；禁止把带动态数字/匿名后缀的 activityId 写死进 activityIds；多分支用 anyMatches，不要写顶层逗号。",
@@ -104,16 +119,26 @@ export function buildFlowHelpPrompt(input: FlowHelpPromptInput): string {
           "6. 代码块之后附上“测试反馈格式”，要求用户反馈测试版编号、每一步是否触发、是否进入下一步、是否误触、失败在哪个 Activity 等信息。",
         ]),
     `${isBuiltin ? "6" : "7"}. 不要输出节点树复述、不要输出无关长解释。不要加多个代码块——只允许一个 \`\`\`json5 块。`,
-    ...(isBuiltin
-      ? [""]
-      : [
+    ...(hasSwipeStep
+      ? [
+          ...(isBuiltin ? [] : ["", AI_RULE_OUTPUT_CONTRACT]),
           "",
-          AI_RULE_OUTPUT_CONTRACT,
+          AI_SWIPE_RULE_CONTRACT,
           "",
-          "完整 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：",
-          AI_RULE_OUTPUT_EXAMPLE,
+          "标准滑动 JSON5 示例（只学习滑动字段结构，不要照抄 appId/selector）：",
+          AI_SWIPE_RULE_EXAMPLE,
           "",
-        ]),
+        ]
+      : isBuiltin
+        ? [""]
+        : [
+            "",
+            AI_RULE_OUTPUT_CONTRACT,
+            "",
+            "完整 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：",
+            AI_RULE_OUTPUT_EXAMPLE,
+            "",
+          ]),
     "流程信息：",
     `- flowName: ${flowName}`,
     `- flowDesc: ${input.flowDesc?.trim() || "-"}`,
@@ -134,7 +159,7 @@ export function buildFlowHelpPrompt(input: FlowHelpPromptInput): string {
     );
   });
 
-  if (!isBuiltin) {
+  if (!isBuiltin && !allSwipe) {
     lines.push(...GKD_RULE_SELF_CHECK);
   }
 
@@ -192,6 +217,7 @@ function formatStepForPrompt(
 ): string[] {
   const pickResult = step.pickResult;
   const stepTitle = step.title.trim() || `步骤 ${index + 1}`;
+  const stepSwipe = step.ruleSettings.action === "swipe";
   const lines = [
     `步骤 ${index + 1}：${stepTitle}`,
     `- note: ${step.note.trim() || "-"}`,
@@ -222,7 +248,11 @@ function formatStepForPrompt(
     const { visualStackNodes, safeClickableTarget, unsafeClickableCandidate } =
       analyzeClickableTarget(step.snapshot, pickResult);
 
-    if (!pickedNode.attr.clickable) {
+    if (stepSwipe) {
+      lines.push(
+        `  【滑动规则】本步为滑动步骤，触发节点 #${pickedNode.id} 仅用于识别触发时机，不需要 clickable=true；请勿强行用 @ 抬升或改为 clickCenter，并务必带 [visibleToUser=true]。`,
+      );
+    } else if (!pickedNode.attr.clickable) {
       if (safeClickableTarget) {
         const hint = formatClickTargetHint(pickedNode);
         const descNote = hint.usesDesc

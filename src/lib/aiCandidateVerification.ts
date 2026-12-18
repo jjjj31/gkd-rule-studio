@@ -4,7 +4,12 @@ import type {
   NormalizedSnapshotNode,
   ParsedGkdSnapshot,
 } from "../types/gkdSnapshot";
-import type { AppRuleDraft, RuleDraft } from "../types/ruleDraft";
+import type {
+  AppRuleDraft,
+  GkdPosition,
+  GkdSwipeArg,
+  RuleDraft,
+} from "../types/ruleDraft";
 import {
   isDynamicActivityId,
   isDynamicCountdownText,
@@ -13,6 +18,8 @@ import {
 import { canSelectorFastQuery } from "./selectorAdapter";
 import { validateAppRuleAgainstSnapshot } from "./selectorMatcher";
 import { buildVisualTargetIds, findSafeClickableAncestor } from "./visualTarget";
+import { normalizeSwipeArgForCompare } from "./swipeExpression";
+import { evaluateSwipeGuardrails } from "./swipeGuardrails";
 
 export type AiVerificationFailureCode =
   | "app_mismatch"
@@ -24,7 +31,8 @@ export type AiVerificationFailureCode =
   | "zero_hit"
   | "unsatisfied_condition"
   | "multi_hit"
-  | "wrong_target";
+  | "wrong_target"
+  | "swipe_invalid";
 
 export interface AiVerifiedNode {
   id: number;
@@ -100,6 +108,48 @@ const NEGATIVE_DISMISS_GUARD_RE =
 
 const NON_CLICK_ACTIONS = new Set(["back", "swipe", "none"]);
 const CENTER_CLICK_ACTIONS = new Set(["clickCenter", "longClickCenter"]);
+
+/** 规则有效动作：规则级优先，缺省时继承规则组级。 */
+function getEffectiveAction(
+  group: AppRuleDraft["groups"][number],
+  rule: RuleDraft,
+): string | undefined {
+  return rule.action !== undefined ? rule.action : group.action;
+}
+
+/** 规则有效 swipeArg：规则级优先，缺省时继承规则组级。 */
+function getEffectiveSwipeArg(
+  group: AppRuleDraft["groups"][number],
+  rule: RuleDraft,
+): GkdSwipeArg | undefined {
+  return rule.swipeArg !== undefined ? rule.swipeArg : group.swipeArg;
+}
+
+/** 规则有效 position：规则级优先，缺省时继承规则组级。 */
+function getEffectivePosition(
+  group: AppRuleDraft["groups"][number],
+  rule: RuleDraft,
+): GkdPosition | undefined {
+  return rule.position !== undefined ? rule.position : group.position;
+}
+
+/** 是否为滑动规则（显式 action: swipe 或携带 swipeArg）。 */
+function isEffectiveSwipeRule(
+  group: AppRuleDraft["groups"][number],
+  rule: RuleDraft,
+): boolean {
+  return (
+    getEffectiveAction(group, rule) === "swipe" ||
+    getEffectiveSwipeArg(group, rule) !== undefined
+  );
+}
+
+/** 候选是否包含滑动规则（用于条件生成滑动修复提示）。 */
+function candidateHasSwipeRule(candidate: AiRuleCandidate): boolean {
+  return candidate.app.groups.some((group) =>
+    group.rules.some((rule) => isEffectiveSwipeRule(group, rule)),
+  );
+}
 
 /**
  * 本地验证 AI 候选。命中判断只使用 selector 本身，不带 activity/version 范围；
@@ -412,8 +462,45 @@ function verifyRule({
     );
   }
 
+  // 滑动规则专属静态验靶：缺 swipeArg / 混带 position / 轨迹求值失败或越界 → 硬失败；
+  // 软风险（写死像素、落边缘手势区、距离过短、极端时长、缺 visibleToUser、冷却过短等）只进诊断，不强制重跑。
+  if (isEffectiveSwipeRule(group, rule)) {
+    const effectiveAction = getEffectiveAction(group, rule);
+    const effectiveSwipeArg = getEffectiveSwipeArg(group, rule);
+    const effectivePosition = getEffectivePosition(group, rule);
+    if (
+      effectiveAction === "swipe" &&
+      (effectiveSwipeArg === undefined || effectiveSwipeArg === null)
+    ) {
+      failureCodes.add("swipe_invalid");
+      diagnostics.push(
+        "滑动规则 action: swipe 缺少 swipeArg，必须在规则级提供 start/end/duration。",
+      );
+    }
+    if (effectivePosition !== undefined && effectivePosition !== null) {
+      failureCodes.add("swipe_invalid");
+      diagnostics.push("滑动规则不能同时携带 position 坐标，请移除 position。");
+    }
+    if (effectiveSwipeArg) {
+      const report = evaluateSwipeGuardrails({
+        swipeArg: effectiveSwipeArg,
+        snapshot,
+        triggerNode: pickedNode,
+        rule,
+        group,
+      });
+      for (const hardError of report.hardErrors) {
+        failureCodes.add("swipe_invalid");
+        diagnostics.push(`滑动轨迹静态校验失败：${hardError}`);
+      }
+      for (const warning of report.softWarnings) {
+        diagnostics.push(`滑动风险：${warning.label}（${warning.reason}）`);
+      }
+    }
+  }
+
   const status: AiRuleVerification["status"] =
-    failureCodes.has("invalid_selector")
+    failureCodes.has("invalid_selector") || failureCodes.has("swipe_invalid")
       ? "fail"
       : pickedNode === null
         ? "unknown"
@@ -1515,11 +1602,42 @@ export function assessAiAutoRepairNeed(
   let flaggedDynamicActivity = false;
   let flaggedFastQuery = false;
   let flaggedMissingAnchor = false;
+  let flaggedSwipeNoArg = false;
+  let flaggedSwipePosition = false;
+  let flaggedSwipeHard = false;
 
   for (const entry of entries) {
-    const action = entry.rule.action;
+    const action = getEffectiveAction(entry.group, entry.rule);
     const isNonClickAction = Boolean(action && NON_CLICK_ACTIONS.has(action));
     const isCenterClick = Boolean(action && CENTER_CLICK_ACTIONS.has(action));
+
+    if (isEffectiveSwipeRule(entry.group, entry.rule)) {
+      const effectiveSwipeArg = getEffectiveSwipeArg(entry.group, entry.rule);
+      const effectivePosition = getEffectivePosition(entry.group, entry.rule);
+      if (!flaggedSwipeNoArg && action === "swipe" && !effectiveSwipeArg) {
+        flaggedSwipeNoArg = true;
+        reasons.push(
+          "滑动规则 action: swipe 缺少 swipeArg，必须补全 start/end（无 null 键）与正整数 duration",
+        );
+      }
+      if (!flaggedSwipePosition && effectivePosition !== undefined && effectivePosition !== null) {
+        flaggedSwipePosition = true;
+        reasons.push("滑动规则混带 position 坐标，必须移除 position（滑动与坐标点击互斥）");
+      }
+      if (!flaggedSwipeHard && effectiveSwipeArg) {
+        const report = evaluateSwipeGuardrails({
+          swipeArg: effectiveSwipeArg,
+          snapshot,
+          triggerNode: entry.primaryHitNode,
+          rule: entry.rule,
+          group: entry.group,
+        });
+        if (report.hardErrors.length > 0) {
+          flaggedSwipeHard = true;
+          reasons.push(`滑动轨迹静态校验失败：${report.hardErrors.join("；")}`);
+        }
+      }
+    }
 
     if (!flaggedCoords && hasHardcodedPositionAttrs(entry.allMatches)) {
       flaggedCoords = true;
@@ -1624,6 +1742,7 @@ export function buildAiStaticFailurePrompt(
     machineHint?: {
       matches: string[];
       action?: string;
+      swipeArg?: GkdSwipeArg;
     } | null;
     audience?: "external" | "builtin";
     options?: AiCandidateVerificationOptions;
@@ -1642,6 +1761,7 @@ export function buildAiStaticFailurePrompt(
   const allowActionDelay = Boolean(
     options?.allowActionDelay ?? input.options?.allowActionDelay,
   );
+  const involvesSwipe = candidates.some((candidate) => candidateHasSwipeRule(candidate));
   const lines: string[] = [
     "你上一轮生成的 GKD 规则测试版未能通过本地静态快照验证或稳定性体检，具体失败诊断如下：",
     "",
@@ -1751,7 +1871,8 @@ export function buildAiStaticFailurePrompt(
         );
       }
       const isNonClickAction = Boolean(
-        entry.rule.action && NON_CLICK_ACTIONS.has(entry.rule.action),
+        getEffectiveAction(entry.group, entry.rule) &&
+          NON_CLICK_ACTIONS.has(getEffectiveAction(entry.group, entry.rule) as string),
       );
       if (
         !isNonClickAction &&
@@ -1768,6 +1889,34 @@ export function buildAiStaticFailurePrompt(
         lines.push(
           `- ${rulePrefix}遮罩/热区禁忌: 命中节点面积占比 >35% 或含 shade/mask/hotArea/click_area 等热区词，严禁点击外层遮罩/热区！`,
         );
+      }
+      if (isEffectiveSwipeRule(entry.group, entry.rule)) {
+        const effSwipeArg = getEffectiveSwipeArg(entry.group, entry.rule);
+        const effPosition = getEffectivePosition(entry.group, entry.rule);
+        const effAction = getEffectiveAction(entry.group, entry.rule);
+        const swipeReasons: string[] = [];
+        if (effAction === "swipe" && !effSwipeArg) {
+          swipeReasons.push("缺少 swipeArg（必须补 start/end 与正整数 duration）");
+        }
+        if (effPosition !== undefined && effPosition !== null) {
+          swipeReasons.push("混带 position（滑动规则禁止 position）");
+        }
+        if (effSwipeArg) {
+          const report = evaluateSwipeGuardrails({
+            swipeArg: effSwipeArg,
+            snapshot,
+            triggerNode: entry.primaryHitNode,
+            rule: entry.rule,
+            group: entry.group,
+          });
+          swipeReasons.push(...report.hardErrors);
+        }
+        lines.push(
+          `- ${rulePrefix}滑动修复指导（GKD v1.13+）: ${swipeReasons.join("；") || "按参考 swipeArg 修正起终点/方向/时长，触发节点无需 clickable，不要改成 clickCenter 或强行 @ 抬升。"}`,
+        );
+        if (effSwipeArg) {
+          lines.push(`- ${rulePrefix}参考当前 swipeArg: ${JSON.stringify(effSwipeArg)}`);
+        }
       }
     }
     lines.push("");
@@ -1792,15 +1941,19 @@ export function buildAiStaticFailurePrompt(
   if (machineHint && machineHint.matches.length > 0) {
     lines.push(
       "可运行的本地结构化参考基线（已通过本快照命中校验，可在此基础上补充多分支或兄弟防误触，不要退化为坐标定位）：",
-      `- matches: ${JSON.stringify(machineHint.matches)}${machineHint.action ? ` | action: ${machineHint.action}` : ""}`,
+      `- matches: ${JSON.stringify(machineHint.matches)}${machineHint.action ? ` | action: ${machineHint.action}` : ""}${machineHint.swipeArg ? ` | swipeArg: ${JSON.stringify(machineHint.swipeArg)}` : ""}`,
       "",
     );
   }
 
+  const swipeRepairInstruction =
+    "2. 滑动规则必须显式 action: \"swipe\" 且不混带 position，提供 swipeArg.start/end（横纵轴各至少一项、无 null 键）与正整数 duration；坐标只能用 left/top/right/bottom/width/height/screenWidth/screenHeight/random 的四则表达式，禁止 ^、函数、隐式乘法与写死像素常量，并带 [visibleToUser=true] 防狂滑。";
+  const clickRepairInstruction =
+    "2. 若目标文本节点的 clickable=false，必须在可点击父容器前加 @，例如 @[clickable=true] > [text=\"...\"]；若无安全 clickable=true 祖先则必须设置 action: \"clickCenter\"。";
   lines.push(
     "请根据上述具体诊断重新生成 2-3 个符合 JSON5 规范的候选规则：",
     "1. 严格使用快照中真实存在的属性，严禁编造 vid；树中只有 id= 的必须写 [id=\"...\"]。",
-    "2. 若目标文本节点的 clickable=false，必须在可点击父容器前加 @，例如 @[clickable=true] > [text=\"...\"]；若无安全 clickable=true 祖先则必须设置 action: \"clickCenter\"。",
+    involvesSwipe ? swipeRepairInstruction : clickRepairInstruction,
     "3. 禁止使用 left=/top=/right=/bottom= 坐标、动态倒计时数字、动态 activityIds 或点击正向 CTA；多文案锚点请写成 matches 多段数组（前段写上下文锚点、最后一段写点击目标），不要用连续空格串联。",
     audience === "builtin"
       ? "4. 只返回一个单一 JSON5 对象：{ candidates: [...] }，不要输出 Markdown 解释或测试反馈格式。"
@@ -1817,6 +1970,9 @@ function candidateCoreFingerprint(candidate: AiRuleCandidate): string {
     matchRoot: group.matchRoot ?? null,
     activityIds: group.activityIds ?? null,
     excludeActivityIds: group.excludeActivityIds ?? null,
+    action: group.action ?? null,
+    swipeArg: normalizeSwipeArgForCompare(group.swipeArg ?? null),
+    position: normalizeSwipeArgForCompare(group.position ?? null),
     actionDelay:
       (group as { actionDelay?: number }).actionDelay ??
       (group as { delay?: number }).delay ??
@@ -1828,6 +1984,8 @@ function candidateCoreFingerprint(candidate: AiRuleCandidate): string {
       excludeMatches: rule.excludeMatches ?? [],
       excludeAllMatches: rule.excludeAllMatches ?? [],
       action: rule.action ?? null,
+      swipeArg: normalizeSwipeArgForCompare(rule.swipeArg ?? null),
+      position: normalizeSwipeArgForCompare(rule.position ?? null),
       actionDelay: rule.actionDelay ?? (rule as { delay?: number }).delay ?? null,
       fastQuery: rule.fastQuery ?? null,
       matchRoot: rule.matchRoot ?? null,
@@ -1842,7 +2000,7 @@ function candidateCoreFingerprint(candidate: AiRuleCandidate): string {
   });
 }
 
-function deduplicateCandidatesByRule(
+export function deduplicateCandidatesByRule(
   candidates: AiRuleCandidate[],
 ): AiRuleCandidate[] {
   const seenFingerprints = new Set<string>();
@@ -1872,7 +2030,7 @@ export async function runAiAutoRepairLoop(
     snapshot: ParsedGkdSnapshot;
     pickedNode: NormalizedSnapshotNode | null;
     initialCandidates: AiRuleCandidate[];
-    machineHint?: { matches: string[]; action?: string } | null;
+    machineHint?: { matches: string[]; action?: string; swipeArg?: GkdSwipeArg } | null;
     maxRepairRounds?: number;
     requestRepairCandidates: (failurePrompt: string) => Promise<AiRuleCandidate[]>;
     options?: AiCandidateVerificationOptions;
@@ -2064,11 +2222,31 @@ function executionReadinessAdjustment(
 
   let rulesWithSelectors = 0;
   let rulesWithAnchor = 0;
+  const appliedSwipeWarnings = new Set<string>();
 
   for (const entry of entries) {
-    const action = entry.rule.action;
+    const action = getEffectiveAction(entry.group, entry.rule);
     const isNonClickAction = Boolean(action && NON_CLICK_ACTIONS.has(action));
     const isCenterClick = Boolean(action && CENTER_CLICK_ACTIONS.has(action));
+
+    // 滑动轨迹软风险（写死像素、落边缘手势区、距离过短、极端时长、缺 visibleToUser、冷却过短等）合入评分调整。
+    if (isEffectiveSwipeRule(entry.group, entry.rule)) {
+      const effectiveSwipeArg = getEffectiveSwipeArg(entry.group, entry.rule);
+      if (effectiveSwipeArg) {
+        const report = evaluateSwipeGuardrails({
+          swipeArg: effectiveSwipeArg,
+          snapshot,
+          triggerNode: entry.primaryHitNode,
+          rule: entry.rule,
+          group: entry.group,
+        });
+        for (const warning of report.softWarnings) {
+          if (appliedSwipeWarnings.has(warning.code)) continue;
+          appliedSwipeWarnings.add(warning.code);
+          delta += warning.penalty;
+        }
+      }
+    }
 
     // 1. 实际点击目标（hitNodes[0]）clickable=false 检查，豁免 clickCenter/longClickCenter/back/swipe/none
     if (

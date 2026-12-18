@@ -405,6 +405,80 @@ describe("test subscription draft", () => {
     expect(cleared.importedRules[0].matches).toEqual(['[vid="skip"]', '[text^="跳过"]']);
     expect(wasSelectorImported(cleared, ['[vid="skip"]', '[text^="跳过"]'])).toBe(true);
   });
+
+  it("does not treat the same selector with a different action or swipe direction as already imported", () => {
+    const swipeArgUp = {
+      start: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+      end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+      duration: 280,
+    };
+    const swipeArgDown = {
+      start: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+      end: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+      duration: 280,
+    };
+    const draft = addAppDraftToTestSubscription(createEmptyTestSubscription(), {
+      id: "com.demo",
+      name: "Demo",
+      groups: [{
+        key: 0,
+        name: "信息流滑动",
+        rules: [{ key: 0, matches: ['[vid="feed"]'], action: "swipe", swipeArg: swipeArgUp }],
+      }],
+    });
+    const imported = markImportedAndClearBuffer(draft, 1);
+    const matches = ['[vid="feed"]'];
+
+    expect(wasSelectorImported(imported, matches, { action: "swipe", swipeArg: swipeArgUp })).toBe(true);
+    expect(wasSelectorImported(imported, matches, { action: "swipe", swipeArg: swipeArgDown })).toBe(false);
+    expect(wasSelectorImported(imported, matches, { action: "click" })).toBe(false);
+    // 默认点击规则（省略 action）不得被同 selector 的滑动规则误判为已导入。
+    expect(wasSelectorImported(imported, matches)).toBe(false);
+
+    // 导入默认点击规则后，仅传 matches 仍可命中（保持向后兼容）。
+    const clickDraft = addAppDraftToTestSubscription(imported, {
+      id: "com.demo",
+      name: "Demo",
+      groups: [{
+        key: 0,
+        name: "点击规则",
+        rules: [{ key: 0, matches: ['[vid="feed"]'] }],
+      }],
+    });
+    const clickImported = markImportedAndClearBuffer(clickDraft, 2);
+    expect(wasSelectorImported(clickImported, matches)).toBe(true);
+    expect(wasSelectorImported(clickImported, matches, { action: "swipe", swipeArg: swipeArgUp })).toBe(true);
+    expect(wasSelectorImported(clickImported, matches, { action: "swipe", swipeArg: swipeArgDown })).toBe(false);
+  });
+
+  it("does not merge same-name groups whose group-level swipeArg differs", () => {
+    const swipeArgUp = {
+      start: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+      end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+      duration: 280,
+    };
+    const swipeArgDown = {
+      start: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+      end: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+      duration: 280,
+    };
+    const first = addAppDraftToTestSubscription(createEmptyTestSubscription(), {
+      id: "com.demo",
+      name: "Demo",
+      groups: [
+        { key: 0, name: "滑动组", swipeArg: swipeArgUp, rules: [{ key: 0, matches: ['[vid="a"]'] }] },
+      ],
+    });
+    const second = addAppDraftToTestSubscription(first, {
+      id: "com.demo",
+      name: "Demo",
+      groups: [
+        { key: 0, name: "滑动组", swipeArg: swipeArgDown, rules: [{ key: 0, matches: ['[vid="b"]'] }] },
+      ],
+    });
+
+    expect(second.apps[0].groups).toHaveLength(2);
+  });
 });
 
 function appDraft(

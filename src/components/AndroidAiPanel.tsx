@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Bot, ClipboardCopy, Copy, ListChecks, Plus, RefreshCw } from "lucide-react";
 import { verifyAiCandidates, type AiCandidateVerification } from "../lib/aiCandidateVerification";
-import type {
-  AiCandidateFeedback,
-  AiFeedbackResult,
-  AiModelConfig,
-  AiRuleCandidate,
+import {
+  candidateHasSwipeRule,
+  collectCandidateSwipeSummaries,
+  type AiCandidateFeedback,
+  type AiFeedbackResult,
+  type AiModelConfig,
+  type AiRuleCandidate,
 } from "../lib/aiModel";
+import { SWIPE_FEEDBACK_OPTIONS } from "../lib/authoringFeedback";
 import { copyTextToClipboard } from "../lib/clipboard";
 import {
   aiCandidateSourceKey,
@@ -19,12 +22,18 @@ import {
 import { stringifyRuleDraft } from "../lib/ruleDraft";
 import { redactSecrets } from "../lib/secretRedaction";
 import { validateAiCandidateAgainstSnapshot } from "../lib/selectorMatcher";
+import {
+  collectAppDraftSwipeHardErrors,
+  formatSwipeSummary,
+} from "../lib/swipeGuardrails";
 import type { TestSubscriptionDraft } from "../lib/testSubscription";
 import type { ParsedGkdSnapshot } from "../types/gkdSnapshot";
 import {
   collectAiCandidateSelectors,
   formatAiOperationStatus,
+  GKD_SWIPE_TRAJECTORY_HINT,
   isAiCandidateImported,
+  isAiCandidateSwipeTweaked,
   type AiOperation,
   type AiUiMessage,
 } from "./AndroidAiShared";
@@ -57,6 +66,7 @@ export function AndroidAiPanel({
   onImportCandidate,
   onSelectAiCandidate,
   onSendFeedback,
+  onRestoreSwipeCandidate,
 }: {
   config: AiModelConfig;
   canGenerate: boolean;
@@ -86,6 +96,7 @@ export function AndroidAiPanel({
   onImportCandidate: (item: InlineRuleTestItem) => void;
   onSelectAiCandidate: (candidateId: string) => void;
   onSendFeedback: (feedbacks: AiCandidateFeedback[]) => void;
+  onRestoreSwipeCandidate?: (candidateId: string) => void;
 }) {
   const hasConfig = Boolean(
     config.baseURL.trim() && config.apiKey.trim() && config.model.trim(),
@@ -259,6 +270,7 @@ export function AndroidAiPanel({
               onImport={onImportCandidate}
               onMarkTest={onMarkCandidate}
               onSelect={onSelectAiCandidate}
+              onRestoreSwipeCandidate={onRestoreSwipeCandidate}
             />
           ))}
           <AndroidAiBatchFeedbackPanel
@@ -273,7 +285,11 @@ export function AndroidAiPanel({
             onSubmit={onSendFeedback}
           />
         </div>
-      ) : null}
+      ) : (
+        <p className="android-muted">
+          AI 会结合整张截图与控件树自动写规则（适合多特征防误触、滑动轨迹建议）；实测无效时选一下原因还能自动帮你改下一版。
+        </p>
+      )}
     </div>
   );
 }
@@ -291,6 +307,7 @@ export function AndroidAiCandidateCard({
   onMarkTest,
   onImport,
   onSelect,
+  onRestoreSwipeCandidate,
 }: {
   candidate: AiRuleCandidate;
   imported: boolean;
@@ -307,9 +324,18 @@ export function AndroidAiCandidateCard({
   ) => void;
   onImport: (item: InlineRuleTestItem) => void;
   onSelect: (candidateId: string) => void;
+  onRestoreSwipeCandidate?: (candidateId: string) => void;
 }) {
   const selectors = collectAiCandidateSelectors(candidate);
   const [copiedJson5, setCopiedJson5] = useState(false);
+  const swipeSummaries = useMemo(
+    () => collectCandidateSwipeSummaries(candidate),
+    [candidate],
+  );
+  const swipeArg = swipeSummaries[0]?.swipeArg ?? null;
+  const isSwipeCandidate =
+    candidateHasSwipeRule(candidate) || swipeSummaries.length > 0;
+  const swipeTweaked = isAiCandidateSwipeTweaked(candidate);
   const testItem = session
     ? findInlineTestItem(
         inlineTesting,
@@ -344,10 +370,27 @@ export function AndroidAiCandidateCard({
     candidateVerification?.status === "pass" &&
     candidateVerification.allRulesPass;
 
+  const [copyBlockedError, setCopyBlockedError] = useState<string | null>(null);
+  const swipeHardErrors = useMemo(
+    () => collectAppDraftSwipeHardErrors(candidate.app, snapshot, pickedNode),
+    [candidate.app, pickedNode, snapshot],
+  );
+
+  useEffect(() => {
+    if (swipeHardErrors.length === 0 && copyBlockedError) {
+      setCopyBlockedError(null);
+    }
+  }, [copyBlockedError, swipeHardErrors.length]);
+
   async function copyCandidateJson5(
     event: MouseEvent<HTMLButtonElement>,
   ): Promise<void> {
     event.stopPropagation();
+    if (swipeHardErrors.length > 0) {
+      setCopyBlockedError(`无法复制 JSON5：${swipeHardErrors[0]}`);
+      return;
+    }
+    setCopyBlockedError(null);
     await copyTextToClipboard(stringifyRuleDraft(candidate.app));
     setCopiedJson5(true);
     window.setTimeout(() => setCopiedJson5(false), 1300);
@@ -378,6 +421,33 @@ export function AndroidAiCandidateCard({
         {isImported && <em>已导入</em>}
       </div>
       {candidate.risk && <p className="android-ai-risk">{candidate.risk}</p>}
+      {isSwipeCandidate && (
+        <p className="android-ai-swipe-summary">
+          滑动（
+          {swipeArg
+            ? formatSwipeSummary(swipeArg, snapshot, pickedNode)
+            : "缺少轨迹"}
+          ）
+        </p>
+      )}
+      {swipeTweaked && (
+        <div className="android-ai-tweak-row">
+          <span className="swipe-chip swipe-chip-accent">已微调轨迹</span>
+          {onRestoreSwipeCandidate && (
+            <button
+              className="swipe-chip-btn swipe-restore-btn"
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRestoreSwipeCandidate(candidate.id);
+              }}
+              onKeyDown={(event) => event.stopPropagation()}
+            >
+              恢复原轨迹
+            </button>
+          )}
+        </div>
+      )}
       {unparsed.length > 0 ? (
         <p className="android-ai-warning">
           ⚠️ {unparsed.length} 条 selector 本工具无法预览，需人工验证：
@@ -405,6 +475,11 @@ export function AndroidAiCandidateCard({
           <code key={`${candidate.id}-${index}`}>{selector}</code>
         ))}
       </div>
+      {copyBlockedError && (
+        <p className="android-ai-warning" role="alert">
+          {copyBlockedError}
+        </p>
+      )}
       <div className="android-action-row">
         <span className={`inline-test-status status-${testItem?.status ?? "idle"}`}>
           {inlineStatusLabel(testItem?.status ?? "idle")}
@@ -466,10 +541,48 @@ type AiFeedbackDraft = Record<
   string,
   {
     enabled: boolean;
-    result: Exclude<AiFeedbackResult, "success">;
+    result: FeedbackResultDraft;
     note: string;
   }
 >;
+
+type FeedbackResultDraft = Exclude<AiFeedbackResult, "success">;
+
+const CLICK_FEEDBACK_OPTIONS: ReadonlyArray<{
+  value: FeedbackResultDraft;
+  label: string;
+}> = [
+  { value: "not-triggered", label: "未触发" },
+  { value: "triggered-no-close", label: "触发但没关闭" },
+  { value: "mistouch", label: "误触广告" },
+  { value: "other", label: "其他" },
+];
+
+const SWIPE_BATCH_FEEDBACK_OPTIONS: ReadonlyArray<{
+  value: FeedbackResultDraft;
+  label: string;
+}> = SWIPE_FEEDBACK_OPTIONS.map((option) => ({
+  value: option.value as FeedbackResultDraft,
+  label: option.label,
+}));
+
+function feedbackOptionsForCandidate(candidate: AiRuleCandidate) {
+  return candidateHasSwipeRule(candidate)
+    ? SWIPE_BATCH_FEEDBACK_OPTIONS
+    : CLICK_FEEDBACK_OPTIONS;
+}
+
+function normalizeFeedbackResultForCandidate(
+  result: FeedbackResultDraft,
+  isSwipe: boolean,
+): FeedbackResultDraft {
+  if (!isSwipe) return result;
+  if (result === "mistouch") return "swipe-mistouch";
+  if (result === "triggered-no-close") return "swipe-no-effect";
+  return SWIPE_BATCH_FEEDBACK_OPTIONS.some((option) => option.value === result)
+    ? result
+    : "not-triggered";
+}
 
 export function AndroidAiBatchFeedbackPanel({
   actionLabel,
@@ -505,6 +618,7 @@ export function AndroidAiBatchFeedbackPanel({
       const next: AiFeedbackDraft = {};
       for (const candidate of candidates) {
         const existing = base[candidate.id];
+        const isSwipe = candidateHasSwipeRule(candidate);
         const cardStatus = candidateTestStatuses?.[candidate.id];
         const cardMarkedFailed =
           cardStatus === "invalid" ||
@@ -519,9 +633,15 @@ export function AndroidAiBatchFeedbackPanel({
             : existing
               ? existing.enabled || autoEnable
               : autoEnable,
-          result:
-            existing?.result ??
-            (cardStatus === "mistouch" ? "mistouch" : "not-triggered"),
+          result: existing
+            ? normalizeFeedbackResultForCandidate(existing.result, isSwipe)
+            : isSwipe
+              ? cardStatus === "mistouch"
+                ? "swipe-mistouch"
+                : "not-triggered"
+              : cardStatus === "mistouch"
+                ? "mistouch"
+                : "not-triggered",
           note: existing?.note ?? "",
         };
       }
@@ -540,9 +660,15 @@ export function AndroidAiBatchFeedbackPanel({
       } satisfies AiCandidateFeedback;
     })
     .filter((item): item is AiCandidateFeedback => item !== null);
+  const hasSwipeCandidate = candidates.some((candidate) =>
+    candidateHasSwipeRule(candidate),
+  );
 
   return (
     <section className="android-ai-feedback-summary">
+      {hasSwipeCandidate && (
+        <p className="gkd-swipe-hint">{GKD_SWIPE_TRAJECTORY_HINT}</p>
+      )}
       <div className="android-section-title">
         <h2>
           测试反馈汇总
@@ -559,6 +685,7 @@ export function AndroidAiBatchFeedbackPanel({
             result: "not-triggered",
             note: "",
           };
+          const feedbackOptions = feedbackOptionsForCandidate(candidate);
           return (
             <div key={`${sessionKey}:${candidate.id}`} className="android-ai-feedback-row">
               <label className="android-ai-feedback-check">
@@ -594,15 +721,16 @@ export function AndroidAiBatchFeedbackPanel({
                       ...current,
                       [candidate.id]: {
                         ...draft,
-                        result: event.target.value as Exclude<AiFeedbackResult, "success">,
+                        result: event.target.value as FeedbackResultDraft,
                       },
                     }))
                   }
                 >
-                  <option value="not-triggered">未触发</option>
-                  <option value="triggered-no-close">触发但没关闭</option>
-                  <option value="mistouch">误触广告</option>
-                  <option value="other">其他</option>
+                  {feedbackOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
               )}
               <textarea

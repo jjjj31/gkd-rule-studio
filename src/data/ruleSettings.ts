@@ -1,6 +1,7 @@
 /** 规则设置预设：开屏广告、视频内广告、分段滑动、等等。每个预设是一段 RuleSettings，含场景相关的 matchTime/max/cd 等默认值。 */
 import type { ParsedGkdSnapshot } from "../types/gkdSnapshot";
 import type { RuleSettings } from "../types/ruleDraft";
+import { buildPresetSwipeDraft } from "../lib/swipeExpression";
 
 export const RULE_ACTION_NAMES: Record<string, string> = {
   click: "点击", clickNode: "点击节点", clickCenter: "点击中心坐标",
@@ -23,6 +24,8 @@ export interface RuleSettingsPreset {
   shortLabel: string;
   description: string;
   detail: string;
+  /** 动作模式：默认缺失视为 "click"，滑动场景显式标 "swipe"，供顶部模式过滤使用。 */
+  mode?: "click" | "swipe";
   build: (snapshot: ParsedGkdSnapshot | null) => RuleSettings;
 }
 
@@ -171,4 +174,74 @@ export const RULE_SETTINGS_PRESETS: RuleSettingsPreset[] = [
       resetMatch: "",
     }),
   },
+  {
+    id: "swipe-feed",
+    mode: "swipe",
+    label: "短视频/信息流自动划走",
+    shortLabel: "信息流划走",
+    description: "识别短视频/信息流里的广告特征节点后，按屏幕比例上滑划走。",
+    detail:
+      "适合短视频、信息流里的广告卡片/「广告」标签。锁定当前 activityIds，按屏幕从 72% 上滑到 28%，actionCd=1200 防连滑，不设 actionMaximum/matchTime。",
+    build: (snapshot) => ({
+      groupName: "信息流滑动跳过",
+      activityIds: snapshot?.activityId ?? "",
+      action: "swipe",
+      actionDelay: 200,
+      actionCd: 1200,
+      actionMaximum: null,
+      matchTime: null,
+      resetMatch: "",
+      swipeDraft: buildPresetSwipeDraft("up", "screen", 280),
+    }),
+  },
+  {
+    id: "swipe-card",
+    mode: "swipe",
+    label: "卡片/横幅侧滑关闭",
+    shortLabel: "卡片侧滑",
+    description: "在卡片/横幅触发节点自身边界内右滑关闭，可一键改左/下滑。",
+    detail:
+      "适合列表广告卡片、系统通知、底部横幅等局部容器。按节点从 18% 右滑到 82%，actionDelay=300、actionCd=1200 防连滑，不设 actionMaximum/matchTime。",
+    build: (snapshot) => ({
+      groupName: "局部卡片侧滑",
+      activityIds: snapshot?.activityId ?? "",
+      action: "swipe",
+      actionDelay: 300,
+      actionCd: 1200,
+      actionMaximum: null,
+      matchTime: null,
+      resetMatch: "",
+      swipeDraft: buildPresetSwipeDraft("right", "node", 200),
+    }),
+  },
+  {
+    id: "swipe-splash",
+    mode: "swipe",
+    label: "开屏/引导页单次滑动",
+    shortLabel: "开屏滑动",
+    description: "开屏或引导页出现时按屏幕上滑一次，10 秒窗口内仅执行一次。",
+    detail:
+      "适合开屏广告、引导页「上滑继续」等。不限 activityIds，靠 matchTime=10000 与 actionMaximum=1 限制单次，resetMatch=app 表示重新打开应用后再判断。",
+    build: () => ({
+      groupName: "开屏滑动跳过",
+      activityIds: "",
+      action: "swipe",
+      actionDelay: null,
+      actionCd: 1200,
+      actionMaximum: 1,
+      matchTime: 10000,
+      resetMatch: "app",
+      swipeDraft: buildPresetSwipeDraft("up", "screen", 280),
+    }),
+  },
 ];
+
+/** 默认滑动场景预设 id（信息流划走）。 */
+export const DEFAULT_SWIPE_PRESET_ID = "swipe-feed";
+
+/** 按动作模式过滤场景预设；未标 mode 的旧预设归入 "click"。 */
+export function getRuleSettingsPresetsForMode(
+  mode: "click" | "swipe",
+): RuleSettingsPreset[] {
+  return RULE_SETTINGS_PRESETS.filter((preset) => (preset.mode ?? "click") === mode);
+}

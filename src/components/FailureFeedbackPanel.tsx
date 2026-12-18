@@ -5,9 +5,11 @@ import {
   classifyAuthoringFeedback,
   formatAuthoringFeedbackEvidence,
   LABELS,
+  SWIPE_FEEDBACK_OPTIONS,
   toLegacyFeedbackResult,
   type AuthoringFeedbackCategory,
 } from "../lib/authoringFeedback";
+import { GKD_SWIPE_TRAJECTORY_HINT } from "./AndroidAiShared";
 
 export type FailureFeedbackChoice = AuthoringFeedbackCategory;
 
@@ -28,12 +30,19 @@ export interface FailureFeedbackPanelProps {
   onSendFeedback?: (() => void) | null;
   copyState?: "idle" | "copied" | "failed";
   sendState?: "idle" | "sending" | "failed";
+  isSwipeRule?: boolean;
 }
 
 const CHOICES: Array<{ value: FailureFeedbackChoice; label: string }> =
   Object.entries(LABELS).map(([value, label]) => ({
     value: value as FailureFeedbackChoice,
     label,
+  }));
+
+const SWIPE_CHOICES: Array<{ value: FailureFeedbackChoice; label: string }> =
+  SWIPE_FEEDBACK_OPTIONS.map((option) => ({
+    value: option.value,
+    label: option.label,
   }));
 
 export function failureFeedbackDescription(feedback: FailureFeedbackDraft) {
@@ -72,9 +81,14 @@ export function FailureFeedbackPanel({
   onSendFeedback,
   copyState = "idle",
   sendState = "idle",
+  isSwipeRule = false,
 }: FailureFeedbackPanelProps) {
   const description = failureFeedbackDescription(feedback);
   const disabled = !onFeedbackChange;
+  const choices = isSwipeRule ? SWIPE_CHOICES : CHOICES;
+  const hasCurrentChoice = choices.some(
+    (choice) => choice.value === feedback.result,
+  );
   const change = (patch: Partial<FailureFeedbackDraft>) => {
     onFeedbackChange?.({ ...feedback, ...patch });
   };
@@ -82,6 +96,9 @@ export function FailureFeedbackPanel({
   return (
     <section className="rule-authoring-panel" aria-label="失败反馈">
       <strong>失败反馈</strong>
+      {isSwipeRule && (
+        <p className="gkd-swipe-hint">{GKD_SWIPE_TRAJECTORY_HINT}</p>
+      )}
       <label>
         用户观察
         <select
@@ -91,7 +108,12 @@ export function FailureFeedbackPanel({
             result: failureFeedbackResultValue(event.target.value),
           })}
         >
-          {CHOICES.map((choice) => (
+          {!hasCurrentChoice && (
+            <option value={feedback.result}>
+              {LABELS[feedback.result] ?? feedback.result}
+            </option>
+          )}
+          {choices.map((choice) => (
             <option key={choice.value} value={choice.value}>
               {choice.label}
             </option>

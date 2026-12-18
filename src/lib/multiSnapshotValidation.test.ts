@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MultiSnapshotValidationPanel } from "../components/MultiSnapshotValidationPanel";
-import type { AppRuleDraft } from "../types/ruleDraft";
+import type { AppRuleDraft, GkdSwipeArg } from "../types/ruleDraft";
 import type {
   ParsedGkdSnapshot,
   RawGkdSnapshot,
@@ -323,7 +323,127 @@ describe("multi-snapshot rule validation", () => {
     );
     expect(revoked).toEqual([owned.screenshotUrl]);
   });
+
+  it("fails a positive swipe sample when the trajectory is out of bounds at another resolution", () => {
+    const outOfBoundsSwipe: GkdSwipeArg = {
+      start: { x: 400, y: 300 },
+      end: { x: 400, y: 10 },
+      duration: 280,
+    };
+    const result = evaluateMultiSnapshotSample({
+      sample: sample(60, "positive"),
+      snapshot: snapshotSized(60, "广告", 200, 100),
+      app: swipeApp(outOfBoundsSwipe),
+      run: { token: 1, appKey: "swipe" },
+    });
+    expect(result.verdict).toBe("fail");
+    expect(result.message).toContain("越界");
+  });
+
+  it("passes a positive swipe sample with a proportional trajectory", () => {
+    const ratioSwipe: GkdSwipeArg = {
+      start: { x: "screenWidth * 0.5", y: "screenHeight * 0.8" },
+      end: { x: "screenWidth * 0.5", y: "screenHeight * 0.2" },
+      duration: 280,
+    };
+    const result = evaluateMultiSnapshotSample({
+      sample: sample(61, "positive"),
+      snapshot: snapshotSized(61, "广告", 200, 100),
+      app: swipeApp(ratioSwipe),
+      run: { token: 1, appKey: "swipe" },
+    });
+    expect(result.verdict).toBe("pass");
+  });
+
+  it("keeps a non-triggering negative swipe sample passing", () => {
+    const ratioSwipe: GkdSwipeArg = {
+      start: { x: "screenWidth * 0.5", y: "screenHeight * 0.8" },
+      end: { x: "screenWidth * 0.5", y: "screenHeight * 0.2" },
+      duration: 280,
+    };
+    const result = evaluateMultiSnapshotSample({
+      sample: sample(62, "negative"),
+      snapshot: snapshotSized(62, "广告详情", 200, 100),
+      app: swipeApp(ratioSwipe),
+      run: { token: 1, appKey: "swipe" },
+    });
+    expect(result.verdict).toBe("pass");
+  });
+
+  it("reports start-point out-of-bounds accurately instead of blaming end point", () => {
+    const startOutSwipe: GkdSwipeArg = {
+      start: { x: 900, y: 100 },
+      end: { x: 100, y: 100 },
+      duration: 280,
+    };
+    const result = evaluateMultiSnapshotSample({
+      sample: sample(63, "positive"),
+      snapshot: snapshotSized(63, "广告", 500, 1000),
+      app: swipeApp(startOutSwipe),
+      run: { token: 1, appKey: "swipe" },
+    });
+    expect(result.verdict).toBe("fail");
+    expect(result.message).toContain("起点");
+    expect(result.message).not.toContain("终点");
+  });
 });
+
+function swipeApp(swipeArg: GkdSwipeArg): AppRuleDraft {
+  return {
+    id: "com.demo",
+    name: "Demo",
+    groups: [{
+      key: 0,
+      name: "滑动",
+      rules: [{
+        key: 0,
+        matches: ['[text="广告"][visibleToUser=true]'],
+        action: "swipe",
+        swipeArg,
+      }],
+    }],
+  };
+}
+
+function snapshotSized(
+  id: number,
+  text: string,
+  screenWidth: number,
+  screenHeight: number,
+): ParsedGkdSnapshot {
+  const raw: RawGkdSnapshot = {
+    id,
+    appId: "com.demo",
+    activityId: "com.demo.MainActivity",
+    screenWidth,
+    screenHeight,
+    isLandscape: false,
+    appInfo: { id: "com.demo", name: "Demo" },
+    nodes: [
+      node(0, -1, attr({
+        name: "android.widget.FrameLayout",
+        childCount: 1,
+        right: screenWidth,
+        bottom: screenHeight,
+        width: screenWidth,
+        height: screenHeight,
+      })),
+      node(1, 0, attr({
+        name: "android.widget.Button",
+        text,
+        clickable: true,
+        visibleToUser: true,
+        left: Math.round(screenWidth * 0.1),
+        top: Math.round(screenHeight * 0.1),
+        right: Math.round(screenWidth * 0.6),
+        bottom: Math.round(screenHeight * 0.5),
+        width: Math.round(screenWidth * 0.5),
+        height: Math.round(screenHeight * 0.4),
+      })),
+    ],
+  };
+  return normalizeSnapshot(raw, `blob:sized-${id}`, `${id}.zip`);
+}
 
 function demoApp(matches: string[]): AppRuleDraft {
   return {

@@ -992,3 +992,631 @@ html[data-preset="cyberpunk"] .gkd-sheet-panel.gkd-candidate-drawer {
     font-size: calc(11.5px * var(--gkd-font-scale, 1));
   }
 }
+
+/* ---- M3 动作模式切换（截图卡片顶部，轻量分段） ---- */
+.gkd-action-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.gkd-action-mode-switch {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 112px;
+  min-height: 32px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-btn, 999px);
+  background: var(--gkd-surface-2);
+  overflow: hidden;
+}
+
+.gkd-action-mode-switch button {
+  min-height: 30px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.gkd-action-mode-switch button:hover {
+  background: var(--gkd-surface-3, var(--gkd-primary-soft)) !important;
+  color: var(--gkd-text) !important;
+}
+
+.gkd-action-mode-switch button.mode-switch-active,
+.gkd-action-mode-switch button.mode-switch-active:hover {
+  background: var(--gkd-primary-soft) !important;
+  color: var(--gkd-on-primary-soft) !important;
+}
+
+.gkd-action-mode-caption {
+  margin-left: 8px;
+  color: var(--gkd-muted);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+}
+
+/* ---- M3 画布滑动轨迹叠加层、边缘手势警示带与 44px 隔离手柄 ---- */
+.swipe-overlay {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.swipe-overlay-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.swipe-overlay-line {
+  fill: none;
+  stroke: #f97316;
+  stroke-width: 2.5;
+  stroke-dasharray: 7 6;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.swipe-overlay-press-ring {
+  fill: rgba(22, 163, 74, 0.16);
+  stroke: #16a34a;
+  stroke-width: 3;
+  stroke-dasharray: 5 4;
+  pointer-events: none;
+}
+
+.swipe-overlay-label {
+  fill: #fff7ed;
+  stroke: rgba(15, 23, 42, 0.88);
+  stroke-width: 3px;
+  paint-order: stroke fill;
+  font-family: var(--gkd-font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.swipe-edge-bands {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.swipe-edge-band {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed rgba(239, 68, 68, 0.72);
+  background: rgba(239, 68, 68, 0.13);
+  pointer-events: none;
+}
+
+.swipe-edge-band-left {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 10%;
+  border-left: 0;
+}
+
+.swipe-edge-band-right {
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 10%;
+  border-right: 0;
+}
+
+.swipe-edge-band-top {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 8%;
+  border-top: 0;
+}
+
+.swipe-edge-band-bottom {
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 8%;
+  border-bottom: 0;
+}
+
+.swipe-handle {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  margin-top: -22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.swipe-handle:active {
+  cursor: grabbing;
+}
+
+.swipe-handle-readonly {
+  pointer-events: none;
+  cursor: default;
+}
+
+.swipe-handle-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-family: var(--gkd-font-sans);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.92),
+    0 3px 8px rgba(0, 0, 0, 0.45);
+}
+
+.swipe-handle-dot-start {
+  background: #16a34a;
+}
+
+.swipe-handle-dot-end {
+  background: #f97316;
+}
+
+.swipe-handle-readonly .swipe-handle-dot {
+  opacity: 0.86;
+}
+
+.gkd-legend-dot.is-swipe-start {
+  background: #16a34a;
+}
+
+.gkd-legend-dot.is-swipe-end {
+  background: #f97316;
+}
+
+/* ---- M3 紧凑滑动轨迹条（改进版变体 A） ---- */
+.swipe-trajectory-bar {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 440px;
+  box-sizing: border-box;
+  margin: 8px auto 0;
+  padding: 10px 12px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface);
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  line-height: 1.5;
+}
+
+.swipe-guide-card {
+  padding: 10px 12px;
+  border: 1px dashed var(--gkd-border-strong);
+  border-radius: var(--gkd-radius-control, 14px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+}
+
+.swipe-trigger-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.swipe-trigger-text {
+  margin-right: 8px;
+  color: var(--gkd-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.swipe-tweaked-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.swipe-chip {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 6px 4px 0;
+  padding: 3px 9px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+}
+
+.swipe-chip-accent {
+  border-color: transparent;
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-warn);
+}
+
+.swipe-chip-readonly {
+  border-color: transparent;
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+}
+
+.swipe-repick-btn {
+  flex: 0 0 auto;
+  min-height: 30px;
+  margin: 0 6px 4px 0;
+  padding: 0 10px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.swipe-repick-btn.is-active {
+  border-color: var(--gkd-primary);
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+}
+
+.swipe-trigger-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.gkd-feature-bar {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-control, 12px);
+  background: var(--gkd-surface);
+  box-sizing: border-box;
+}
+
+.gkd-feature-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.gkd-feature-bar-label {
+  flex: 1 1 150px;
+  min-width: 0;
+  margin: 0 8px 2px 0;
+  color: var(--gkd-text-2);
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.gkd-feature-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 4px 0 4px;
+}
+
+.gkd-feature-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  margin: 0 6px 5px 0;
+  padding: 3px 6px 3px 9px;
+  border: 1px solid var(--gkd-warn);
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-text);
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  line-height: 1.3;
+}
+
+.gkd-feature-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+
+.gkd-feature-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--gkd-text-2);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.swipe-bar-controls {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 2px;
+}
+
+.swipe-direction-group {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-gap: 6px;
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.swipe-direction-group .swipe-chip-btn {
+  width: 100%;
+  margin: 0;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.swipe-anchor-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+@media (max-width: 319px) {
+  .swipe-direction-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.swipe-chip-btn {
+  min-height: 36px;
+  margin: 0 6px 6px 0;
+  padding: 0 12px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.swipe-chip-btn.is-active {
+  border-color: var(--gkd-primary);
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+}
+
+.swipe-restore-btn {
+  border-color: var(--gkd-primary);
+  color: var(--gkd-primary);
+}
+
+.swipe-hard-errors {
+  margin: 4px 0 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--gkd-danger);
+  border-radius: var(--gkd-radius-sm, 8px);
+  background: var(--gkd-danger-soft);
+  color: var(--gkd-danger);
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+.swipe-anchor-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-sm, 8px);
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.swipe-anchor-notice-close {
+  flex: 0 0 auto;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.swipe-soft-warnings {
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0 6px;
+}
+
+.swipe-soft-warning {
+  margin: 2px 0;
+  padding: 4px 8px;
+  border-radius: var(--gkd-radius-sm, 8px);
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-warn);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.swipe-advanced {
+  margin-top: 4px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--gkd-border);
+}
+
+.swipe-advanced summary {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--gkd-text-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.swipe-advanced-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.swipe-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.swipe-field > span {
+  margin-bottom: 4px;
+  color: var(--gkd-text-2);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  font-weight: 600;
+}
+
+.swipe-field-required {
+  margin-left: 3px;
+  color: var(--gkd-danger);
+  font-weight: 700;
+}
+
+.swipe-field-input {
+  width: 100%;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-sm, 8px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text);
+  font-family: var(--gkd-font-mono);
+  font-size: calc(12px * var(--gkd-font-scale, 1));
+}
+
+.swipe-field-input.is-invalid {
+  border-color: var(--gkd-danger);
+}
+
+.swipe-field-error {
+  margin-top: 3px;
+  color: var(--gkd-danger);
+  font-size: calc(10.5px * var(--gkd-font-scale, 1));
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.gkd-swipe-hint {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-sm, 8px);
+  background: var(--gkd-surface-2);
+  color: var(--gkd-text-2);
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  line-height: 1.45;
+}
+
+.gkd-action-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  padding: 1px 7px;
+  border-radius: var(--gkd-radius-chip, 999px);
+  background: var(--gkd-primary-soft);
+  color: var(--gkd-on-primary-soft);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(10.5px * var(--gkd-font-scale, 1));
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.gkd-action-badge.is-swipe {
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-warn);
+}
+
+.gkd-flow-delay-hint {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--gkd-border);
+  border-radius: var(--gkd-radius-sm, 8px);
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-warn);
+  font-family: var(--gkd-font-sans);
+  font-size: calc(11px * var(--gkd-font-scale, 1));
+  line-height: 1.45;
+}
+
+.android-ai-swipe-summary {
+  margin: 4px 0;
+  padding: 5px 8px;
+  border-radius: var(--gkd-radius-sm, 8px);
+  background: var(--gkd-warn-soft);
+  color: var(--gkd-warn);
+  font-size: calc(11.5px * var(--gkd-font-scale, 1));
+  line-height: 1.45;
+}
+
+.android-ai-tweak-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 4px 0;
+}
+
+@media (max-width: 420px) {
+  .swipe-advanced-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

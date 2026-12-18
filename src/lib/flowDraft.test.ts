@@ -7,6 +7,7 @@ import { pickNodeAtPoint } from "./nodePicker";
 import { generateSelectorCandidates } from "./selectorStrategies";
 import { normalizeSnapshot } from "./snapshotNormalize";
 import { DEFAULT_RULE_SETTINGS } from "../data/ruleSettings";
+import { buildPresetSwipeDraft } from "./swipeExpression";
 import type {
   RawGkdSnapshot,
   SnapshotNode,
@@ -286,3 +287,42 @@ function attr(overrides: Partial<SnapshotNodeAttr>): SnapshotNodeAttr {
     ...overrides,
   };
 }
+
+describe("swipe flow prompt", () => {
+  it("全滑动流程注入滑动契约与轨迹，且不出现 clickCenter/@ 强制警示", () => {
+    const first = buildStep(
+      "step-1",
+      "上滑翻页",
+      buildSnapshot("com.demo.MainActivity", "展开"),
+      { x: 160, y: 330 },
+    );
+    const second = buildStep(
+      "step-2",
+      "再上滑",
+      buildSnapshot("com.demo.PanelActivity", "关闭"),
+      { x: 160, y: 330 },
+    );
+    const swipeSettings = {
+      ...DEFAULT_RULE_SETTINGS,
+      action: "swipe",
+      swipeDraft: buildPresetSwipeDraft("up", "screen", 280),
+    };
+    first.ruleSettings = swipeSettings;
+    second.ruleSettings = swipeSettings;
+
+    const prompt = buildFlowHelpPrompt({
+      flowName: "连续上滑",
+      flowDesc: "连续划走两页",
+      steps: [first, second],
+    });
+
+    expect(prompt).toContain("GKD v1.13+ 滑动规则硬约束");
+    expect(prompt).toContain("swipeArg");
+    expect(prompt).toContain("用户当前滑动轨迹参考");
+    expect(prompt).toContain("按屏幕·上滑");
+    expect(prompt).toContain("【滑动规则】");
+    expect(prompt).not.toContain('必须显式设置 action: "clickCenter"');
+    expect(prompt).not.toContain("必须用 @ 语法提升点击目标");
+    expect(prompt).not.toContain('无安全可点击父容器时改用 action: "clickCenter"');
+  });
+});
