@@ -60,6 +60,8 @@ jobs:
         run: pnpm typecheck
 
       - name: Test
+        env:
+          TZ: Asia/Shanghai
         run: pnpm test
 
       - name: Build web assets for layout regression
