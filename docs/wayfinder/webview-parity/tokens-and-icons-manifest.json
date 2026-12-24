@@ -1,0 +1,2143 @@
+{
+  "generatedFrom": {
+    "tokensCss": "src/styles/tokens.css",
+    "lucideVersion": "1.16.0"
+  },
+  "presetCount": 9,
+  "presets": [
+    {
+      "selector": "html[data-preset=\"m3-sky\"][data-mode=\"light\"]",
+      "preset": "m3-sky",
+      "mode": "light",
+      "count": 50,
+      "vars": {
+        "--gkd-bg": "#f7f9fc",
+        "--gkd-surface": "#ffffff",
+        "--gkd-surface-2": "#edf2fa",
+        "--gkd-surface-3": "#e1e9f5",
+        "--gkd-nav-bg": "#f0f4f9",
+        "--gkd-nav-indicator": "#c2e7ff",
+        "--gkd-nav-indicator-fg": "#001d35",
+        "--gkd-border": "rgba(116, 119, 117, 0.16)",
+        "--gkd-border-strong": "rgba(116, 119, 117, 0.34)",
+        "--gkd-shadow-card": "0 1px 2px rgba(15, 23, 42, 0.04)",
+        "--gkd-shadow-float": "0 8px 24px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08)",
+        "--gkd-text": "#1f1f1f",
+        "--gkd-text-2": "#444746",
+        "--gkd-muted": "#747775",
+        "--gkd-primary": "#0b57d0",
+        "--gkd-on-primary": "#ffffff",
+        "--gkd-primary-soft": "#d3e3fd",
+        "--gkd-on-primary-soft": "#041e49",
+        "--gkd-success": "#146c2e",
+        "--gkd-success-soft": "#e6f4ea",
+        "--gkd-warn": "#b06000",
+        "--gkd-warn-soft": "#fef7e0",
+        "--gkd-danger": "#b3261e",
+        "--gkd-danger-soft": "#fce8e6",
+        "--gkd-code-bg": "#eef2f8",
+        "--gkd-code-fg": "#0b3c8c",
+        "--gkd-input-bg": "#edf2fa",
+        "--gkd-input-border": "transparent",
+        "--gkd-radius-card": "20px",
+        "--gkd-radius-control": "14px",
+        "--gkd-radius-btn": "999px",
+        "--gkd-radius-chip": "999px",
+        "--gkd-radius-sheet": "28px",
+        "--gkd-card-gap": "12px",
+        "--gkd-card-pad": "16px",
+        "--gkd-card-clip": "none",
+        "--gkd-btn-clip": "none",
+        "--gkd-top-stripe": "none",
+        "--gkd-scanline-opacity": "0",
+        "--gkd-stage-bg": "#1c1e22",
+        "--gkd-stage-border": "rgba(255, 255, 255, 0.1)",
+        "--gkd-status-fg": "#1f1f1f",
+        "--gkd-topbar-border": "transparent",
+        "--gkd-nav-border": "transparent",
+        "--gkd-nav-ind-radius": "999px",
+        "--gkd-nav-ind-w": "64px",
+        "--gkd-nav-ind-h": "32px",
+        "--gkd-brand-bg": "linear-gradient(135deg, #0b57d0, #4285f4)",
+        "--gkd-brand-fg": "#ffffff",
+        "--gkd-brand-radius": "12px"
+      }
+    },
+    {
+      "selector": "html[data-preset=\"m3-sky\"][data-mode=\"dark\"]",
+      "preset": "m3-sky",
+      "mode": "dark",
+      "count": 50,
+      "vars": {
+        "--gkd-bg": "#111318",
+        "--gkd-surface": "#1b1e24",
+        "--gkd-surface-2": "#242933",
+        "--gkd-surface-3": "#2d3340",
+        "--gkd-nav-bg": "#181b21",
+        "--gkd-nav-indicator": "#004a77",
+        "--gkd-nav-indicator-fg": "#c2e7ff",
+        "--gkd-border": "rgba(196, 199, 197, 0.1)",
+        "--gkd-border-strong": "rgba(196, 199, 197, 0.24)",
+        "--gkd-shadow-card": "none",
+        "--gkd-shadow-float": "0 10px 30px rgba(0, 0, 0, 0.45)",
+        "--gkd-text": "#e3e3e3",
+        "--gkd-text-2": "#c4c7c5",
+        "--gkd-muted": "#8e918f",
+        "--gkd-primary": "#a8c7fa",
+        "--gkd-on-primary": "#062e6f",
+        "--gkd-primary-soft": "#0842a0",
+        "--gkd-on-primary-soft": "#d3e3fd",
+        "--gkd-success": "#81c995",
+        "--gkd-success-soft": "rgba(129, 201, 149, 0.16)",
+        "--gkd-warn": "#fdd663",
+        "--gkd-warn-soft": "rgba(253, 214, 99, 0.15)",
+        "--gkd-danger": "#f2b8b5",
+        "--gkd-danger-soft": "rgba(242, 184, 181, 0.16)",
+        "--gkd-code-bg": "#14171d",
+        "--gkd-code-fg": "#a8c7fa",
+        "--gkd-input-bg": "#242933",
+        "--gkd-input-border": "transparent",
+        "--gkd-radius-card": "20px",
+        "--gkd-radius-control": "14px",
+        "--gkd-radius-btn": "999px",
+        "--gkd-radius-chip": "999px",
+        "--gkd-radius-sheet": "28px",
+        "--gkd-card-gap": "12px",
+        "--gkd-card-pad": "16px",
+        "--gkd-card-clip": "none",
+        "--gkd-btn-clip": "none",
+        "--gkd-top-stripe": "none",
+        "--gkd-scanline-opacity": "0",
+        "--gkd-stage-bg": "#1c1e22",
+        "--gkd-stage-border": "rgba(255, 255, 255, 0.1)",
+        "--gkd-status-fg": "#e3e3e3",
+        "--gkd-topbar-border": "transparent",
+        "--gkd-nav-border": "transparent",
+        "--gkd-nav-ind-radius": "999px",
+        "--gkd-nav-ind-w": "64px",
+        "--gkd-nav-ind-h": "32px",
+        "--gkd-brand-bg": "linear-gradient(135deg, #669df6, #a8c7fa)",
+        "--gkd-brand-fg": "#062e6f",
+        "--gkd-brand-radius": "12px"
+      }
+    },
+    {
+      "selector": "html[data-preset=\"workspace\"][data-mode=\"light\"]",
+      "preset": "workspace",
+      "mode": "light",
+      "count": 50,
+      "vars": {
+        "--gkd-bg": "#f8f9fa",
+        "--gkd-surface": "#ffffff",
+        "--gkd-surface-2": "#f1f3f4",
+        "--gkd-surface-3": "#e8eaed",
+        "--gkd-nav-bg": "#ffffff",
+        "--gkd-nav-indicator": "#e8f0fe",
+        "--gkd-nav-indicator-fg": "#1967d2",
+        "--gkd-border": "#dadce0",
+        "--gkd-border-strong": "#bdc1c6",
+        "--gkd-shadow-card": "0 1px 2px rgba(60, 64, 67, 0.08)",
+        "--gkd-shadow-float": "0 6px 20px rgba(60, 64, 67, 0.18), 0 1px 3px rgba(60, 64, 67, 0.12)",
+        "--gkd-text": "#202124",
+        "--gkd-text-2": "#5f6368",
+        "--gkd-muted": "#80868b",
+        "--gkd-primary": "#1a73e8",
+        "--gkd-on-primary": "#ffffff",
+        "--gkd-primary-soft": "#e8f0fe",
+        "--gkd-on-primary-soft": "#174ea6",
+        "--gkd-success": "#137333",
+        "--gkd-success-soft": "#e6f4ea",
+        "--gkd-warn": "#b06000",
+        "--gkd-warn-soft": "#fef7e0",
+        "--gkd-danger": "#c5221f",
+        "--gkd-danger-soft": "#fce8e6",
+        "--gkd-code-bg": "#f1f3f4",
+        "--gkd-code-fg": "#174ea6",
+        "--gkd-input-bg": "#ffffff",
+        "--gkd-input-border": "#dadce0",
+        "--gkd-radius-card": "12px",
+        "--gkd-radius-control": "8px",
+        "--gkd-radius-btn": "8px",
+        "--gkd-radius-chip": "8px",
+        "--gkd-radius-sheet": "16px",
+        "--gkd-card-gap": "10px",
+        "--gkd-card-pad": "14px",
+        "--gkd-card-clip": "none",
+        "--gkd-btn-clip": "none",
+        "--gkd-top-stripe": "none",
+        "--gkd-scanline-opacity": "0",
+        "--gkd-stage-bg": "#1c1e22",
+        "--gkd-stage-border": "rgba(255, 255, 255, 0.1)",
+        "--gkd-topbar-border": "#dadce0",
+        "--gkd-nav-border": "#dadce0",
+        "--gkd-nav-ind-radius": "10px",
+        "--gkd-nav-ind-w": "58px",
+        "--gkd-nav-ind-h": "30px",
+        "--gkd-status-fg": "#202124",
+        "--gkd-brand-bg": "#ffffff",
+        "--gkd-brand-fg": "#1a73e8",
+        "--gkd-brand-radius": "9px"
+      }
+    },
+    {
+      "selector": "html[data-preset=\"workspace\"][data-mode=\"dark\"]",
+      "preset": "workspace",
+      "mode": "dark",
+      "count": 50,
+      "vars": {
+        "--gkd-bg": "#17181a",
+        "--gkd-surface": "#202124",
+        "--gkd-surface-2": "#292a2d",
+        "--gkd-surface-3": "#35363a",
+        "--gkd-nav-bg": "#202124",
+        "--gkd-nav-indicator": "rgba(138, 180, 248, 0.18)",
+        "--gkd-nav-indicator-fg": "#8ab4f8",
+        "--gkd-border": "#3c4043",
+        "--gkd-border-strong": "#5f6368",
+        "--gkd-shadow-card": "none",
+        "--gkd-shadow-float": "0 10px 28px rgba(0, 0, 0, 0.5)",
+        "--gkd-text": "#e8eaed",
+        "--gkd-text-2": "#bdc1c6",
+        "--gkd-muted": "#9aa0a6",
+        "--gkd-primary": "#8ab4f8",
+        "--gkd-on-primary": "#17253d",
+        "--gkd-primary-soft": "rgba(138, 180, 248, 0.16)",
+        "--gkd-on-primary-soft": "#d2e3fc",
+        "--gkd-success": "#81c995",
+        "--gkd-success-soft": "rgba(129, 201, 149, 0.14)",
+        "--gkd-warn": "#fdd663",
+        "--gkd-warn-soft": "rgba(253, 214, 99, 0.14)",
+        "--gkd-danger": "#f28b82",
+        "--gkd-danger-soft": "rgba(242, 139, 130, 0.16)",
+        "--gkd-code-bg": "#17181a",
+        "--gkd-code-fg": "#8ab4f8",
+        "--gkd-input-bg": "#17181a",
+        "--gkd-input-border": "#3c4043",
+        "--gkd-radius-card": "12px",
+        "--gkd-radius-control": "8px",
+        "--gkd-radius-btn": "8px",
+        "--gkd-radius-chip": "8px",
+        "--gkd-radius-sheet": "16px",
+        "--gkd-card-gap": "10px",
+        "--gkd-card-pad": "14px",
+        "--gkd-card-clip": "none",
+        "--gkd-btn-clip": "none",
+        "--gkd-top-stripe": "none",
+        "--gkd-scanline-opacity": "0",
+        "--gkd-stage-bg": "#1c1e22",
+        "--gkd-stage-border": "rgba(255, 255, 255, 0.1)",
+        "--gkd-topbar-border": "#3c4043",
+        "--gkd-nav-border": "#3c4043",
+        "--gkd-nav-ind-radius": "10px",
+        "--gkd-nav-ind-w": "58px",
+        "--gkd-nav-ind-h": "30px",
+        "--gkd-status-fg": "#e8eaed",
+        "--gkd-brand-bg": "#292a2d",
+        "--gkd-brand-fg": "#8ab4f8",
+        "--gkd-brand-radius": "9px"
+      }
+    },
+    {
+      "selector": "html[data-preset=\"ai-studio\"][data-mode=\"light\"]",
+      "preset": "ai-studio",
+      "mode": "light",
+      "count": 50,
+      "vars": {
+        "--gkd-bg": "#fafafa",
+        "--gkd-surface": "#ffffff",
+        "--gkd-surface-2": "#f3f4f6",
+        "--gkd-surface-3": "#e7e9ed",
+        "--gkd-nav-bg": "#ffffff",
+        "--gkd-nav-indicator": "#eceef1",
+        "--gkd-nav-indicator-fg": "#111315",
+        "--gkd-border": "#e4e6eb",
+        "--gkd-border-strong": "#c9ced6",
+        "--gkd-shadow-card": "none",
+        "--gkd-shadow-float": "0 10px 30px rgba(17, 19, 21, 0.12)",
+        "--gkd-text": "#111315",
+        "--gkd-text-2": "#4b525c",
+        "--gkd-muted": "#7b828e",
+        "--gkd-primary": "#18191b",
+        "--gkd-on-primary": "#ffffff",
+        "--gkd-primary-soft": "#eef0f4",
+        "--gkd-on-primary-soft": "#111315",
+        "--gkd-success": "#0d7a47",
+        "--gkd-success-soft": "#eaf6f0",
+        "--gkd-warn": "#9a5b00",
+        "--gkd-warn-soft": "#fdf4e3",
+        "--gkd-danger": "#c42b2b",
+        "--gkd-danger-soft": "#fdecec",
+        "--gkd-code-bg": "#f3f5f8",
+        "--gkd-code-fg": "#1d4ed8",
+        "--gkd-input-bg": "#f7f8fa",
+        "--gkd-input-border": "#e4e6eb",
+        "--gkd-radius-card": "14px",
+        "--gkd-radius-control": "10px",
+        "--gkd-radius-btn": "10px",
+        "--gkd-radius-chip": "999px",
+        "--gkd-radius-sheet": "20px",
+        "--gkd-card-gap": "11px",
+        "--gkd-card-pad": "15px",
+        "--gkd-card-clip": "none",
+        "--gkd-btn-clip": "none",
+        "--gkd-top-stripe": "none",
+        "--gkd-scanline-opacity": "0",
+        "--gkd-stage-bg": "#1c1e22",
+        "--gkd-stage-border": "rgba(255, 255, 255, 0.1)",
+        "--gkd-topbar-border": "#eceef2",
+        "--gkd-nav-border": "#eceef2",
+        "--gkd-nav-ind-radius": "10px",
+        "--gkd-nav-ind-w": "54px",
+        "--gkd-nav-ind-h": "30px",
+        "--gkd-status-fg": "#111315",
+        "--gkd-brand-bg": "#18191b",
+        "--gkd-brand-fg": "#ffffff",
+        "--gkd-brand-radius": "10px"
+      }
+    },
+    {
+      "selector": "html[data-preset=\"ai-studio\"][data-mode=\"dark\"]",
+      "preset": "ai-studio",
+      "mode": "dark",
+      "count": 50,
+      "vars": {
+        "--gkd-bg": "#131314",
+        "--gkd-surface": "#1b1c1f",
+        "--gkd-surface-2": "#24262a",
+        "--gkd-surface-3": "#2e3136",
+        "--gkd-nav-bg": "#17181a",
+        "--gkd-nav-indicator": "#2b2e34",
+        "--gkd-nav-indicator-fg": "#f1f3f4",
+        "--gkd-border": "#2c2f35",
+        "--gkd-border-strong": "#464b54",
+        "--gkd-shadow-card": "none",
+        "--gkd-shadow-float": "0 12px 32px rgba(0, 0, 0, 0.55)",
+        "--gkd-text": "#f1f3f4",
+        "--gkd-text-2": "#b4b9c2",
+        "--gkd-muted": "#7c828d",
+        "--gkd-primary": "#eceff4",
+        "--gkd-on-primary": "#131314",
+        "--gkd-primary-soft": "#262930",
+        "--gkd-on-primary-soft": "#e8eaed",
+        "--gkd-success": "#6dd5a3",
+        "--gkd-success-soft": "rgba(109, 213, 163, 0.14)",
+        "--gkd-warn": "#f4c869",
+        "--gkd-warn-soft": "rgba(244, 200, 105, 0.14)",
+        "--gkd-danger": "#f59595",
+        "--gkd-danger-soft": "rgba(245, 149, 149, 0.14)",
+        "--gkd-code-bg": "#101113",
+        "--gkd-code-fg": "#93c5fd",
+        "--gkd-input-bg": "#141518",
+        "--gkd-input-border": "#2c2f35",
+        "--gkd-radius-card": "14px",
+        "--gkd-radius-control": "10px",
+        "--gkd-radius-btn": "10px",
+        "--gkd-radius-chip": "999px",
+        "--gkd-radius-sheet": "20px",
+        "--gkd-card-gap": "11px",
+        "--gkd-card-pad": "15px",
+        "--gkd-card-clip": "none",
+        "--gkd-btn-clip": "none",
+        "--gkd-top-stripe": "none",
+        "--gkd-scanline-opacity": "0",
+        "--gkd-stage-bg": "#1c1e22",
+        "--gkd-stage-border": "rgba(255, 255, 255, 0.1)",
+        "--gkd-topbar-border": "#25282d",
+        "--gkd-nav-border": "#25282d",
+        "--gkd-nav-ind-radius": "10px",
+        "--gkd-nav-ind-w": "54px",
+        "--gkd-nav-ind-h": "30px",
+        "--gkd-status-fg": "#f1f3f4",
+        "--gkd-brand-bg": "#f1f3f4",
+        "--gkd-brand-fg": "#131314",
+        "--gkd-brand-radius": "10px"
+      }
+    },
+    {
+      "selector": "html[data-preset=\"material-you\"][data-mode=\"light\"]",
+      "preset": "material-you",
+      "mode": "light",
+      "count": 50,
+      "vars": {
+        "--gkd-bg": "var(--gkd-my-bg, #f4faf6)",
+        "--gkd-surface": "var(--gkd-my-surface, #fbfefc)",
+        "--gkd-surface-2": "var(--gkd-my-surface-2, #e8f3ec)",
+        "--gkd-surface-3": "var(--gkd-my-surface-3, #dcebe2)",
+        "--gkd-nav-bg": "var(--gkd-my-nav-bg, #edf6f0)",
+        "--gkd-nav-indicator": "var(--gkd-my-nav-indicator, #bcecd2)",
+        "--gkd-nav-indicator-fg": "var(--gkd-my-nav-indicator-fg, #042115)",
+        "--gkd-border": "var(--gkd-my-border, rgba(44, 106, 78, 0.13))",
+        "--gkd-border-strong": "var(--gkd-my-border-strong, rgba(44, 106, 78, 0.28))",
+        "--gkd-shadow-card": "0 1px 2px rgba(10, 42, 28, 0.04)",
+        "--gkd-shadow-float": "0 10px 28px rgba(10, 42, 28, 0.15)",
+        "--gkd-text": "#161d19",
+        "--gkd-text-2": "#404943",
+        "--gkd-muted": "#6e7872",
+        "--gkd-primary": "var(--gkd-my-primary, #256a4d)",
+        "--gkd-on-primary": "var(--gkd-my-on-primary, #ffffff)",
+        "--gkd-primary-soft": "var(--gkd-my-primary-soft, #c5f0d8)",
+        "--gkd-on-primary-soft": "var(--gkd-my-on-primary-soft, #052115)",
+        "--gkd-success": "#1b6d38",
+        "--gkd-success-soft": "#d9f3e1",
+        "--gkd-warn": "#8c5a00",
+        "--gkd-warn-soft": "#faecca",
+        "--gkd-danger": "#ba1a1a",
+        "--gkd-danger-soft": "#ffdad6",
+        "--gkd-code-bg": "var(--gkd-my-code-bg, #e8f3ec)",
+        "--gkd-code-fg": "var(--gkd-my-code-fg, #052115)",
+        "--gkd-input-bg": "var(--gkd-my-input-bg, #e8f3ec)",
+        "--gkd-input-border": "transparent",
+        "--gkd-radius-card": "24px",
+        "--gkd-radius-control": "16px",
+        "--gkd-radius-btn": "999px",
+        "--gkd-radius-chip": "999px",
+        "--gkd-radius-sheet": "28px",
+        "--gkd-card-gap": "12px",
+        "--gkd-card-pad": "16px",
+        "--gkd-card-clip": "none",
+        "--gkd-btn-clip": "none",
+        "--gkd-top-stripe": "none",
+        "--gkd-scanline-opacity": "0",
+        "--gkd-stage-bg": "#1c1e22",
+        "--gkd-stage-border": "rgba(255, 255, 255, 0.1)",
+        "--gkd-topbar-border": "transparent",
+        "--gkd-nav-border": "transparent",
+        "--gkd-nav-ind-radius": "999px",
+        "--gkd-nav-ind-w": "64px",
+        "--gkd-nav-ind-h": "32px",
+        "--gkd-status-fg": "#161d19",
+        "--gkd-brand-bg": "var(--gkd-my-brand-bg, #c5f0d8)",
+        "--gkd-brand-fg": "var(--gkd-my-brand-fg, #052115)",
+        "--gkd-brand-radius": "14px"
+      }
+    },
+    {
+      "selector": "html[data-preset=\"material-you\"][data-mode=\"dark\"]",
+      "preset": "material-you",
+      "mode": "dark",
+      "count": 50,
+      "vars": {
+        "--gkd-bg": "var(--gkd-my-bg, #0f1512)",
+        "--gkd-surface": "var(--gkd-my-surface, #171f1b)",
+        "--gkd-surface-2": "var(--gkd-my-surface-2, #202a25)",
+        "--gkd-surface-3": "var(--gkd-my-surface-3, #2a3630)",
+        "--gkd-nav-bg": "var(--gkd-my-nav-bg, #151c19)",
+        "--gkd-nav-indicator": "var(--gkd-my-nav-indicator, #1c4e38)",
+        "--gkd-nav-indicator-fg": "var(--gkd-my-nav-indicator-fg, #c5f0d8)",
+        "--gkd-border": "var(--gkd-my-border, rgba(140, 214, 180, 0.12))",
+        "--gkd-border-strong": "var(--gkd-my-border-strong, rgba(140, 214, 180, 0.25))",
+        "--gkd-shadow-card": "none",
+        "--gkd-shadow-float": "0 12px 30px rgba(0, 0, 0, 0.52)",
+        "--gkd-text": "#dfe6e1",
+        "--gkd-text-2": "#bcc7c0",
+        "--gkd-muted": "#88948c",
+        "--gkd-primary": "var(--gkd-my-primary, #8cd6b4)",
+        "--gkd-on-primary": "var(--gkd-my-on-primary, #003824)",
+        "--gkd-primary-soft": "var(--gkd-my-primary-soft, #104f37)",
+        "--gkd-on-primary-soft": "var(--gkd-my-on-primary-soft, #c5f0d8)",
+        "--gkd-success": "#8cd6b4",
+        "--gkd-success-soft": "rgba(140, 214, 180, 0.16)",
+        "--gkd-warn": "#f0c975",
+        "--gkd-warn-soft": "rgba(240, 201, 117, 0.16)",
+        "--gkd-danger": "#ffb4ab",
+        "--gkd-danger-soft": "rgba(255, 180, 171, 0.16)",
+        "--gkd-code-bg": "var(--gkd-my-code-bg, #0f1512)",
+        "--gkd-code-fg": "var(--gkd-my-code-fg, #8cd6b4)",
+        "--gkd-input-bg": "var(--gkd-my-input-bg, #202a25)",
+        "--gkd-input-border": "transparent",
+        "--gkd-radius-card": "24px",
+        "--gkd-radius-control": "16px",
+        "--gkd-radius-btn": "999px",
+        "--gkd-radius-chip": "999px",
+        "--gkd-radius-sheet": "28px",
+        "--gkd-card-gap": "12px",
+        "--gkd-card-pad": "16px",
+        "--gkd-card-clip": "none",
+        "--gkd-btn-clip": "none",
+        "--gkd-top-stripe": "none",
+        "--gkd-scanline-opacity": "0",
+        "--gkd-stage-bg": "#1c1e22",
+        "--gkd-stage-border": "rgba(255, 255, 255, 0.1)",
+        "--gkd-topbar-border": "transparent",
+        "--gkd-nav-border": "transparent",
+        "--gkd-nav-ind-radius": "999px",
+        "--gkd-nav-ind-w": "64px",
+        "--gkd-nav-ind-h": "32px",
+        "--gkd-status-fg": "#dfe6e1",
+        "--gkd-brand-bg": "var(--gkd-my-brand-bg, #104f37)",
+        "--gkd-brand-fg": "var(--gkd-my-brand-fg, #c5f0d8)",
+        "--gkd-brand-radius": "14px"
+      }
+    },
+    {
+      "selector": "html[data-preset=\"cyberpunk\"]",
+      "preset": "cyberpunk",
+      "mode": "dark",
+      "count": 50,
+      "vars": {
+        "--gkd-bg": "#070a10",
+        "--gkd-surface": "#0d121a",
+        "--gkd-surface-2": "#121a24",
+        "--gkd-surface-3": "#172330",
+        "--gkd-nav-bg": "#0a0f17",
+        "--gkd-nav-indicator": "rgba(0, 240, 255, 0.16)",
+        "--gkd-nav-indicator-fg": "#00f0ff",
+        "--gkd-border": "rgba(0, 240, 255, 0.22)",
+        "--gkd-border-strong": "rgba(0, 240, 255, 0.5)",
+        "--gkd-shadow-card": "0 0 18px rgba(0, 240, 255, 0.05)",
+        "--gkd-shadow-float": "0 12px 34px rgba(0, 0, 0, 0.65), 0 0 16px rgba(0, 240, 255, 0.16)",
+        "--gkd-text": "#e0f7ff",
+        "--gkd-text-2": "#8aa3ba",
+        "--gkd-muted": "#5a7086",
+        "--gkd-primary": "#00f0ff",
+        "--gkd-on-primary": "#041016",
+        "--gkd-primary-soft": "rgba(0, 240, 255, 0.14)",
+        "--gkd-on-primary-soft": "#9ef8ff",
+        "--gkd-success": "#00ff88",
+        "--gkd-success-soft": "rgba(0, 255, 136, 0.14)",
+        "--gkd-warn": "#f0e800",
+        "--gkd-warn-soft": "rgba(240, 232, 0, 0.14)",
+        "--gkd-danger": "#ff4d8d",
+        "--gkd-danger-soft": "rgba(255, 77, 141, 0.16)",
+        "--gkd-code-bg": "#070b11",
+        "--gkd-code-fg": "#00f0ff",
+        "--gkd-input-bg": "#090e15",
+        "--gkd-input-border": "rgba(0, 240, 255, 0.28)",
+        "--gkd-radius-card": "2px",
+        "--gkd-radius-control": "2px",
+        "--gkd-radius-btn": "2px",
+        "--gkd-radius-chip": "2px",
+        "--gkd-radius-sheet": "4px",
+        "--gkd-card-gap": "11px",
+        "--gkd-card-pad": "14px",
+        "--gkd-card-clip": "polygon( 10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px )",
+        "--gkd-btn-clip": "polygon( 7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px )",
+        "--gkd-top-stripe": "linear-gradient(90deg, #00f0ff 0 36px, transparent 36px)",
+        "--gkd-scanline-opacity": "1",
+        "--gkd-stage-bg": "#06090e",
+        "--gkd-stage-border": "rgba(0, 240, 255, 0.34)",
+        "--gkd-topbar-border": "rgba(0, 240, 255, 0.22)",
+        "--gkd-nav-border": "rgba(0, 240, 255, 0.24)",
+        "--gkd-nav-ind-radius": "2px",
+        "--gkd-nav-ind-w": "58px",
+        "--gkd-nav-ind-h": "30px",
+        "--gkd-status-fg": "#e0f7ff",
+        "--gkd-brand-bg": "rgba(0, 240, 255, 0.12)",
+        "--gkd-brand-fg": "#00f0ff",
+        "--gkd-brand-radius": "2px"
+      }
+    }
+  ],
+  "iconCount": 46,
+  "missingIcons": [],
+  "icons": [
+    {
+      "name": "AlertTriangle",
+      "kebab": "alert-triangle",
+      "usedIn": [
+        "src/components/AndroidUpdatePanel.tsx",
+        "src/components/AnnouncementModal.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3",
+            "key": "wmoenq"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M12 9v4",
+            "key": "juzpu7"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M12 17h.01",
+            "key": "p32p05"
+          }
+        ]
+      ],
+      "sourceFile": "triangle-alert.mjs"
+    },
+    {
+      "name": "ArrowUpRight",
+      "kebab": "arrow-up-right",
+      "usedIn": [
+        "src/components/AnnouncementModal.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M7 7h10v10",
+            "key": "1tivn9"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M7 17 17 7",
+            "key": "1vkiza"
+          }
+        ]
+      ],
+      "sourceFile": "arrow-up-right.mjs"
+    },
+    {
+      "name": "BookOpen",
+      "kebab": "book-open",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/SubscriptionLibrary.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M12 7v14",
+            "key": "1akyts"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z",
+            "key": "ruj8y"
+          }
+        ]
+      ],
+      "sourceFile": "book-open.mjs"
+    },
+    {
+      "name": "Bot",
+      "kebab": "bot",
+      "usedIn": [
+        "src/components/AndroidAiPanel.tsx",
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/SettingsTabView.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M12 8V4H8",
+            "key": "hb8ula"
+          }
+        ],
+        [
+          "rect",
+          {
+            "width": "16",
+            "height": "12",
+            "x": "4",
+            "y": "8",
+            "rx": "2",
+            "key": "enze0r"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M2 14h2",
+            "key": "vft8re"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M20 14h2",
+            "key": "4cs60a"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M15 13v2",
+            "key": "1xurst"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M9 13v2",
+            "key": "rq6x2g"
+          }
+        ]
+      ],
+      "sourceFile": "bot.mjs"
+    },
+    {
+      "name": "Camera",
+      "kebab": "camera",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z",
+            "key": "18u6gg"
+          }
+        ],
+        [
+          "circle",
+          {
+            "cx": "12",
+            "cy": "13",
+            "r": "3",
+            "key": "1vg3eu"
+          }
+        ]
+      ],
+      "sourceFile": "camera.mjs"
+    },
+    {
+      "name": "Check",
+      "kebab": "check",
+      "usedIn": [
+        "src/components/AndroidAiConfigDialog.tsx",
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/AppearanceSheet.tsx",
+        "src/components/CandidateDrawer.tsx",
+        "src/components/SheetSelectHost.tsx",
+        "src/components/UserFeedbackPanel.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M20 6 9 17l-5-5",
+            "key": "1gmf2c"
+          }
+        ]
+      ],
+      "sourceFile": "check.mjs"
+    },
+    {
+      "name": "ChevronLeft",
+      "kebab": "chevron-left",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/ScreenshotRedactDialog.tsx",
+        "src/components/SubscriptionLibrary.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "m15 18-6-6 6-6",
+            "key": "1wnfg3"
+          }
+        ]
+      ],
+      "sourceFile": "chevron-left.mjs"
+    },
+    {
+      "name": "ChevronRight",
+      "kebab": "chevron-right",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/SettingsTabView.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "m9 18 6-6-6-6",
+            "key": "mthhwq"
+          }
+        ]
+      ],
+      "sourceFile": "chevron-right.mjs"
+    },
+    {
+      "name": "ClipboardCopy",
+      "kebab": "clipboard-copy",
+      "usedIn": [
+        "src/components/AndroidAiPanel.tsx",
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/SubscriptionLibrary.tsx"
+      ],
+      "nodes": [
+        [
+          "rect",
+          {
+            "width": "8",
+            "height": "4",
+            "x": "8",
+            "y": "2",
+            "rx": "1",
+            "ry": "1",
+            "key": "tgr4d6"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2",
+            "key": "4jdomd"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M16 4h2a2 2 0 0 1 2 2v4",
+            "key": "3hqy98"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M21 14H11",
+            "key": "1bme5i"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "m15 10-4 4 4 4",
+            "key": "5dvupr"
+          }
+        ]
+      ],
+      "sourceFile": "clipboard-copy.mjs"
+    },
+    {
+      "name": "Copy",
+      "kebab": "copy",
+      "usedIn": [
+        "src/components/AndroidAiConfigDialog.tsx",
+        "src/components/AndroidAiPanel.tsx",
+        "src/components/AndroidLiteApp.tsx"
+      ],
+      "nodes": [
+        [
+          "rect",
+          {
+            "width": "14",
+            "height": "14",
+            "x": "8",
+            "y": "8",
+            "rx": "2",
+            "ry": "2",
+            "key": "17jyea"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2",
+            "key": "zix9uf"
+          }
+        ]
+      ],
+      "sourceFile": "copy.mjs"
+    },
+    {
+      "name": "Download",
+      "kebab": "download",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/AndroidUpdatePanel.tsx",
+        "src/components/AnnouncementModal.tsx",
+        "src/components/ScreenshotRedactDialog.tsx",
+        "src/components/SettingsTabView.tsx",
+        "src/components/SubscriptionLibrary.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M12 15V3",
+            "key": "m9g1x1"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+            "key": "ih7n3h"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "m7 10 5 5 5-5",
+            "key": "brsn70"
+          }
+        ]
+      ],
+      "sourceFile": "download.mjs"
+    },
+    {
+      "name": "Eye",
+      "kebab": "eye",
+      "usedIn": [
+        "src/components/AndroidAiConfigDialog.tsx",
+        "src/components/CandidateDrawer.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0",
+            "key": "1nclc0"
+          }
+        ],
+        [
+          "circle",
+          {
+            "cx": "12",
+            "cy": "12",
+            "r": "3",
+            "key": "1v7zrd"
+          }
+        ]
+      ],
+      "sourceFile": "eye.mjs"
+    },
+    {
+      "name": "EyeOff",
+      "kebab": "eye-off",
+      "usedIn": [
+        "src/components/AndroidAiConfigDialog.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49",
+            "key": "ct8e1f"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M14.084 14.158a3 3 0 0 1-4.242-4.242",
+            "key": "151rxh"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143",
+            "key": "13bj9a"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "m2 2 20 20",
+            "key": "1ooewy"
+          }
+        ]
+      ],
+      "sourceFile": "eye-off.mjs"
+    },
+    {
+      "name": "FileText",
+      "kebab": "file-text",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+            "key": "1oefj6"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M14 2v5a1 1 0 0 0 1 1h5",
+            "key": "wfsgrz"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M10 9H8",
+            "key": "b1mrlr"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M16 13H8",
+            "key": "t4e002"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M16 17H8",
+            "key": "z1uh3a"
+          }
+        ]
+      ],
+      "sourceFile": "file-text.mjs"
+    },
+    {
+      "name": "KeyRound",
+      "kebab": "key-round",
+      "usedIn": [
+        "src/components/AndroidAiConfigDialog.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z",
+            "key": "1s6t7t"
+          }
+        ],
+        [
+          "circle",
+          {
+            "cx": "16.5",
+            "cy": "7.5",
+            "r": ".5",
+            "fill": "currentColor",
+            "key": "w0ekpg"
+          }
+        ]
+      ],
+      "sourceFile": "key-round.mjs"
+    },
+    {
+      "name": "Layers",
+      "kebab": "layers",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z",
+            "key": "zw3jo"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12",
+            "key": "1wduqc"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17",
+            "key": "kqbvx6"
+          }
+        ]
+      ],
+      "sourceFile": "layers.mjs"
+    },
+    {
+      "name": "ListChecks",
+      "kebab": "list-checks",
+      "usedIn": [
+        "src/components/AndroidAiConfigDialog.tsx",
+        "src/components/AndroidAiPanel.tsx",
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/SnapshotSelectionBar.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M13 5h8",
+            "key": "a7qcls"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M13 12h8",
+            "key": "h98zly"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M13 19h8",
+            "key": "c3s6r1"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "m3 17 2 2 4-4",
+            "key": "1jhpwq"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "m3 7 2 2 4-4",
+            "key": "1obspn"
+          }
+        ]
+      ],
+      "sourceFile": "list-checks.mjs"
+    },
+    {
+      "name": "ListOrdered",
+      "kebab": "list-ordered",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M11 5h10",
+            "key": "1cz7ny"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M11 12h10",
+            "key": "1438ji"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M11 19h10",
+            "key": "11t30w"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M4 4h1v5",
+            "key": "10yrso"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M4 9h2",
+            "key": "r1h2o0"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M6.5 20H3.4c0-1 2.6-1.925 2.6-3.5a1.5 1.5 0 0 0-2.6-1.02",
+            "key": "xtkcd5"
+          }
+        ]
+      ],
+      "sourceFile": "list-ordered.mjs"
+    },
+    {
+      "name": "Loader2",
+      "kebab": "loader-2",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/SubscriptionLibrary.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M21 12a9 9 0 1 1-6.219-8.56",
+            "key": "13zald"
+          }
+        ]
+      ],
+      "sourceFile": "loader-circle.mjs"
+    },
+    {
+      "name": "Megaphone",
+      "kebab": "megaphone",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/AnnouncementModal.tsx",
+        "src/components/SettingsTabView.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
+            "key": "q8bfy3"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14",
+            "key": "1853fq"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M8 6v8",
+            "key": "15ugcq"
+          }
+        ]
+      ],
+      "sourceFile": "megaphone.mjs"
+    },
+    {
+      "name": "MessageSquareWarning",
+      "kebab": "message-square-warning",
+      "usedIn": [
+        "src/components/SettingsTabView.tsx",
+        "src/components/UserFeedbackPanel.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z",
+            "key": "18887p"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M12 15h.01",
+            "key": "q59x07"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M12 7v4",
+            "key": "xawao1"
+          }
+        ]
+      ],
+      "sourceFile": "message-square-warning.mjs"
+    },
+    {
+      "name": "Monitor",
+      "kebab": "monitor",
+      "usedIn": [
+        "src/components/AppearanceSheet.tsx",
+        "src/components/SettingsTabView.tsx"
+      ],
+      "nodes": [
+        [
+          "rect",
+          {
+            "width": "20",
+            "height": "14",
+            "x": "2",
+            "y": "3",
+            "rx": "2",
+            "key": "48i651"
+          }
+        ],
+        [
+          "line",
+          {
+            "x1": "8",
+            "x2": "16",
+            "y1": "21",
+            "y2": "21",
+            "key": "1svkeh"
+          }
+        ],
+        [
+          "line",
+          {
+            "x1": "12",
+            "x2": "12",
+            "y1": "17",
+            "y2": "21",
+            "key": "vw1qmm"
+          }
+        ]
+      ],
+      "sourceFile": "monitor.mjs"
+    },
+    {
+      "name": "Moon",
+      "kebab": "moon",
+      "usedIn": [
+        "src/components/AppearanceSheet.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401",
+            "key": "kfwtm"
+          }
+        ]
+      ],
+      "sourceFile": "moon.mjs"
+    },
+    {
+      "name": "Music2",
+      "kebab": "music-2",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx"
+      ],
+      "nodes": [
+        [
+          "circle",
+          {
+            "cx": "8",
+            "cy": "18",
+            "r": "4",
+            "key": "1fc0mg"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M12 18V2l7 4",
+            "key": "g04rme"
+          }
+        ]
+      ],
+      "sourceFile": "music-2.mjs"
+    },
+    {
+      "name": "Palette",
+      "kebab": "palette",
+      "usedIn": [
+        "src/components/SettingsTabView.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z",
+            "key": "e79jfc"
+          }
+        ],
+        [
+          "circle",
+          {
+            "cx": "13.5",
+            "cy": "6.5",
+            "r": ".5",
+            "fill": "currentColor",
+            "key": "1okk4w"
+          }
+        ],
+        [
+          "circle",
+          {
+            "cx": "17.5",
+            "cy": "10.5",
+            "r": ".5",
+            "fill": "currentColor",
+            "key": "f64h9f"
+          }
+        ],
+        [
+          "circle",
+          {
+            "cx": "6.5",
+            "cy": "12.5",
+            "r": ".5",
+            "fill": "currentColor",
+            "key": "qy21gx"
+          }
+        ],
+        [
+          "circle",
+          {
+            "cx": "8.5",
+            "cy": "7.5",
+            "r": ".5",
+            "fill": "currentColor",
+            "key": "fotxhn"
+          }
+        ]
+      ],
+      "sourceFile": "palette.mjs"
+    },
+    {
+      "name": "Pencil",
+      "kebab": "pencil",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/SnapshotSelectionBar.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z",
+            "key": "1a8usu"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "m15 5 4 4",
+            "key": "1mk7zo"
+          }
+        ]
+      ],
+      "sourceFile": "pencil.mjs"
+    },
+    {
+      "name": "Plus",
+      "kebab": "plus",
+      "usedIn": [
+        "src/components/AndroidAiPanel.tsx",
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/SubscriptionLibrary.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M5 12h14",
+            "key": "1ays0h"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M12 5v14",
+            "key": "s699le"
+          }
+        ]
+      ],
+      "sourceFile": "plus.mjs"
+    },
+    {
+      "name": "RefreshCw",
+      "kebab": "refresh-cw",
+      "usedIn": [
+        "src/components/AndroidAiConfigDialog.tsx",
+        "src/components/AndroidAiPanel.tsx",
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/SubscriptionLibrary.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
+            "key": "v9h5vc"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M21 3v5h-5",
+            "key": "1q7to0"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16",
+            "key": "3uifl3"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M8 16H3v5",
+            "key": "1cv678"
+          }
+        ]
+      ],
+      "sourceFile": "refresh-cw.mjs"
+    },
+    {
+      "name": "RotateCcw",
+      "kebab": "rotate-ccw",
+      "usedIn": [
+        "src/components/ScreenshotRedactDialog.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",
+            "key": "1357e3"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M3 3v5h5",
+            "key": "1xhq8a"
+          }
+        ]
+      ],
+      "sourceFile": "rotate-ccw.mjs"
+    },
+    {
+      "name": "ScanLine",
+      "kebab": "scan-line",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M3 7V5a2 2 0 0 1 2-2h2",
+            "key": "aa7l1z"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M17 3h2a2 2 0 0 1 2 2v2",
+            "key": "4qcy5o"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M21 17v2a2 2 0 0 1-2 2h-2",
+            "key": "6vwrx8"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M7 21H5a2 2 0 0 1-2-2v-2",
+            "key": "ioqczr"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M7 12h10",
+            "key": "b7w52i"
+          }
+        ]
+      ],
+      "sourceFile": "scan-line.mjs"
+    },
+    {
+      "name": "ScrollText",
+      "kebab": "scroll-text",
+      "usedIn": [
+        "src/components/SettingsTabView.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M15 12h-5",
+            "key": "r7krc0"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M15 8h-5",
+            "key": "1khuty"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M19 17V5a2 2 0 0 0-2-2H4",
+            "key": "zz82l3"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3",
+            "key": "1ph1d7"
+          }
+        ]
+      ],
+      "sourceFile": "scroll-text.mjs"
+    },
+    {
+      "name": "Search",
+      "kebab": "search",
+      "usedIn": [
+        "src/components/SubscriptionLibrary.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "m21 21-4.34-4.34",
+            "key": "14j7rj"
+          }
+        ],
+        [
+          "circle",
+          {
+            "cx": "11",
+            "cy": "11",
+            "r": "8",
+            "key": "4ej97u"
+          }
+        ]
+      ],
+      "sourceFile": "search.mjs"
+    },
+    {
+      "name": "Settings",
+      "kebab": "settings",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915",
+            "key": "1i5ecw"
+          }
+        ],
+        [
+          "circle",
+          {
+            "cx": "12",
+            "cy": "12",
+            "r": "3",
+            "key": "1v7zrd"
+          }
+        ]
+      ],
+      "sourceFile": "settings.mjs"
+    },
+    {
+      "name": "Shield",
+      "kebab": "shield",
+      "usedIn": [
+        "src/components/SettingsTabView.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+            "key": "oel41y"
+          }
+        ]
+      ],
+      "sourceFile": "shield.mjs"
+    },
+    {
+      "name": "ShieldAlert",
+      "kebab": "shield-alert",
+      "usedIn": [
+        "src/components/AndroidUpdatePanel.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+            "key": "oel41y"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M12 8v4",
+            "key": "1got3b"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M12 16h.01",
+            "key": "1drbdi"
+          }
+        ]
+      ],
+      "sourceFile": "shield-alert.mjs"
+    },
+    {
+      "name": "SlidersHorizontal",
+      "kebab": "sliders-horizontal",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M10 5H3",
+            "key": "1qgfaw"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M12 19H3",
+            "key": "yhmn1j"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M14 3v4",
+            "key": "1sua03"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M16 17v4",
+            "key": "1q0r14"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M21 12h-9",
+            "key": "1o4lsq"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M21 19h-5",
+            "key": "1rlt1p"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M21 5h-7",
+            "key": "1oszz2"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M8 10v4",
+            "key": "tgpxqk"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M8 12H3",
+            "key": "a7s4jb"
+          }
+        ]
+      ],
+      "sourceFile": "sliders-horizontal.mjs"
+    },
+    {
+      "name": "Smartphone",
+      "kebab": "smartphone",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/SettingsTabView.tsx"
+      ],
+      "nodes": [
+        [
+          "rect",
+          {
+            "width": "14",
+            "height": "20",
+            "x": "5",
+            "y": "2",
+            "rx": "2",
+            "ry": "2",
+            "key": "1yt0o3"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M12 18h.01",
+            "key": "mhygvu"
+          }
+        ]
+      ],
+      "sourceFile": "smartphone.mjs"
+    },
+    {
+      "name": "Sparkles",
+      "kebab": "sparkles",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/AnnouncementModal.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z",
+            "key": "1s2grr"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M20 2v4",
+            "key": "1rf3ol"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M22 4h-4",
+            "key": "gwowj6"
+          }
+        ],
+        [
+          "circle",
+          {
+            "cx": "4",
+            "cy": "20",
+            "r": "2",
+            "key": "6kqj1y"
+          }
+        ]
+      ],
+      "sourceFile": "sparkles.mjs"
+    },
+    {
+      "name": "Star",
+      "kebab": "star",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/SettingsTabView.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z",
+            "key": "r04s7s"
+          }
+        ]
+      ],
+      "sourceFile": "star.mjs"
+    },
+    {
+      "name": "Sun",
+      "kebab": "sun",
+      "usedIn": [
+        "src/components/AppearanceSheet.tsx"
+      ],
+      "nodes": [
+        [
+          "circle",
+          {
+            "cx": "12",
+            "cy": "12",
+            "r": "4",
+            "key": "4exip2"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M12 2v2",
+            "key": "tus03m"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M12 20v2",
+            "key": "1lh1kg"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "m4.93 4.93 1.41 1.41",
+            "key": "149t6j"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "m17.66 17.66 1.41 1.41",
+            "key": "ptbguv"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M2 12h2",
+            "key": "1t8f8n"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M20 12h2",
+            "key": "1q8mjw"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "m6.34 17.66-1.41 1.41",
+            "key": "1m8zz5"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "m19.07 4.93-1.41 1.41",
+            "key": "1shlcs"
+          }
+        ]
+      ],
+      "sourceFile": "sun.mjs"
+    },
+    {
+      "name": "Trash2",
+      "kebab": "trash-2",
+      "usedIn": [
+        "src/components/AndroidAiConfigDialog.tsx",
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/SubscriptionLibrary.tsx",
+        "src/components/UserFeedbackPanel.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M10 11v6",
+            "key": "nco0om"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M14 11v6",
+            "key": "outv1u"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6",
+            "key": "miytrc"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M3 6h18",
+            "key": "d0wm0j"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",
+            "key": "e791ji"
+          }
+        ]
+      ],
+      "sourceFile": "trash-2.mjs"
+    },
+    {
+      "name": "Type",
+      "kebab": "type",
+      "usedIn": [
+        "src/components/SettingsTabView.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M12 4v16",
+            "key": "1654pz"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2",
+            "key": "e0r10z"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M9 20h6",
+            "key": "s66wpe"
+          }
+        ]
+      ],
+      "sourceFile": "type.mjs"
+    },
+    {
+      "name": "Undo2",
+      "kebab": "undo-2",
+      "usedIn": [
+        "src/components/ScreenshotRedactDialog.tsx",
+        "src/components/UserFeedbackPanel.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M9 14 4 9l5-5",
+            "key": "102s5s"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11",
+            "key": "f3b9sd"
+          }
+        ]
+      ],
+      "sourceFile": "undo-2.mjs"
+    },
+    {
+      "name": "Wifi",
+      "kebab": "wifi",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M12 20h.01",
+            "key": "zekei9"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M2 8.82a15 15 0 0 1 20 0",
+            "key": "dnpr2z"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M5 12.859a10 10 0 0 1 14 0",
+            "key": "1x1e6c"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M8.5 16.429a5 5 0 0 1 7 0",
+            "key": "1bycff"
+          }
+        ]
+      ],
+      "sourceFile": "wifi.mjs"
+    },
+    {
+      "name": "WifiOff",
+      "kebab": "wifi-off",
+      "usedIn": [
+        "src/components/AndroidLiteApp.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M12 20h.01",
+            "key": "zekei9"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M8.5 16.429a5 5 0 0 1 7 0",
+            "key": "1bycff"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M5 12.859a10 10 0 0 1 5.17-2.69",
+            "key": "1dl1wf"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M19 12.859a10 10 0 0 0-2.007-1.523",
+            "key": "4k23kn"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M2 8.82a15 15 0 0 1 4.177-2.643",
+            "key": "1grhjp"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "M22 8.82a15 15 0 0 0-11.288-3.764",
+            "key": "z3jwby"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "m2 2 20 20",
+            "key": "1ooewy"
+          }
+        ]
+      ],
+      "sourceFile": "wifi-off.mjs"
+    },
+    {
+      "name": "X",
+      "kebab": "x",
+      "usedIn": [
+        "src/components/AndroidAiConfigDialog.tsx",
+        "src/components/AndroidLiteApp.tsx",
+        "src/components/AndroidUpdatePanel.tsx",
+        "src/components/AnnouncementModal.tsx",
+        "src/components/AppearanceSheet.tsx",
+        "src/components/CandidateDrawer.tsx",
+        "src/components/GkdCapabilitiesSheet.tsx",
+        "src/components/ScreenshotRedactDialog.tsx",
+        "src/components/SheetSelectHost.tsx",
+        "src/components/SnapshotSelectionBar.tsx",
+        "src/components/SubscriptionLibrary.tsx",
+        "src/components/UserFeedbackPanel.tsx"
+      ],
+      "nodes": [
+        [
+          "path",
+          {
+            "d": "M18 6 6 18",
+            "key": "1bl5f8"
+          }
+        ],
+        [
+          "path",
+          {
+            "d": "m6 6 12 12",
+            "key": "d8bk6v"
+          }
+        ]
+      ],
+      "sourceFile": "x.mjs"
+    }
+  ]
+}

@@ -2,6 +2,8 @@
 param(
     [ValidateSet('Build', 'Test', 'Check')]
     [string]$Task = 'Build',
+    [ValidateSet('Debug', 'Release')]
+    [string]$BuildType = 'Debug',
     [string]$JavaHome,
     [string]$AndroidSdk,
     [string]$BuildRoot
@@ -111,11 +113,17 @@ try {
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         Set-Location -LiteralPath $androidRoot
         $gradleTasks = @('testDebugUnitTest')
-        if ($Task -eq 'Build') { $gradleTasks += 'assembleDebug' }
+        if ($Task -eq 'Build') {
+            $gradleTasks += if ($BuildType -eq 'Release') { 'assembleRelease' } else { 'assembleDebug' }
+        }
         & .\gradlew.bat @gradleTasks "-Dorg.gradle.java.home=$JavaHome" --console=plain --no-daemon
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         if ($Task -eq 'Build') {
-            $apk = Join-Path $repoRoot 'android/app/build/outputs/apk/debug/app-debug.apk'
+            $apk = if ($BuildType -eq 'Release') {
+                Join-Path $repoRoot 'android/app/build/outputs/apk/release/app-release.apk'
+            } else {
+                Join-Path $repoRoot 'android/app/build/outputs/apk/debug/app-debug.apk'
+            }
             if (-not (Test-Path -LiteralPath $apk)) { throw "Build did not produce APK: $apk" }
             Write-Host "APK: $apk"
             $hasher = [Security.Cryptography.SHA256]::Create()

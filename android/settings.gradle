@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "GKD Rule Studio Android"
 include ":app"
+include ":gkd-selector"

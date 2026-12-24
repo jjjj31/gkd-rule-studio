@@ -1,0 +1,219 @@
+{
+  "schemaVersion": 1,
+  "operation": "click-candidates",
+  "topCandidateCount": 6,
+  "point": {
+    "x": 1020,
+    "y": 120
+  },
+  "ruleSettings": {
+    "groupName": "开屏广告",
+    "activityIds": "",
+    "matchTime": 30000,
+    "actionMaximum": 1,
+    "actionCd": null,
+    "resetMatch": "app"
+  },
+  "snapshot": {
+    "id": 401,
+    "appId": "com.demo.splash",
+    "activityId": "com.demo.splash.ui.SplashActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.splash",
+      "name": "Demo Splash"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 3,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.splash:id/splash_ad_layout",
+          "vid": "splash_ad_layout",
+          "name": "android.widget.FrameLayout",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 2,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 0,
+        "idQf": true,
+        "textQf": true,
+        "attr": {
+          "id": "com.demo.splash:id/tv_ad_skip",
+          "vid": "tv_ad_skip",
+          "name": "android.widget.TextView",
+          "text": "跳过",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 940,
+          "top": 54,
+          "right": 1046,
+          "bottom": 154,
+          "width": 106,
+          "height": 100,
+          "childCount": 0,
+          "index": 1,
+          "depth": 1
+        }
+      },
+      {
+        "id": 3,
+        "pid": 1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.webkit.WebView",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 4,
+          "index": 0,
+          "depth": 2
+        }
+      },
+      {
+        "id": 4,
+        "pid": 3,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "跳过3",
+          "visibleToUser": true,
+          "left": 996,
+          "top": 94,
+          "right": 1066,
+          "bottom": 146,
+          "width": 70,
+          "height": 52,
+          "childCount": 0,
+          "index": 0,
+          "depth": 3
+        }
+      },
+      {
+        "id": 5,
+        "pid": 3,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "点击跳转至详情页或第三方应用",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 270,
+          "top": 2057,
+          "right": 810,
+          "bottom": 2160,
+          "width": 540,
+          "height": 103,
+          "childCount": 0,
+          "index": 1,
+          "depth": 3
+        }
+      },
+      {
+        "id": 6,
+        "pid": 3,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "摇动手机 了解更多",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 378,
+          "top": 1886,
+          "right": 702,
+          "bottom": 1971,
+          "width": 324,
+          "height": 85,
+          "childCount": 0,
+          "index": 2,
+          "depth": 3
+        }
+      },
+      {
+        "id": 7,
+        "pid": 3,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "应用商店 >",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 378,
+          "top": 1757,
+          "right": 702,
+          "bottom": 1834,
+          "width": 324,
+          "height": 77,
+          "childCount": 0,
+          "index": 3,
+          "depth": 3
+        }
+      },
+      {
+        "id": 8,
+        "pid": 1,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.splash:id/splash_hot_area",
+          "vid": "splash_hot_area",
+          "name": "android.widget.FrameLayout",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 0,
+          "index": 1,
+          "depth": 2
+        }
+      }
+    ]
+  }
+}

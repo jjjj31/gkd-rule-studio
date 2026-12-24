@@ -1,0 +1,218 @@
+{
+  "schemaVersion": 1,
+  "operation": "snapshot-markdown-export",
+  "cases": [
+    {
+      "id": "default-stem-png",
+      "nowIso": "2026-08-16T16:00:00",
+      "screenshotType": "image/png",
+      "snapshot": {
+        "id": 1755268230000,
+        "appId": "com.demo.reader",
+        "activityId": "com.demo.reader.MainActivity",
+        "screenWidth": 1080,
+        "screenHeight": 2400,
+        "isLandscape": false,
+        "appInfo": {
+          "id": "com.demo.reader",
+          "name": "Demo Reader | 阅读",
+          "versionName": "2.4.0",
+          "versionCode": 240
+        },
+        "device": {
+          "manufacturer": "DemoCorp",
+          "model": "Pixel Demo",
+          "release": "14",
+          "sdkInt": 34
+        },
+        "nodes": [
+          {
+            "id": 0,
+            "pid": -1,
+            "idQf": false,
+            "textQf": false,
+            "attr": {
+              "name": "android.widget.FrameLayout",
+              "visibleToUser": true,
+              "left": 0,
+              "top": 0,
+              "right": 1080,
+              "bottom": 2400,
+              "width": 1080,
+              "height": 2400,
+              "childCount": 2,
+              "index": 0,
+              "depth": 0
+            }
+          },
+          {
+            "id": 1,
+            "pid": 0,
+            "idQf": true,
+            "textQf": false,
+            "attr": {
+              "id": "com.demo.reader:id/ad_banner",
+              "vid": "ad_banner",
+              "name": "android.widget.FrameLayout",
+              "clickable": true,
+              "visibleToUser": true,
+              "left": 0,
+              "top": 1800,
+              "right": 1080,
+              "bottom": 2200,
+              "width": 1080,
+              "height": 400,
+              "childCount": 2,
+              "index": 0,
+              "depth": 1
+            }
+          },
+          {
+            "id": 2,
+            "pid": 1,
+            "idQf": true,
+            "textQf": false,
+            "attr": {
+              "id": "com.demo.reader:id/iv_close",
+              "vid": "iv_close",
+              "name": "android.widget.ImageView",
+              "desc": "关闭|广告",
+              "clickable": true,
+              "visibleToUser": true,
+              "left": 980,
+              "top": 1820,
+              "right": 1050,
+              "bottom": 1890,
+              "width": 70,
+              "height": 70,
+              "childCount": 0,
+              "index": 0,
+              "depth": 2
+            }
+          },
+          {
+            "id": 3,
+            "pid": 1,
+            "idQf": false,
+            "textQf": true,
+            "attr": {
+              "name": "android.widget.TextView",
+              "text": "带`反引号`\n换行",
+              "visibleToUser": true,
+              "left": 60,
+              "top": 1840,
+              "right": 700,
+              "bottom": 1900,
+              "width": 640,
+              "height": 60,
+              "childCount": 0,
+              "index": 1,
+              "depth": 2
+            }
+          },
+          {
+            "id": 4,
+            "pid": 0,
+            "idQf": false,
+            "textQf": true,
+            "attr": {
+              "name": "android.widget.TextView",
+              "text": "隐藏节点",
+              "visibleToUser": false,
+              "left": 0,
+              "top": 0,
+              "right": 10,
+              "bottom": 10,
+              "width": 10,
+              "height": 10,
+              "childCount": 0,
+              "index": 1,
+              "depth": 1
+            }
+          },
+          {
+            "id": 5,
+            "pid": 404,
+            "idQf": false,
+            "textQf": true,
+            "attr": {
+              "name": "android.widget.TextView",
+              "text": "孤节点",
+              "visibleToUser": true,
+              "left": 0,
+              "top": 2300,
+              "right": 200,
+              "bottom": 2360,
+              "width": 200,
+              "height": 60,
+              "childCount": 0,
+              "index": 0,
+              "depth": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "custom-name-webp",
+      "nowIso": "2026-08-16T16:00:00",
+      "customName": "  首页/弹窗:第 1 步?..  ",
+      "screenshotType": "image/webp",
+      "snapshot": {
+        "id": 1755268290000,
+        "appId": "com.demo.game",
+        "activityId": null,
+        "screenWidth": 2400,
+        "screenHeight": 1080,
+        "isLandscape": true,
+        "nodes": [
+          {
+            "id": 0,
+            "pid": -1,
+            "idQf": false,
+            "textQf": false,
+            "attr": {
+              "name": "android.widget.FrameLayout",
+              "visibleToUser": true,
+              "left": 0,
+              "top": 0,
+              "right": 2400,
+              "bottom": 1080,
+              "width": 2400,
+              "height": 1080,
+              "childCount": 1,
+              "index": 0,
+              "depth": 0
+            }
+          },
+          {
+            "id": 1,
+            "pid": 0,
+            "idQf": true,
+            "textQf": true,
+            "attr": {
+              "id": "com.demo.game:id/btn_continue",
+              "vid": "btn_continue",
+              "name": "android.widget.Button",
+              "text": "继续",
+              "clickable": true,
+              "longClickable": true,
+              "checked": true,
+              "editable": true,
+              "visibleToUser": true,
+              "left": 1800,
+              "top": 860,
+              "right": 2200,
+              "bottom": 980,
+              "width": 400,
+              "height": 120,
+              "childCount": 0,
+              "index": 0,
+              "depth": 1
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "operation": "node-pick",
+  "point": {
+    "x": 850,
+    "y": 130
+  },
+  "snapshot": {
+    "id": 201,
+    "appId": "com.demo.video",
+    "activityId": "com.demo.video.MainActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.video",
+      "name": "Demo Video"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 2,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.video:id/ad_card",
+          "vid": "ad_card",
+          "name": "android.widget.FrameLayout",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 800,
+          "top": 80,
+          "right": 1060,
+          "bottom": 180,
+          "width": 260,
+          "height": 100,
+          "childCount": 2,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 1,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.video:id/iv_ad_icon",
+          "vid": "iv_ad_icon",
+          "name": "android.widget.ImageView",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 820,
+          "top": 90,
+          "right": 900,
+          "bottom": 170,
+          "width": 80,
+          "height": 80,
+          "childCount": 0,
+          "index": 0,
+          "depth": 2
+        }
+      },
+      {
+        "id": 3,
+        "pid": 1,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "跳过",
+          "visibleToUser": true,
+          "left": 820,
+          "top": 90,
+          "right": 980,
+          "bottom": 170,
+          "width": 160,
+          "height": 80,
+          "childCount": 0,
+          "index": 1,
+          "depth": 2
+        }
+      },
+      {
+        "id": 4,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "广告",
+          "visibleToUser": true,
+          "left": 100,
+          "top": 100,
+          "right": 300,
+          "bottom": 160,
+          "width": 200,
+          "height": 60,
+          "childCount": 0,
+          "index": 1,
+          "depth": 1
+        }
+      }
+    ]
+  }
+}

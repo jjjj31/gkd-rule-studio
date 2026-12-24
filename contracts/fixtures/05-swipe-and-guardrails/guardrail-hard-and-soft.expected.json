@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "results": [
+      {
+        "id": "clean-screen-swipe",
+        "anchor": "screen",
+        "evaluation": {
+          "startX": 540,
+          "startY": 1728,
+          "endX": 540,
+          "endY": 672,
+          "startInBounds": true,
+          "endInBounds": true,
+          "inBounds": true,
+          "distancePx": 1056,
+          "direction": "up",
+          "isPressOnly": false
+        },
+        "hardErrors": [],
+        "softWarnings": []
+      },
+      {
+        "id": "scope-and-visible-reminders",
+        "anchor": "screen",
+        "evaluation": {
+          "startX": 540,
+          "startY": 1728,
+          "endX": 540,
+          "endY": 672,
+          "startInBounds": true,
+          "endInBounds": true,
+          "inBounds": true,
+          "distancePx": 1056,
+          "direction": "up",
+          "isPressOnly": false
+        },
+        "hardErrors": [],
+        "softWarnings": [
+          {
+            "code": "missing-scope",
+            "penalty": -14,
+            "label": "缺少防狂滑范围",
+            "reason": "规则既没有限制 activityIds 也没有 matchTime，离开目标页面后可能反复狂滑。"
+          },
+          {
+            "code": "missing-visible-to-user",
+            "penalty": -10,
+            "label": "选择器缺少可见节点限制",
+            "reason": "选择器未包含 visibleToUser=true，ViewPager 离屏缓存节点可能导致反复狂滑停不下来。"
+          }
+        ]
+      },
+      {
+        "id": "rapid-swipe-and-short-duration",
+        "anchor": "screen",
+        "evaluation": {
+          "startX": 540,
+          "startY": 1200,
+          "endX": 580,
+          "endY": 1200,
+          "startInBounds": true,
+          "endInBounds": true,
+          "inBounds": true,
+          "distancePx": 40,
+          "direction": "right",
+          "isPressOnly": false
+        },
+        "hardErrors": [],
+        "softWarnings": [
+          {
+            "code": "low-action-cd",
+            "penalty": -12,
+            "label": "冷却时间过短",
+            "reason": "未设置 actionMaximum 且 actionCd 小于 800ms，特权模式下可能连续狂滑。"
+          },
+          {
+            "code": "short-distance",
+            "penalty": -12,
+            "label": "滑动距离过短",
+            "reason": "起终点距离不足屏幕短边的 8%，可能达不到翻页/划走的触发阈值。"
+          },
+          {
+            "code": "extreme-duration",
+            "penalty": -8,
+            "label": "滑动时长过短",
+            "reason": "时长小于 100ms，采样点少且缺少惯性，可能无效。"
+          }
+        ]
+      },
+      {
+        "id": "node-anchor-small-trigger",
+        "anchor": "node",
+        "evaluation": {
+          "startX": 516.2,
+          "startY": 1540,
+          "endX": 573.8,
+          "endY": 1540,
+          "startInBounds": true,
+          "endInBounds": true,
+          "inBounds": true,
+          "distancePx": 57.6,
+          "direction": "right",
+          "isPressOnly": false
+        },
+        "hardErrors": [],
+        "softWarnings": [
+          {
+            "code": "short-distance",
+            "penalty": -12,
+            "label": "滑动距离过短",
+            "reason": "起终点距离不足屏幕短边的 8%，可能达不到翻页/划走的触发阈值。"
+          },
+          {
+            "code": "small-node-anchor",
+            "penalty": -10,
+            "label": "触发节点过小",
+            "reason": "按节点滑动但触发节点宽高都很小，容易滑不动，建议改用按屏幕滑动。"
+          }
+        ]
+      },
+      {
+        "id": "edge-gesture-and-hardcoded-pixels",
+        "anchor": "screen",
+        "evaluation": {
+          "startX": 54,
+          "startY": 1200,
+          "endX": 240,
+          "endY": 1200,
+          "startInBounds": true,
+          "endInBounds": true,
+          "inBounds": true,
+          "distancePx": 186,
+          "direction": "right",
+          "isPressOnly": false
+        },
+        "hardErrors": [],
+        "softWarnings": [
+          {
+            "code": "edge-gesture-zone",
+            "penalty": -8,
+            "label": "起点位于系统手势区",
+            "reason": "起点太靠近屏幕边缘（左右 10% / 顶底 8%），可能被系统返回手势拦截而滑不动。"
+          },
+          {
+            "code": "hardcoded-pixel-coords",
+            "penalty": -8,
+            "label": "写死绝对像素坐标",
+            "reason": "屏幕轴坐标使用了写死的像素值，跨分辨率设备上轨迹可能偏离。"
+          }
+        ]
+      },
+      {
+        "id": "out-of-bounds-hard-error",
+        "anchor": "screen",
+        "evaluation": {
+          "startX": 540,
+          "startY": 1200,
+          "endX": 1296,
+          "endY": 1200,
+          "startInBounds": true,
+          "endInBounds": false,
+          "inBounds": false,
+          "distancePx": 756,
+          "direction": "right",
+          "isPressOnly": false
+        },
+        "hardErrors": [
+          "滑动轨迹越界：起点/终点超出屏幕 [0,1080] × [0,2400]"
+        ],
+        "softWarnings": []
+      }
+    ]
+  }
+}

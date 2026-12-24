@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">GKD Rule Studio</string>
+    <string name="compose_foundation_subtitle">Compose 原生基础验证页</string>
+    <string name="native_studio_title">Compose 原生工作台（实验）</string>
+    <string name="native_studio_switch_to_webview">切回经典 WebView 模式</string>
 </resources>

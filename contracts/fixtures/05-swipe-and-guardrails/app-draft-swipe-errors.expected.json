@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "results": [
+      {
+        "id": "valid-swipe-rule",
+        "valid": true,
+        "issues": [],
+        "hardErrors": []
+      },
+      {
+        "id": "action-swipe-with-position",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].position",
+            "code": "value",
+            "message": "滑动规则不能同时携带 position 坐标"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].rules[0].position: 滑动规则不能同时携带 position 坐标"
+        ]
+      },
+      {
+        "id": "group-action-swipe-with-rule-position",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].position",
+            "code": "value",
+            "message": "滑动规则不能同时携带 position 坐标"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].rules[0].position: 滑动规则不能同时携带 position 坐标"
+        ]
+      },
+      {
+        "id": "action-swipe-missing-swipe-arg",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].swipeArg",
+            "code": "missing",
+            "message": "滑动规则（action: swipe）必须提供 swipeArg"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].rules[0].swipeArg: 滑动规则（action: swipe）必须提供 swipeArg",
+          "滑动规则缺少 swipeArg"
+        ]
+      }
+    ]
+  }
+}

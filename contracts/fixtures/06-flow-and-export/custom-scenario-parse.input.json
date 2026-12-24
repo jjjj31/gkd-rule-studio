@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "operation": "custom-scenario-parse",
+  "cases": [
+    {
+      "id": "json5-fenced-current-activity",
+      "fallbackName": "AI 场景",
+      "input": "```json5\n{\n  // 页面弹窗场景\n  name: '进入页面弹窗',\n  groupName: '全屏广告',\n  activityIds: 'current',\n  matchTime: 10000,\n  actionMaximum: 2,\n  actionCd: 3000,\n  resetMatch: 'activity',\n  action: 'clickCenter',\n  actionDelay: 800,\n  forcedTime: null,\n  matchRoot: true,\n  description: '进入页面后短时间出现的弹窗',\n  detail: '限制当前 Activity，10 秒窗口内最多触发 2 次',\n}\n```",
+      "resolveSnapshots": [
+        {
+          "id": "normal-activity",
+          "activityId": "com.demo.MainActivity"
+        },
+        {
+          "id": "dynamic-activity",
+          "activityId": "com.demo.MainActivity$12345"
+        },
+        {
+          "id": "null-snapshot",
+          "activityId": null
+        }
+      ]
+    },
+    {
+      "id": "json-swipe-literal-activity",
+      "fallbackName": "AI 场景",
+      "input": "{\n  \"name\": \"卡片侧滑关闭\",\n  \"activityIds\": \"com.demo.FeedActivity, com.demo.CardActivity\",\n  \"matchTime\": null,\n  \"actionMaximum\": null,\n  \"actionCd\": 1200,\n  \"resetMatch\": \"\",\n  \"action\": \"clickCenter\",\n  \"swipeArg\": {\n    \"start\": { \"x\": \"screenWidth * 0.5\", \"y\": \"screenHeight * 0.72\" },\n    \"end\": { \"x\": \"screenWidth * 0.5\", \"y\": \"screenHeight * 0.28\" },\n    \"duration\": 280\n  }\n}",
+      "resolveSnapshots": [
+        {
+          "id": "literal-keeps-activity-ids",
+          "activityId": "com.demo.OtherActivity"
+        }
+      ]
+    },
+    {
+      "id": "json-fallback-name-empty-activity",
+      "fallbackName": "AI 兜底场景",
+      "input": "{\n  \"activityIds\": \"empty\"\n}",
+      "resolveSnapshots": [
+        {
+          "id": "empty-keeps-empty",
+          "activityId": "com.demo.AnyActivity"
+        }
+      ]
+    },
+    {
+      "id": "json-coercion-and-array-activity",
+      "fallbackName": "AI 场景",
+      "input": "{\n  name: '类型归一化场景',\n  activityIds: ['com.demo.A', 'com.demo.B', '留空'],\n  matchTime: '15000',\n  actionMaximum: '3',\n  actionCd: 'bad',\n  resetMatch: 'bogus',\n  action: 'bogus',\n  actionDelay: '',\n  forcedTime: '2500',\n  matchRoot: 'false',\n}",
+      "resolveSnapshots": [
+        {
+          "id": "literal-keeps-activity-ids",
+          "activityId": "com.demo.AnyActivity"
+        }
+      ]
+    },
+    {
+      "id": "missing-name-rejected",
+      "fallbackName": "",
+      "input": "{\n  \"groupName\": \"无名字\",\n  \"activityIds\": \"empty\"\n}"
+    },
+    {
+      "id": "blank-name-rejected",
+      "fallbackName": "AI 场景",
+      "input": "{\n  \"name\": \"   \",\n  \"groupName\": \"空白名\",\n  \"activityIds\": \"empty\"\n}"
+    },
+    {
+      "id": "no-json5-object-rejected",
+      "fallbackName": "AI 场景",
+      "input": "这里没有 JSON5 对象"
+    },
+    {
+      "id": "malformed-json5-rejected",
+      "fallbackName": "AI 场景",
+      "input": "{ name '缺少冒号' }"
+    }
+  ]
+}

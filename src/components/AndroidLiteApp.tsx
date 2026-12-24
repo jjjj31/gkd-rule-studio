@@ -4545,6 +4545,11 @@ export function AndroidLiteApp() {
             setLogPageOpen(true);
             void flushToAdbHelper();
           }}
+          onOpenNativeStudio={
+            typeof window.GkdAndroidBridge?.openNativeStudio === "function"
+              ? () => window.GkdAndroidBridge?.openNativeStudio?.()
+              : undefined
+          }
           onOpenSupport={() => setSupportOpen(true)}
           capabilitiesOpen={capabilitiesOpen}
           onOpenCapabilities={() => setCapabilitiesOpen(true)}

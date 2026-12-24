@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "operation": "swipe-draft-validation",
+  "cases": [
+    {
+      "id": "valid-integer-string",
+      "draft": {
+        "anchor": "screen",
+        "direction": "up",
+        "duration": "280",
+        "start": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.72"
+        },
+        "end": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.28"
+        }
+      }
+    },
+    {
+      "id": "duration-zero",
+      "draft": {
+        "anchor": "screen",
+        "direction": "up",
+        "duration": 0,
+        "start": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.72"
+        },
+        "end": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.28"
+        }
+      }
+    },
+    {
+      "id": "duration-negative",
+      "draft": {
+        "anchor": "screen",
+        "direction": "up",
+        "duration": -5,
+        "start": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.72"
+        },
+        "end": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.28"
+        }
+      }
+    },
+    {
+      "id": "duration-decimal-number",
+      "draft": {
+        "anchor": "screen",
+        "direction": "up",
+        "duration": 1.5,
+        "start": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.72"
+        },
+        "end": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.28"
+        }
+      }
+    },
+    {
+      "id": "duration-decimal-string",
+      "draft": {
+        "anchor": "screen",
+        "direction": "up",
+        "duration": "12.5",
+        "start": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.72"
+        },
+        "end": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.28"
+        }
+      }
+    },
+    {
+      "id": "null-position-keys-dropped",
+      "draft": {
+        "anchor": "screen",
+        "direction": "up",
+        "duration": 250,
+        "start": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.8",
+          "left": null
+        },
+        "end": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.2"
+        }
+      }
+    }
+  ]
+}

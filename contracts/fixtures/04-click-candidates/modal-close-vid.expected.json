@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "pickedNodeId": 3,
+    "clickableAncestorId": null,
+    "candidateCount": 9,
+    "topCandidates": [
+      {
+        "rank": 1,
+        "strategyName": "stableResourceSemantic",
+        "matches": [
+          "[vid=\"iv_close\"][desc^=\"关闭\"][visibleToUser=true]"
+        ],
+        "riskLevel": "low",
+        "finalScore": 100,
+        "rankPenalty": 0,
+        "validationStatus": "satisfied",
+        "hitCount": 1,
+        "clickNodeIds": [
+          3
+        ],
+        "supportNodeIds": []
+      },
+      {
+        "rank": 2,
+        "strategyName": "exactVid",
+        "matches": [
+          "[vid=\"iv_close\"][visibleToUser=true]"
+        ],
+        "riskLevel": "low",
+        "finalScore": 100,
+        "rankPenalty": 0,
+        "validationStatus": "satisfied",
+        "hitCount": 1,
+        "clickNodeIds": [
+          3
+        ],
+        "supportNodeIds": []
+      },
+      {
+        "rank": 3,
+        "strategyName": "exactVid",
+        "matches": [
+          "[vid=\"iv_close\"]"
+        ],
+        "riskLevel": "low",
+        "finalScore": 100,
+        "rankPenalty": 0,
+        "validationStatus": "satisfied",
+        "hitCount": 1,
+        "clickNodeIds": [
+          3
+        ],
+        "supportNodeIds": []
+      },
+      {
+        "rank": 4,
+        "strategyName": "exactId",
+        "matches": [
+          "[id=\"com.demo.reader:id/iv_close\"][visibleToUser=true]"
+        ],
+        "riskLevel": "low",
+        "finalScore": 100,
+        "rankPenalty": 0,
+        "validationStatus": "satisfied",
+        "hitCount": 1,
+        "clickNodeIds": [
+          3
+        ],
+        "supportNodeIds": []
+      },
+      {
+        "rank": 5,
+        "strategyName": "exactId",
+        "matches": [
+          "[id=\"com.demo.reader:id/iv_close\"]"
+        ],
+        "riskLevel": "low",
+        "finalScore": 100,
+        "rankPenalty": 0,
+        "validationStatus": "satisfied",
+        "hitCount": 1,
+        "clickNodeIds": [
+          3
+        ],
+        "supportNodeIds": []
+      },
+      {
+        "rank": 6,
+        "strategyName": "typePlusExactAttr",
+        "matches": [
+          "ImageView[desc=\"关闭\"][visibleToUser=true]"
+        ],
+        "riskLevel": "medium",
+        "finalScore": 80,
+        "rankPenalty": 0,
+        "validationStatus": "satisfied",
+        "hitCount": 1,
+        "clickNodeIds": [
+          3
+        ],
+        "supportNodeIds": []
+      }
+    ],
+    "ruleDraft": {
+      "id": "com.demo.reader",
+      "name": "Demo Reader",
+      "groups": [
+        {
+          "key": 0,
+          "name": "局部广告",
+          "actionCd": 3000,
+          "rules": [
+            {
+              "key": 0,
+              "matches": [
+                "[vid=\"iv_close\"][desc^=\"关闭\"][visibleToUser=true]"
+              ],
+              "name": "稳定资源 ID + 动作语义",
+              "activityIds": "com.demo.reader.MainActivity",
+              "fastQuery": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

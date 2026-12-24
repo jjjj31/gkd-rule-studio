@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "operation": "click-candidates",
+  "topCandidateCount": 6,
+  "point": {
+    "x": 935,
+    "y": 765
+  },
+  "ruleSettings": {
+    "groupName": "局部广告",
+    "activityIds": "com.demo.reader.MainActivity",
+    "matchTime": null,
+    "actionMaximum": null,
+    "actionCd": 3000,
+    "resetMatch": ""
+  },
+  "snapshot": {
+    "id": 402,
+    "appId": "com.demo.reader",
+    "activityId": "com.demo.reader.MainActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.reader",
+      "name": "Demo Reader"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 2,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.reader:id/ad_dialog",
+          "vid": "ad_dialog",
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 90,
+          "top": 700,
+          "right": 990,
+          "bottom": 1300,
+          "width": 900,
+          "height": 600,
+          "childCount": 2,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 1,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "会员限时活动",
+          "visibleToUser": true,
+          "left": 140,
+          "top": 740,
+          "right": 700,
+          "bottom": 810,
+          "width": 560,
+          "height": 70,
+          "childCount": 0,
+          "index": 0,
+          "depth": 2
+        }
+      },
+      {
+        "id": 3,
+        "pid": 1,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.reader:id/iv_close",
+          "vid": "iv_close",
+          "name": "android.widget.ImageView",
+          "desc": "关闭",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 900,
+          "top": 730,
+          "right": 970,
+          "bottom": 800,
+          "width": 70,
+          "height": 70,
+          "childCount": 0,
+          "index": 1,
+          "depth": 2
+        }
+      },
+      {
+        "id": 4,
+        "pid": 0,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.reader:id/ad_mask",
+          "vid": "ad_mask",
+          "name": "android.view.View",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 0,
+          "index": 1,
+          "depth": 1
+        }
+      }
+    ]
+  }
+}

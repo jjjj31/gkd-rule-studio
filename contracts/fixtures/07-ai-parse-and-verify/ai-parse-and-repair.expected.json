@@ -1,0 +1,301 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "results": [
+      {
+        "id": "standard-json5",
+        "repairedSource": "{\n  // 标准 JSON5：允许注释与尾逗号\n  candidates: [\n    {\n      id: 'candidate-a',\n      title: '测试版 A',\n      summary: '用稳定 vid 立即点击跳过按钮',\n      risk: '若同页复用该 vid 可能误触',\n      app: {\n        id: 'com.demo.app',\n        name: 'Demo 应用',\n        groups: [{\n          key: 0,\n          name: '开屏广告',\n          matchTime: 10000,\n          actionMaximum: 1,\n          resetMatch: 'app',\n          rules: [{\n            key: 0,\n            matches: ['[vid=\"ad_skip\"][visibleToUser=true]'],\n            activityIds: ['com.demo.app.SplashActivity'],\n            fastQuery: true,\n          }],\n        }],\n      },\n    },\n    {\n      id: 'candidate-b',\n      title: '测试版 B',\n      summary: '用上下文文案锚点定位关闭按钮',\n      risk: '若弹窗文案变动则无法触发',\n      app: {\n        id: 'com.demo.app',\n        name: 'Demo 应用',\n        groups: [{\n          key: 0,\n          name: '全屏广告',\n          rules: [{\n            key: 0,\n            matches: ['[text=\"会员限时特惠\"]', '[desc=\"关闭\"][visibleToUser=true]'],\n            action: 'clickCenter',\n          }],\n        }],\n      },\n    },\n  ],\n}",
+        "candidateCount": 2,
+        "candidates": [
+          {
+            "id": "candidate-a",
+            "title": "测试版 A",
+            "summary": "用稳定 vid 立即点击跳过按钮",
+            "risk": "若同页复用该 vid 可能误触",
+            "app": {
+              "id": "com.demo.app",
+              "name": "Demo 应用",
+              "groups": [
+                {
+                  "key": 0,
+                  "name": "开屏广告",
+                  "matchTime": 10000,
+                  "actionMaximum": 1,
+                  "resetMatch": "app",
+                  "rules": [
+                    {
+                      "key": 0,
+                      "matches": [
+                        "[vid=\"ad_skip\"][visibleToUser=true]"
+                      ],
+                      "activityIds": [
+                        "com.demo.app.SplashActivity"
+                      ],
+                      "fastQuery": true
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "candidate-b",
+            "title": "测试版 B",
+            "summary": "用上下文文案锚点定位关闭按钮",
+            "risk": "若弹窗文案变动则无法触发",
+            "app": {
+              "id": "com.demo.app",
+              "name": "Demo 应用",
+              "groups": [
+                {
+                  "key": 0,
+                  "name": "全屏广告",
+                  "rules": [
+                    {
+                      "key": 0,
+                      "matches": [
+                        "[text=\"会员限时特惠\"]",
+                        "[desc=\"关闭\"][visibleToUser=true]"
+                      ],
+                      "action": "clickCenter"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "fenced-json5-with-prose",
+        "repairedSource": "下面是离线录制的模型回复（说明里的未闭合示例 { text=\"跳过\" 不应干扰解析）：\n\n```json5\n// 围栏内的候选独立解析\nexport default {\n  candidates: [\n    {\n      id: 'candidate-fenced',\n      title: '测试版 A',\n      summary: '从 json5 代码块中提取候选',\n      risk: '低',\n      app: {\n        id: 'com.demo.app',\n        name: 'Demo 应用',\n        groups: [{\n          key: 0,\n          name: '弹窗关闭',\n          rules: [{\n            key: 0,\n            matches: ['[vid=\"modal_close\"][visibleToUser=true]'],\n          }],\n        }],\n      },\n    },\n  ],\n};\n```\n\n补充：这是一段带说明文字的模型回复。",
+        "candidateCount": 1,
+        "candidates": [
+          {
+            "id": "candidate-fenced",
+            "title": "测试版 A",
+            "summary": "从 json5 代码块中提取候选",
+            "risk": "低",
+            "app": {
+              "id": "com.demo.app",
+              "name": "Demo 应用",
+              "groups": [
+                {
+                  "key": 0,
+                  "name": "弹窗关闭",
+                  "rules": [
+                    {
+                      "key": 0,
+                      "matches": [
+                        "[vid=\"modal_close\"][visibleToUser=true]"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "bare-array-trailing-comma",
+        "repairedSource": "{ candidates: [\n  {\n    id: 'candidate-bare-a',\n    title: '测试版 A',\n    summary: '裸候选数组自动补全 candidates 外层',\n    risk: '低',\n    app: {\n      id: 'com.demo.app',\n      name: 'Demo 应用',\n      groups: [{\n        key: 0,\n        name: '开屏广告',\n        rules: [{\n          key: 0,\n          matches: ['[text^=\"跳过\"][visibleToUser=true]'],\n        }],\n      }],\n    },\n  },\n  {\n    id: 'candidate-bare-b',\n    title: '测试版 B',\n    summary: '裸候选数组第二项',\n    risk: '中',\n    app: {\n      id: 'com.demo.app',\n      name: 'Demo 应用',\n      groups: [{\n        key: 0,\n        name: '开屏广告',\n        rules: [{\n          key: 0,\n          matches: ['[desc=\"关闭广告\"][clickable=true]'],\n        }],\n      }],\n    },\n  },\n] }",
+        "candidateCount": 2,
+        "candidates": [
+          {
+            "id": "candidate-bare-a",
+            "title": "测试版 A",
+            "summary": "裸候选数组自动补全 candidates 外层",
+            "risk": "低",
+            "app": {
+              "id": "com.demo.app",
+              "name": "Demo 应用",
+              "groups": [
+                {
+                  "key": 0,
+                  "name": "开屏广告",
+                  "rules": [
+                    {
+                      "key": 0,
+                      "matches": [
+                        "[text^=\"跳过\"][visibleToUser=true]"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "candidate-bare-b",
+            "title": "测试版 B",
+            "summary": "裸候选数组第二项",
+            "risk": "中",
+            "app": {
+              "id": "com.demo.app",
+              "name": "Demo 应用",
+              "groups": [
+                {
+                  "key": 0,
+                  "name": "开屏广告",
+                  "rules": [
+                    {
+                      "key": 0,
+                      "matches": [
+                        "[desc=\"关闭广告\"][clickable=true]"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "swipe-rule-candidates",
+        "repairedSource": "{\n  candidates: [\n    {\n      id: 'candidate-swipe-a',\n      title: '测试版 A：短视频按屏幕上滑',\n      summary: '按屏幕中轴从下往上滑动，把当前广告划走',\n      risk: '若页面存在上下嵌套滚动容器可能只滚动内容',\n      app: {\n        id: 'com.demo.app',\n        name: 'Demo 应用',\n        groups: [{\n          key: 0,\n          name: '短视频自动上滑',\n          activityIds: ['com.demo.app.FeedActivity'],\n          actionDelay: 200,\n          actionCd: 1200,\n          rules: [{\n            key: 0,\n            matches: ['[text=\"广告\"][visibleToUser=true]'],\n            action: 'swipe',\n            swipeArg: {\n              start: { x: 'screenWidth * 0.5', y: 'screenHeight * 0.72' },\n              end: { x: 'screenWidth * 0.5', y: 'screenHeight * 0.28' },\n              duration: 280,\n            },\n          }],\n        }],\n      },\n    },\n    {\n      id: 'candidate-swipe-b',\n      title: '测试版 B：广告卡片按节点右滑关闭',\n      summary: '在广告卡片自身边界内从左向右滑动关闭卡片',\n      risk: '若卡片未监听水平滑动方向则可能滑不动',\n      app: {\n        id: 'com.demo.app',\n        name: 'Demo 应用',\n        groups: [{\n          key: 0,\n          name: '广告卡片侧滑关闭',\n          activityIds: ['com.demo.app.FeedActivity'],\n          actionDelay: 300,\n          actionCd: 1200,\n          rules: [{\n            key: 0,\n            matches: ['[text=\"广告\"][visibleToUser=true]'],\n            action: 'swipe',\n            swipeArg: {\n              start: { left: 'width * 0.18', top: 'height * 0.5' },\n              end: { left: 'width * 0.82', top: 'height * 0.5' },\n              duration: 200,\n            },\n          }],\n        }],\n      },\n    },\n  ],\n}",
+        "candidateCount": 2,
+        "candidates": [
+          {
+            "id": "candidate-swipe-a",
+            "title": "测试版 A：短视频按屏幕上滑",
+            "summary": "按屏幕中轴从下往上滑动，把当前广告划走",
+            "risk": "若页面存在上下嵌套滚动容器可能只滚动内容",
+            "app": {
+              "id": "com.demo.app",
+              "name": "Demo 应用",
+              "groups": [
+                {
+                  "key": 0,
+                  "name": "短视频自动上滑",
+                  "activityIds": [
+                    "com.demo.app.FeedActivity"
+                  ],
+                  "actionDelay": 200,
+                  "actionCd": 1200,
+                  "rules": [
+                    {
+                      "key": 0,
+                      "matches": [
+                        "[text=\"广告\"][visibleToUser=true]"
+                      ],
+                      "action": "swipe",
+                      "swipeArg": {
+                        "start": {
+                          "x": "screenWidth * 0.5",
+                          "y": "screenHeight * 0.72"
+                        },
+                        "end": {
+                          "x": "screenWidth * 0.5",
+                          "y": "screenHeight * 0.28"
+                        },
+                        "duration": 280
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "candidate-swipe-b",
+            "title": "测试版 B：广告卡片按节点右滑关闭",
+            "summary": "在广告卡片自身边界内从左向右滑动关闭卡片",
+            "risk": "若卡片未监听水平滑动方向则可能滑不动",
+            "app": {
+              "id": "com.demo.app",
+              "name": "Demo 应用",
+              "groups": [
+                {
+                  "key": 0,
+                  "name": "广告卡片侧滑关闭",
+                  "activityIds": [
+                    "com.demo.app.FeedActivity"
+                  ],
+                  "actionDelay": 300,
+                  "actionCd": 1200,
+                  "rules": [
+                    {
+                      "key": 0,
+                      "matches": [
+                        "[text=\"广告\"][visibleToUser=true]"
+                      ],
+                      "action": "swipe",
+                      "swipeArg": {
+                        "start": {
+                          "left": "width * 0.18",
+                          "top": "height * 0.5"
+                        },
+                        "end": {
+                          "left": "width * 0.82",
+                          "top": "height * 0.5"
+                        },
+                        "duration": 200
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "duplicate-id-and-title",
+        "repairedSource": "{\n  candidates: [\n    {\n      id: 'candidate-a',\n      title: '粘贴规则 1',\n      summary: '重复 id 与标题的第一项',\n      risk: '低',\n      app: {\n        id: 'com.demo.app',\n        name: 'Demo 应用',\n        groups: [{\n          key: 0,\n          name: '弹窗关闭',\n          rules: [{ key: 0, matches: ['[vid=\"dup_a\"]'] }],\n        }],\n      },\n    },\n    {\n      id: 'candidate-a',\n      title: '粘贴规则 1',\n      summary: '重复 id 与标题的第二项',\n      risk: '低',\n      app: {\n        id: 'com.demo.app',\n        name: 'Demo 应用',\n        groups: [{\n          key: 0,\n          name: '弹窗关闭',\n          rules: [{ key: 0, matches: ['[vid=\"dup_b\"]'] }],\n        }],\n      },\n    },\n  ],\n}",
+        "candidateCount": 2,
+        "candidates": [
+          {
+            "id": "candidate-a",
+            "title": "测试版 A",
+            "summary": "重复 id 与标题的第一项",
+            "risk": "低",
+            "app": {
+              "id": "com.demo.app",
+              "name": "Demo 应用",
+              "groups": [
+                {
+                  "key": 0,
+                  "name": "弹窗关闭",
+                  "rules": [
+                    {
+                      "key": 0,
+                      "matches": [
+                        "[vid=\"dup_a\"]"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "ai-2",
+            "title": "测试版 B",
+            "summary": "重复 id 与标题的第二项",
+            "risk": "低",
+            "app": {
+              "id": "com.demo.app",
+              "name": "Demo 应用",
+              "groups": [
+                {
+                  "key": 0,
+                  "name": "弹窗关闭",
+                  "rules": [
+                    {
+                      "key": 0,
+                      "matches": [
+                        "[vid=\"dup_b\"]"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

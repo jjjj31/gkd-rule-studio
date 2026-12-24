@@ -1,0 +1,1842 @@
+package com.gkdrulebuilder.android.nativeui.workspace
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.gkdrulebuilder.android.device.DeviceServiceError
+import com.gkdrulebuilder.android.device.DeviceSnapshotSummary
+import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
+import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
+import com.gkdrulebuilder.android.domain.core.NodePickResult
+import com.gkdrulebuilder.android.domain.core.nodeLabel
+import com.gkdrulebuilder.android.domain.rules.MvpStrategyName
+import com.gkdrulebuilder.android.domain.rules.RiskLevel
+import com.gkdrulebuilder.android.domain.rules.RuleSettings
+import com.gkdrulebuilder.android.domain.rules.RuleSettingsPreset
+import com.gkdrulebuilder.android.domain.rules.SelectorCandidate
+import com.gkdrulebuilder.android.domain.rules.createAppRuleDraft
+import com.gkdrulebuilder.android.domain.rules.stringifyRuleDraft
+import com.gkdrulebuilder.android.nativeui.CanvasPickIntent
+import com.gkdrulebuilder.android.nativeui.StudioAppController
+import com.gkdrulebuilder.android.nativeui.StudioMessageTone
+import com.gkdrulebuilder.android.nativeui.StudioOverlay
+import com.gkdrulebuilder.android.nativeui.WorkspaceMode
+import com.gkdrulebuilder.android.nativeui.design.GkdBottomSheetShell
+import com.gkdrulebuilder.android.nativeui.design.GkdCard
+import com.gkdrulebuilder.android.nativeui.design.GkdCircleIconButton
+import com.gkdrulebuilder.android.nativeui.design.GkdCyberScanlineOverlay
+import com.gkdrulebuilder.android.nativeui.design.GkdLucideIcons
+import com.gkdrulebuilder.android.nativeui.design.GkdPillTone
+import com.gkdrulebuilder.android.nativeui.design.GkdPrimaryButton
+import com.gkdrulebuilder.android.nativeui.design.GkdSegmentOption
+import com.gkdrulebuilder.android.nativeui.design.GkdSegmentedControl
+import com.gkdrulebuilder.android.nativeui.design.GkdStatusPill
+import com.gkdrulebuilder.android.nativeui.design.GkdTheme
+import com.gkdrulebuilder.android.nativeui.design.GkdTonalButton
+import com.gkdrulebuilder.android.nativeui.shortActivityLabel
+import com.gkdrulebuilder.android.nativeui.snapshotAppName
+
+/**
+ * 全屏选点工作台：顶部暗灰舞台大卡（Meta 栏 / 点击滑动切换 / 放大镜画布 / 目标与特征条）+
+ * 图标+中文子标签栏 + 五标签内容面板（场景 / 候选 / Prompt / 步骤 / AI）与全部候选抽屉。
+ */
+@Composable
+fun WorkspaceScreen(
+    controller: StudioAppController,
+    snapshotIds: List<Long>,
+    mode: WorkspaceMode,
+    modifier: Modifier = Modifier,
+) {
+    val appContext = LocalContext.current.applicationContext
+    val workspaceController = remember(snapshotIds, mode) {
+        WorkspaceController(
+            controller = controller,
+            snapshotIds = snapshotIds,
+            mode = mode,
+            context = appContext,
+        )
+    }
+    LaunchedEffect(workspaceController) {
+        workspaceController.loadActiveIfNeeded()
+    }
+    DisposableEffect(workspaceController) {
+        onDispose { workspaceController.close() }
+    }
+
+    val state = workspaceController.uiState
+    val readySnapshot = state.readyBundle?.snapshot
+    val activeSnapshotId = state.activeSnapshotId
+    val activeSummary = controller.snapshots.firstOrNull { it.id == activeSnapshotId }
+    val appTitle = resolveWorkspaceAppTitle(readySnapshot, activeSummary, activeSnapshotId)
+    val subtitle = resolveWorkspaceSubtitle(readySnapshot, activeSummary, activeSnapshotId)
+    val activeSnapshotLabel = activeSnapshotId?.let { id ->
+        controller.snapshotNames[id]?.takeIf { it.isNotBlank() } ?: "快照 #$id"
+    } ?: "未选择快照"
+    val tokens = GkdTheme.tokens
+
+    val drawerOpen = state.candidateDrawerOpen
+    val pickArmed = state.pickIntent != CanvasPickIntent.NORMAL
+    BackHandler(enabled = drawerOpen || pickArmed) {
+        if (drawerOpen) {
+            workspaceController.closeCandidateDrawer()
+        } else {
+            workspaceController.cancelPickIntent()
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(tokens.bg),
+    ) {
+        GkdCyberScanlineOverlay()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp),
+        ) {
+            Spacer(Modifier.height(6.dp))
+            when (val loadState = state.loadState) {
+                WorkspaceLoadState.Idle, is WorkspaceLoadState.Loading -> WorkspaceLoadingContent(
+                    snapshotId = activeSnapshotId,
+                    snapshotLabel = activeSnapshotLabel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
+
+                is WorkspaceLoadState.Failed -> WorkspaceErrorContent(
+                    error = loadState.error,
+                    snapshotLabel = activeSnapshotLabel,
+                    onRetry = { workspaceController.retryLoad() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
+
+                is WorkspaceLoadState.Ready -> {
+                    val bundle = loadState.bundle
+                    val isSwipeMode = state.actionMode == ACTION_MODE_SWIPE
+                    val currentSwipeDraft = state.swipeDraft ?: defaultSwipeDraft()
+                    val swipeOverlayDraft = if (isSwipeMode && state.pickResult != null) {
+                        currentSwipeDraft
+                    } else {
+                        null
+                    }
+                    val magnifierEnabled = !(
+                        isSwipeMode &&
+                            state.pickResult != null &&
+                            state.pickIntent == CanvasPickIntent.NORMAL
+                        )
+                    val tabs = if (state.mode == WorkspaceMode.FLOW) {
+                        listOf(
+                            WorkspaceTab.SCENE,
+                            WorkspaceTab.CANDIDATES,
+                            WorkspaceTab.PROMPT,
+                            WorkspaceTab.STEPS,
+                            WorkspaceTab.AI,
+                        )
+                    } else {
+                        listOf(
+                            WorkspaceTab.SCENE,
+                            WorkspaceTab.CANDIDATES,
+                            WorkspaceTab.PROMPT,
+                            WorkspaceTab.AI,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    ) {
+                        GkdCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            padding = PaddingValues(10.dp),
+                        ) {
+                            WorkspaceMetaRow(
+                                appTitle = appTitle,
+                                mode = state.mode,
+                                activeTestingCount = controller.activeTestingCount,
+                                onBack = { workspaceController.exitWorkspace() },
+                                onSelectMode = { workspaceController.setWorkspaceMode(it) },
+                                onOpenTests = { workspaceController.openTestsTab() },
+                                onOpenAppearance = {
+                                    controller.pushOverlay(StudioOverlay.AppearanceSheet)
+                                },
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            WorkspaceActionModeRow(
+                                actionMode = state.actionMode,
+                                caption = subtitle,
+                                onSelectActionMode = { workspaceController.switchActionMode(it) },
+                            )
+                            if (state.mode == WorkspaceMode.FLOW) {
+                                Spacer(Modifier.height(8.dp))
+                                FlowStepRail(
+                                    steps = state.steps,
+                                    activeStepId = state.activeStepId,
+                                    isLoading = state.isPreparingFlow,
+                                    canAddStep = state.readyBundle != null && !state.isPreparingFlow,
+                                    onSelectStep = { workspaceController.selectFlowStep(it) },
+                                    onAddStep = { workspaceController.addFlowStep() },
+                                    onRemoveStep = { workspaceController.removeFlowStep(it) },
+                                    onMoveStepUp = { workspaceController.moveFlowStep(it, -1) },
+                                    onMoveStepDown = { workspaceController.moveFlowStep(it, 1) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else if (state.hasMultipleSnapshots) {
+                                Spacer(Modifier.height(8.dp))
+                                SnapshotSwitcher(
+                                    index = state.activeIndex,
+                                    total = snapshotIds.size,
+                                    snapshotLabel = activeSnapshotLabel,
+                                    onPrevious = { workspaceController.previousSnapshot() },
+                                    onNext = { workspaceController.nextSnapshot() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            ScreenshotMagnifierCanvas(
+                                snapshot = bundle.snapshot,
+                                screenshotBytes = bundle.screenshotBytes,
+                                pickResult = state.pickResult,
+                                hitNodes = state.hitNodes,
+                                supportNodes = state.supportNodes,
+                                onPointSelected = { point -> workspaceController.selectPoint(point) },
+                                extraFeatureNodes = state.extraFeatureNodes,
+                                swipeDraft = swipeOverlayDraft,
+                                magnifierEnabled = magnifierEnabled,
+                                onSwipePixelsChanged = { points, commit ->
+                                    workspaceController.updateSwipeFromPixels(points, commit)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                            )
+                            if (isSwipeMode) {
+                                Spacer(Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 220.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                ) {
+                                    SwipeTrajectoryBar(
+                                        snapshot = bundle.snapshot,
+                                        triggerNode = state.pickResult?.pickedNode,
+                                        draft = currentSwipeDraft,
+                                        fieldErrors = state.swipeFieldErrors,
+                                        hardErrors = state.swipeHardErrors,
+                                        softWarnings = state.swipeSoftWarnings,
+                                        focusErrorTrigger = state.swipeFocusErrorTick,
+                                        repickArmed = state.pickIntent == CanvasPickIntent.REPICK,
+                                        addFeatureArmed = state.pickIntent == CanvasPickIntent.ADD_FEATURE,
+                                        extraFeatures = state.extraFeatureChipItems,
+                                        onToggleRepick = { workspaceController.toggleRepick() },
+                                        onToggleAddFeature = { workspaceController.toggleAddFeature() },
+                                        onRemoveExtraFeature = { workspaceController.removeExtraFeature(it) },
+                                        onDraftChange = { workspaceController.updateSwipeDraft(it) },
+                                        onApplyDirection = {
+                                            workspaceController.applySwipeDirection(it)
+                                        },
+                                        onSwitchAnchor = {
+                                            workspaceController.switchSwipeAnchor(it)
+                                        },
+                                    )
+                                }
+                            } else {
+                                state.pickResult?.let { pick ->
+                                    Spacer(Modifier.height(8.dp))
+                                    FeatureChipBar(
+                                        primaryLabel = nodeDisplayLabel(pick.pickedNode),
+                                        extraFeatures = state.extraFeatureChipItems,
+                                        addFeatureArmed = state.pickIntent == CanvasPickIntent.ADD_FEATURE,
+                                        canAddFeature = state.extraFeatureChipItems.size <
+                                            MAX_EXTRA_FEATURE_NODES,
+                                        onToggleAddFeature = { workspaceController.toggleAddFeature() },
+                                        onRemoveExtraFeature = {
+                                            workspaceController.removeExtraFeature(it)
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(tokens.cardGap))
+                        WorkspaceTabBarCard(
+                            tabs = tabs,
+                            activeTab = state.activeTab,
+                            onTabSelected = { workspaceController.selectTab(it) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(tokens.cardGap))
+                        GkdCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(if (isSwipeMode) 0.50f else 0.62f),
+                            padding = PaddingValues(
+                                horizontal = tokens.cardPad,
+                                vertical = 14.dp,
+                            ),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                when (state.activeTab) {
+                                    WorkspaceTab.SCENE -> SceneTabContent(
+                                        state = state,
+                                        snapshot = bundle.snapshot,
+                                        onSelectPreset = { workspaceController.selectScenePreset(it) },
+                                    )
+
+                                    WorkspaceTab.CANDIDATES -> CandidateTabContent(
+                                        snapshot = bundle.snapshot,
+                                        state = state,
+                                        onSelectStackNode = { workspaceController.selectStackNode(it) },
+                                        onSelectCandidate = { workspaceController.selectGeneratedCandidate(it) },
+                                        onOpenDrawer = { workspaceController.openCandidateDrawer() },
+                                        onAddToTest = { workspaceController.startSelectedCandidateTest() },
+                                        onCopyJson5 = { workspaceController.copyJson5() },
+                                        onImportToGkd = { workspaceController.importToGkd() },
+                                        onCopySummary = { workspaceController.copyNodeSummary() },
+                                    )
+
+                                    WorkspaceTab.PROMPT -> WorkspacePromptPanel(
+                                        state = state,
+                                        snapshot = bundle.snapshot,
+                                        onCopyHelpPrompt = { workspaceController.copyHelpPrompt() },
+                                        onPasteTextChange = {
+                                            workspaceController.updatePromptPasteText(it)
+                                        },
+                                        onParseReply = { workspaceController.parseExternalAiReply() },
+                                        onSelectCandidate = {
+                                            workspaceController.selectPromptCandidate(it)
+                                        },
+                                        onAddToTest = {
+                                            workspaceController.addPromptCandidateToTest(it)
+                                        },
+                                        onCopyJson5 = {
+                                            workspaceController.copyPromptCandidateJson5(it)
+                                        },
+                                        onImportToGkd = {
+                                            workspaceController.importPromptCandidateToGkd(it)
+                                        },
+                                        onCopyStaticFailurePrompt = {
+                                            workspaceController.copyPromptStaticFailurePrompt()
+                                        },
+                                        onDismissStaticFailure = {
+                                            workspaceController.dismissPromptStaticFailure()
+                                        },
+                                        onCopyFeedback = {
+                                            workspaceController.copyPromptFeedback(it)
+                                        },
+                                    )
+
+                                    WorkspaceTab.STEPS -> FlowStepsTabContent(
+                                        state = state,
+                                        onFlowNameChange = { workspaceController.updateFlowName(it) },
+                                        onFlowDescChange = { workspaceController.updateFlowDesc(it) },
+                                        onSelectStep = { workspaceController.selectFlowStep(it) },
+                                        onUpdateStepTitle = { stepId, value ->
+                                            workspaceController.updateFlowStepTitle(stepId, value)
+                                        },
+                                        onUpdateStepNote = { stepId, value ->
+                                            workspaceController.updateFlowStepNote(stepId, value)
+                                        },
+                                        onStepScenarioChange = { stepId, preset ->
+                                            workspaceController.selectStepScenario(stepId, preset)
+                                        },
+                                        onRemoveStep = { workspaceController.removeFlowStep(it) },
+                                        onMoveStepUp = { workspaceController.moveFlowStep(it, -1) },
+                                        onMoveStepDown = { workspaceController.moveFlowStep(it, 1) },
+                                        onAddFlowToTest = { workspaceController.startFlowTest() },
+                                        onCopyFlowJson5 = { workspaceController.copyFlowJson5() },
+                                        onImportFlowToGkd = { workspaceController.importFlowToGkd() },
+                                    )
+
+                                    WorkspaceTab.AI -> WorkspaceAiPanel(
+                                        state = state,
+                                        onNewSession = { workspaceController.newAiSession() },
+                                        onSelectSession = {
+                                            workspaceController.selectAiSession(it)
+                                        },
+                                        onDeleteSession = {
+                                            workspaceController.deleteAiSession(it)
+                                        },
+                                        onGenerate = {
+                                            workspaceController.generateAiCandidates()
+                                        },
+                                        onSendFeedback = { items ->
+                                            workspaceController.sendAiFeedback(items)
+                                        },
+                                        onSelectCandidate = {
+                                            workspaceController.selectAiCandidate(it)
+                                        },
+                                        onAddToTest = {
+                                            workspaceController.addAiCandidateToTest(it)
+                                        },
+                                        onCopyJson5 = {
+                                            workspaceController.copyAiCandidateJson5(it)
+                                        },
+                                        onImportToGkd = {
+                                            workspaceController.importAiCandidateToGkd(it)
+                                        },
+                                        onOpenSettings = {
+                                            workspaceController.openAiSettings()
+                                        },
+                                        onCopyError = { message ->
+                                            if (controller.copyToClipboard(message)) {
+                                                controller.showMessage("已复制错误信息", StudioMessageTone.SUCCESS)
+                                            }
+                                        },
+                                        onRefreshConfig = {
+                                            workspaceController.refreshAiConfig()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.candidateDrawerOpen) {
+            CandidateDrawerSheet(
+                candidates = state.candidates,
+                selectedCandidateId = state.selectedCandidateId,
+                isImporting = state.isImportingToGkd,
+                onSelectCandidate = { workspaceController.selectCandidateFromDrawer(it) },
+                onAddToTest = { candidateId ->
+                    workspaceController.selectGeneratedCandidate(candidateId)
+                    workspaceController.startSelectedCandidateTest()
+                },
+                onCopyJson5 = { candidateId ->
+                    workspaceController.selectGeneratedCandidate(candidateId)
+                    workspaceController.copyJson5()
+                },
+                onImportToGkd = { candidateId ->
+                    workspaceController.selectGeneratedCandidate(candidateId)
+                    workspaceController.importToGkd()
+                },
+                onDismiss = { workspaceController.closeCandidateDrawer() },
+            )
+        }
+    }
+}
+
+private fun resolveWorkspaceAppTitle(
+    snapshot: NormalizedSnapshot?,
+    summary: DeviceSnapshotSummary?,
+    activeSnapshotId: Long?,
+): String {
+    if (snapshot != null) {
+        val appName = snapshot.appInfo?.name?.trim().orEmpty()
+        if (appName.isNotEmpty()) return appName
+        val appId = snapshot.appId.trim()
+        if (appId.isNotEmpty()) return appId
+    }
+    if (summary != null) return snapshotAppName(summary)
+    return activeSnapshotId?.let { "快照 #$it" } ?: "工作区"
+}
+
+private fun resolveWorkspaceSubtitle(
+    snapshot: NormalizedSnapshot?,
+    summary: DeviceSnapshotSummary?,
+    activeSnapshotId: Long?,
+): String {
+    val parts = mutableListOf<String>()
+    if (snapshot != null) {
+        if (!snapshot.activityId.isNullOrBlank()) {
+            parts.add(shortActivityLabel(snapshot.activityId))
+        }
+        if (snapshot.screenWidth > 0 && snapshot.screenHeight > 0) {
+            parts.add("${snapshot.screenWidth}×${snapshot.screenHeight}")
+        }
+    } else if (summary != null) {
+        parts.add(shortActivityLabel(summary.activityId))
+        if (summary.screenWidth > 0 && summary.screenHeight > 0) {
+            parts.add("${summary.screenWidth}×${summary.screenHeight}")
+        }
+    }
+    if (parts.isEmpty() && activeSnapshotId != null) {
+        parts.add("快照 #$activeSnapshotId")
+    }
+    return parts.joinToString(" · ")
+}
+
+@Composable
+private fun WorkspaceMetaRow(
+    appTitle: String,
+    mode: WorkspaceMode,
+    activeTestingCount: Int,
+    onBack: () -> Unit,
+    onSelectMode: (WorkspaceMode) -> Unit,
+    onOpenTests: () -> Unit,
+    onOpenAppearance: () -> Unit,
+) {
+    val tokens = GkdTheme.tokens
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        GkdCircleIconButton(
+            icon = GkdLucideIcons.ChevronLeft,
+            contentDescription = "返回快照列表",
+            onClick = onBack,
+            size = 34.dp,
+            iconSize = 18.dp,
+        )
+        Text(
+            text = appTitle,
+            color = tokens.text,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = tokens.fontFamily,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        GkdTonalButton(
+            text = if (activeTestingCount > 0) "测试中 $activeTestingCount" else "当前测试",
+            icon = GkdLucideIcons.ListChecks,
+            onClick = onOpenTests,
+            compact = true,
+            emphasized = activeTestingCount > 0,
+        )
+        GkdSegmentedControl(
+            options = listOf(
+                GkdSegmentOption(WorkspaceMode.SINGLE, "单步"),
+                GkdSegmentOption(WorkspaceMode.FLOW, "多步"),
+            ),
+            selected = mode,
+            onSelect = onSelectMode,
+            compact = true,
+        )
+        GkdCircleIconButton(
+            icon = GkdLucideIcons.Palette,
+            contentDescription = "切换主题外观",
+            onClick = onOpenAppearance,
+            size = 34.dp,
+            iconSize = 17.dp,
+        )
+    }
+}
+
+@Composable
+private fun WorkspaceActionModeRow(
+    actionMode: String,
+    caption: String,
+    onSelectActionMode: (String) -> Unit,
+) {
+    val tokens = GkdTheme.tokens
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        GkdSegmentedControl(
+            options = listOf(
+                GkdSegmentOption(ACTION_MODE_CLICK, "点击"),
+                GkdSegmentOption(ACTION_MODE_SWIPE, "滑动"),
+            ),
+            selected = actionMode,
+            onSelect = onSelectActionMode,
+            compact = true,
+        )
+        Text(
+            text = caption,
+            color = tokens.muted,
+            fontSize = 11.sp,
+            fontFamily = tokens.fontFamily,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun SnapshotSwitcher(
+    index: Int,
+    total: Int,
+    snapshotLabel: String,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = GkdTheme.tokens
+    Surface(
+        shape = tokens.controlShape,
+        color = tokens.surface2,
+        border = BorderStroke(1.dp, tokens.border),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            GkdTonalButton(
+                text = "上一张",
+                onClick = onPrevious,
+                enabled = index > 0,
+                compact = true,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = "第 ${index + 1}/$total 张",
+                    color = tokens.text,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = tokens.fontFamily,
+                )
+                Text(
+                    text = snapshotLabel,
+                    color = tokens.muted,
+                    fontSize = 11.sp,
+                    fontFamily = tokens.fontFamily,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            GkdTonalButton(
+                text = "下一张",
+                onClick = onNext,
+                enabled = index < total - 1,
+                compact = true,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceLoadingContent(
+    snapshotId: Long?,
+    snapshotLabel: String,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = GkdTheme.tokens
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        GkdCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(30.dp),
+                    strokeWidth = 3.dp,
+                    color = tokens.primary,
+                )
+                Text(
+                    text = "正在加载 $snapshotLabel",
+                    color = tokens.text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = tokens.fontFamily,
+                )
+                Text(
+                    text = if (snapshotId != null) {
+                        "正在从 GKD 读取快照 #$snapshotId 的节点树与截图…"
+                    } else {
+                        "正在准备快照…"
+                    },
+                    color = tokens.muted,
+                    fontSize = 12.5.sp,
+                    fontFamily = tokens.fontFamily,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceErrorContent(
+    error: DeviceServiceError,
+    snapshotLabel: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = GkdTheme.tokens
+    Box(
+        modifier = modifier.padding(top = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        GkdCard(
+            modifier = Modifier.fillMaxWidth(),
+            padding = PaddingValues(18.dp),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = GkdLucideIcons.AlertTriangle,
+                    contentDescription = null,
+                    tint = tokens.danger,
+                    modifier = Modifier.size(28.dp),
+                )
+                Text(
+                    text = "$snapshotLabel 加载失败",
+                    color = tokens.text,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = tokens.fontFamily,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = error.message,
+                    color = tokens.text2,
+                    fontSize = 13.sp,
+                    fontFamily = tokens.fontFamily,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = "修正指引：${error.hint}",
+                    color = tokens.muted,
+                    fontSize = 12.sp,
+                    fontFamily = tokens.fontFamily,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = "错误码：${error.code.name}",
+                    color = tokens.muted,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+                GkdPrimaryButton(
+                    text = "重试加载",
+                    onClick = onRetry,
+                    icon = GkdLucideIcons.RefreshCw,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceTabBarCard(
+    tabs: List<WorkspaceTab>,
+    activeTab: WorkspaceTab,
+    onTabSelected: (WorkspaceTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = GkdTheme.tokens
+    GkdCard(
+        modifier = modifier,
+        padding = PaddingValues(6.dp),
+        showCyberTopStripe = false,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                val selected = tab == activeTab
+                val shape = tokens.controlShape
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(shape)
+                        .background(if (selected) tokens.primarySoft else Color.Transparent)
+                        .clickable { onTabSelected(tab) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            imageVector = workspaceTabIcon(tab),
+                            contentDescription = null,
+                            tint = if (selected) tokens.primary else tokens.text2,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = tab.label,
+                            color = if (selected) tokens.primary else tokens.text2,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                            fontFamily = tokens.fontFamily,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun workspaceTabIcon(tab: WorkspaceTab): ImageVector = when (tab) {
+    WorkspaceTab.SCENE -> GkdLucideIcons.SlidersHorizontal
+    WorkspaceTab.CANDIDATES -> GkdLucideIcons.Layers
+    WorkspaceTab.PROMPT -> GkdLucideIcons.FileText
+    WorkspaceTab.STEPS -> GkdLucideIcons.ListOrdered
+    WorkspaceTab.AI -> GkdLucideIcons.Sparkles
+}
+
+@Composable
+private fun SceneTabContent(
+    state: WorkspaceUiState,
+    snapshot: NormalizedSnapshot,
+    onSelectPreset: (RuleSettingsPreset) -> Unit,
+) {
+    WorkspacePanelHeading(
+        title = "运行场景",
+        subtitle = if (state.actionMode == ACTION_MODE_SWIPE) {
+            "滑动模式场景 · 为快照 #${snapshot.id} 选择规则场景；切换后会在后台按真实参数重新生成并评分候选规则。"
+        } else {
+            "点击模式场景 · 为快照 #${snapshot.id} 选择规则场景；切换后会在后台按真实参数重新生成并评分候选规则。"
+        },
+    )
+    state.modePresets.forEach { preset ->
+        ScenePresetCard(
+            preset = preset,
+            snapshot = snapshot,
+            selected = preset.id == state.scenePresetId,
+            onClick = { onSelectPreset(preset) },
+        )
+    }
+}
+
+@Composable
+private fun ScenePresetCard(
+    preset: RuleSettingsPreset,
+    snapshot: NormalizedSnapshot,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val tokens = GkdTheme.tokens
+    val settings = remember(preset.id, snapshot.id, snapshot.activityId) {
+        preset.build(snapshot)
+    }
+    WorkspaceBlock(
+        selected = selected,
+        onClick = onClick,
+        padding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = preset.label,
+                color = if (selected) tokens.onPrimarySoft else tokens.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = tokens.fontFamily,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (selected) {
+                GkdStatusPill(text = "当前场景", tone = GkdPillTone.PRIMARY)
+            }
+        }
+        Text(
+            text = preset.description,
+            color = if (selected) tokens.onPrimarySoft.copy(alpha = 0.86f) else tokens.muted,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            fontFamily = tokens.fontFamily,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ParamChip(
+                label = "规则组",
+                value = settings.groupName.ifBlank { "未设置" },
+                modifier = Modifier.weight(1f),
+            )
+            ParamChip(
+                label = "resetMatch",
+                value = settings.resetMatch.ifBlank { "不设置" },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ParamChip(
+                label = "matchTime",
+                value = formatOptionalSetting(settings.matchTime, "ms"),
+                modifier = Modifier.weight(1f),
+            )
+            ParamChip(
+                label = "actionMaximum",
+                value = settings.actionMaximum?.toString() ?: "不限",
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ParamChip(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = GkdTheme.tokens
+    Surface(
+        shape = tokens.controlShape,
+        color = tokens.surface,
+        border = BorderStroke(1.dp, tokens.border),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "$label ",
+                color = tokens.muted,
+                fontSize = 11.sp,
+                fontFamily = tokens.fontFamily,
+            )
+            Text(
+                text = value,
+                color = tokens.text,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = tokens.fontFamily,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
+    }
+}
+
+private fun formatOptionalSetting(value: Int?, unit: String = ""): String =
+    value?.let { "$it$unit" } ?: "不限"
+
+@Composable
+private fun CandidateTabContent(
+    snapshot: NormalizedSnapshot,
+    state: WorkspaceUiState,
+    onSelectStackNode: (NormalizedSnapshotNode) -> Unit,
+    onSelectCandidate: (String) -> Unit,
+    onOpenDrawer: () -> Unit,
+    onAddToTest: () -> Unit,
+    onCopyJson5: () -> Unit,
+    onImportToGkd: () -> Unit,
+    onCopySummary: () -> Unit,
+) {
+    val tokens = GkdTheme.tokens
+    val pickResult = state.pickResult
+    if (pickResult == null) {
+        WorkspacePanelHeading(
+            title = "识别方案",
+            subtitle = "同一目标的不同识别写法，按稳妥度排序，优先试第 1 条",
+        )
+        WorkspaceBlock(
+            padding = PaddingValues(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "尚未选点",
+                color = tokens.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = tokens.fontFamily,
+            )
+            Text(
+                text = "在上方截图上点选或拖动放大镜选择目标节点。松手后会命中目标节点，并在此实时生成候选规则与风险评分。",
+                color = tokens.muted,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                fontFamily = tokens.fontFamily,
+            )
+        }
+        return
+    }
+
+    val picked = pickResult.pickedNode
+    val selectedCandidate = state.selectedCandidate
+    val selectedIndex = state.candidates.indexOfFirst { it.id == selectedCandidate?.id }
+    val appDraft = remember(snapshot.id, state.ruleSettings, selectedCandidate, state.candidates) {
+        selectedCandidate?.let {
+            createAppRuleDraft(snapshot, state.ruleSettings, it, state.candidates)
+        }
+    }
+    val json5Preview = remember(appDraft) {
+        appDraft?.let(::stringifyRuleDraft)
+    }
+    var showJson5Preview by remember(snapshot.id, selectedCandidate?.id, state.ruleSettings) {
+        mutableStateOf(false)
+    }
+
+    WorkspacePanelHeading(
+        title = "识别方案",
+        subtitle = "快照 #${snapshot.id} · ${shortActivityLabel(snapshot.activityId)} · 场景 ${state.scenePreset.label}",
+        trailing = if (state.candidates.isNotEmpty()) {
+            {
+                GkdTonalButton(
+                    text = "全部候选 (${state.candidates.size})",
+                    icon = GkdLucideIcons.Layers,
+                    onClick = onOpenDrawer,
+                    compact = true,
+                    emphasized = true,
+                )
+            }
+        } else {
+            null
+        },
+    )
+    if (state.swipeHardErrors.isNotEmpty()) {
+        SwipeHardErrorsNotice(errors = state.swipeHardErrors)
+    }
+    VisualStackStrip(
+        stackNodes = state.stackNodes,
+        pickedNodeId = picked.id,
+        clickableAncestorId = pickResult.clickableAncestor?.id,
+        onSelectStackNode = onSelectStackNode,
+    )
+    when {
+        state.isGeneratingCandidates -> GeneratingCandidatesNotice()
+
+        selectedCandidate != null -> {
+            CandidateSummaryCard(
+                candidate = selectedCandidate,
+                rank = if (selectedIndex >= 0) selectedIndex + 1 else 1,
+                candidateCount = state.candidates.size,
+                onOpenDrawer = onOpenDrawer,
+            )
+            CandidateActionsCard(
+                isImporting = state.isImportingToGkd,
+                canImport = state.canImportToGkd,
+                canCopy = state.canCopyJson5,
+                json5Preview = json5Preview,
+                showJson5Preview = showJson5Preview,
+                onTogglePreview = { showJson5Preview = !showJson5Preview },
+                onAddToTest = onAddToTest,
+                onCopyJson5 = onCopyJson5,
+                onImportToGkd = onImportToGkd,
+            )
+        }
+
+        else -> NoCandidatesNotice()
+    }
+    PickedNodeSummaryCard(
+        snapshot = snapshot,
+        pickResult = pickResult,
+        onSelectStackNode = onSelectStackNode,
+        onCopySummary = onCopySummary,
+    )
+}
+
+@Composable
+private fun PickedNodeSummaryCard(
+    snapshot: NormalizedSnapshot,
+    pickResult: NodePickResult,
+    onSelectStackNode: (NormalizedSnapshotNode) -> Unit,
+    onCopySummary: () -> Unit,
+) {
+    val tokens = GkdTheme.tokens
+    val picked = pickResult.pickedNode
+    WorkspaceBlock(
+        padding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "当前目标",
+                color = tokens.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = tokens.fontFamily,
+                modifier = Modifier.weight(1f),
+            )
+            GkdStatusPill(text = "选点", tone = GkdPillTone.PRIMARY)
+        }
+        Text(
+            text = nodeDisplayLabel(picked),
+            color = tokens.text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = tokens.fontFamily,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "${nodeTypeLabel(picked)} · 节点 #${picked.id}",
+            color = tokens.muted,
+            fontSize = 11.5.sp,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        NodeAttributeRow("text", picked.attr.text)
+        NodeAttributeRow("desc", picked.attr.desc)
+        NodeAttributeRow("vid", picked.attr.vid)
+        NodeAttributeRow("id", picked.attr.id)
+        NodeAttributeRow("name", picked.attr.name)
+        Text(
+            text = "边界 ${formatNodeBounds(picked)} · 可点击 ${if (picked.attr.clickable) "是" else "否"} · 可见 ${if (picked.attr.visibleToUser) "是" else "否"}",
+            color = tokens.muted,
+            fontSize = 11.5.sp,
+            fontFamily = tokens.fontFamily,
+        )
+        Text(
+            text = "命中坐标 (${pickResult.point.x}, ${pickResult.point.y}) · 应用 ${snapshot.appInfo?.name ?: snapshot.appId}",
+            color = tokens.muted,
+            fontSize = 11.5.sp,
+            fontFamily = tokens.fontFamily,
+        )
+        if (pickResult.clickableAncestor != null && pickResult.clickableAncestor.id != picked.id) {
+            GkdTonalButton(
+                text = "切换到可点击祖先 #${pickResult.clickableAncestor.id}",
+                icon = GkdLucideIcons.ArrowUpRight,
+                onClick = { onSelectStackNode(pickResult.clickableAncestor) },
+                compact = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        GkdTonalButton(
+            text = "复制节点摘要",
+            icon = GkdLucideIcons.Copy,
+            onClick = onCopySummary,
+            compact = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun NodeAttributeRow(
+    label: String,
+    value: String?,
+) {
+    val tokens = GkdTheme.tokens
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = "$label：",
+            color = tokens.muted,
+            fontSize = 11.5.sp,
+            fontFamily = tokens.fontFamily,
+            modifier = Modifier.width(48.dp),
+        )
+        Text(
+            text = value?.takeIf { it.isNotEmpty() } ?: "—",
+            color = tokens.text2,
+            fontSize = 11.5.sp,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun VisualStackStrip(
+    stackNodes: List<NormalizedSnapshotNode>,
+    pickedNodeId: Int,
+    clickableAncestorId: Int?,
+    onSelectStackNode: (NormalizedSnapshotNode) -> Unit,
+) {
+    val tokens = GkdTheme.tokens
+    WorkspaceBlock(
+        padding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "视觉摞快速切换（${stackNodes.size}）",
+                color = tokens.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = tokens.fontFamily,
+                modifier = Modifier.weight(1f),
+            )
+            GkdStatusPill(text = "绿色 = 命中", tone = GkdPillTone.SUCCESS)
+        }
+        Text(
+            text = "点击同摞节点切换选点目标，候选规则与画布高亮会同步重算。",
+            color = tokens.muted,
+            fontSize = 11.5.sp,
+            fontFamily = tokens.fontFamily,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            stackNodes.forEach { node ->
+                val isCurrent = node.id == pickedNodeId
+                val shape = tokens.controlShape
+                Surface(
+                    shape = shape,
+                    color = if (isCurrent) tokens.primarySoft else tokens.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isCurrent) tokens.primary else tokens.border,
+                    ),
+                    modifier = Modifier
+                        .width(184.dp)
+                        .clip(shape)
+                        .clickable { onSelectStackNode(node) },
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isCurrent) tokens.primary else tokens.success),
+                            )
+                            Text(
+                                text = nodeDisplayLabel(node),
+                                color = if (isCurrent) tokens.onPrimarySoft else tokens.text,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                                fontFamily = tokens.fontFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Text(
+                            text = "${nodeTypeLabel(node)} · ${formatNodeBounds(node)}" +
+                                if (node.attr.clickable) " · 可点击" else "",
+                            color = tokens.muted,
+                            fontSize = 11.sp,
+                            fontFamily = tokens.fontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        when {
+                            isCurrent -> Text(
+                                text = "当前目标",
+                                color = tokens.primary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = tokens.fontFamily,
+                            )
+
+                            node.id == clickableAncestorId -> Text(
+                                text = "可点击祖先",
+                                color = tokens.warn,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = tokens.fontFamily,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeneratingCandidatesNotice() {
+    val tokens = GkdTheme.tokens
+    WorkspaceBlock(
+        padding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = tokens.primary,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "正在生成候选规则…",
+                    color = tokens.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = tokens.fontFamily,
+                )
+                Text(
+                    text = "正在按当前场景参数计算选择器、命中节点与风险评分。",
+                    color = tokens.muted,
+                    fontSize = 12.sp,
+                    fontFamily = tokens.fontFamily,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoCandidatesNotice() {
+    val tokens = GkdTheme.tokens
+    WorkspaceBlock(
+        padding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = "暂未生成候选规则",
+            color = tokens.text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = tokens.fontFamily,
+        )
+        Text(
+            text = "当前节点与场景参数可能不足以生成可用选择器，请尝试切换视觉摞中的其他节点或更换场景预设。",
+            color = tokens.muted,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            fontFamily = tokens.fontFamily,
+        )
+    }
+}
+
+@Composable
+private fun CandidateSummaryCard(
+    candidate: SelectorCandidate,
+    rank: Int,
+    candidateCount: Int,
+    onOpenDrawer: () -> Unit,
+) {
+    val tokens = GkdTheme.tokens
+    val fastQuery = candidate.rule.fastQuery == true || candidate.actionPlan.fastQuery == true
+    val riskNotes = candidateRiskNotes(candidate)
+    val selectorPreview = candidate.rule.matches.joinToString("\n").ifBlank { "（无选择器）" }
+    WorkspaceBlock(
+        padding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "当前候选",
+                color = tokens.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = tokens.fontFamily,
+                modifier = Modifier.weight(1f),
+            )
+            GkdStatusPill(
+                text = if (rank == 1) "首选" else "#$rank",
+                tone = if (rank == 1) GkdPillTone.SUCCESS else GkdPillTone.PRIMARY,
+            )
+            RiskBadge(level = candidate.risk.level, score = candidate.risk.finalScore)
+            if (fastQuery) {
+                GkdStatusPill(text = "fastQuery", tone = GkdPillTone.PRIMARY)
+            }
+        }
+        Text(
+            text = humanStrategyTitle(candidate.strategyName),
+            color = tokens.text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = tokens.fontFamily,
+        )
+        if (candidate.title.isNotBlank()) {
+            Text(
+                text = candidate.title,
+                color = tokens.muted,
+                fontSize = 12.sp,
+                fontFamily = tokens.fontFamily,
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            GkdStatusPill(
+                text = if (candidate.validation.hitCount == 1) {
+                    "唯一命中 1"
+                } else {
+                    "命中 ${candidate.validation.hitCount}"
+                },
+                tone = if (candidate.validation.hitCount == 1) {
+                    GkdPillTone.SUCCESS
+                } else {
+                    GkdPillTone.WARN
+                },
+            )
+            Text(
+                text = "选择器 ${candidate.rule.matches.size} 条",
+                color = tokens.muted,
+                fontSize = 11.5.sp,
+                fontFamily = tokens.fontFamily,
+            )
+        }
+        WorkspaceCodeBlock(text = selectorPreview)
+        if (riskNotes.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "风险说明",
+                    color = tokens.text,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = tokens.fontFamily,
+                )
+                riskNotes.forEach { note ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "•",
+                            color = tokens.muted,
+                            fontSize = 12.sp,
+                            fontFamily = tokens.fontFamily,
+                        )
+                        Text(
+                            text = note,
+                            color = tokens.muted,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            fontFamily = tokens.fontFamily,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+        if (candidateCount > 1) {
+            GkdTonalButton(
+                text = "查看全部候选 ($candidateCount)",
+                icon = GkdLucideIcons.Layers,
+                onClick = onOpenDrawer,
+                compact = true,
+                emphasized = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CandidateActionsCard(
+    isImporting: Boolean,
+    canImport: Boolean,
+    canCopy: Boolean,
+    json5Preview: String?,
+    showJson5Preview: Boolean,
+    onTogglePreview: () -> Unit,
+    onAddToTest: () -> Unit,
+    onCopyJson5: () -> Unit,
+    onImportToGkd: () -> Unit,
+) {
+    val tokens = GkdTheme.tokens
+    WorkspaceBlock(
+        padding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "导出与写入",
+            color = tokens.text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = tokens.fontFamily,
+        )
+        GkdPrimaryButton(
+            text = if (isImporting) "正在写入 GKD…" else "写入 GKD 本地规则",
+            onClick = onImportToGkd,
+            enabled = canImport && !isImporting,
+            icon = GkdLucideIcons.Download,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            GkdTonalButton(
+                text = "加入测试",
+                icon = GkdLucideIcons.ListChecks,
+                onClick = onAddToTest,
+                enabled = canCopy && !isImporting,
+                compact = true,
+                modifier = Modifier.weight(1f),
+            )
+            GkdTonalButton(
+                text = "复制 JSON5",
+                icon = GkdLucideIcons.Copy,
+                onClick = onCopyJson5,
+                enabled = canCopy,
+                compact = true,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Text(
+            text = "「加入测试」会把当前候选实时同步到 GKD 测试集合；写入时会自动检测重名规则组并顺延命名（例如「开屏广告 (2)」）。",
+            color = tokens.muted,
+            fontSize = 11.5.sp,
+            lineHeight = 16.sp,
+            fontFamily = tokens.fontFamily,
+        )
+        if (json5Preview != null) {
+            GkdTonalButton(
+                text = if (showJson5Preview) "收起 JSON5 预览" else "展开 JSON5 预览",
+                icon = if (showJson5Preview) GkdLucideIcons.EyeOff else GkdLucideIcons.Eye,
+                onClick = onTogglePreview,
+                compact = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (showJson5Preview) {
+                WorkspaceCodeBlock(text = json5Preview)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwipeHardErrorsNotice(
+    errors: List<String>,
+) {
+    val tokens = GkdTheme.tokens
+    Surface(
+        shape = tokens.controlShape,
+        color = tokens.dangerSoft,
+        border = BorderStroke(1.dp, tokens.danger.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "滑动轨迹需要修正（修正前无法复制或写入 GKD）",
+                color = tokens.danger,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = tokens.fontFamily,
+            )
+            errors.take(3).forEach { error ->
+                Text(
+                    text = "• $error",
+                    color = tokens.danger,
+                    fontSize = 11.5.sp,
+                    fontFamily = tokens.fontFamily,
+                )
+            }
+            if (errors.size > 3) {
+                Text(
+                    text = "还有 ${errors.size - 3} 项，请在上方滑动轨迹条查看",
+                    color = tokens.danger,
+                    fontSize = 11.5.sp,
+                    fontFamily = tokens.fontFamily,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CandidateDrawerSheet(
+    candidates: List<SelectorCandidate>,
+    selectedCandidateId: String?,
+    isImporting: Boolean,
+    onSelectCandidate: (String) -> Unit,
+    onAddToTest: (String) -> Unit,
+    onCopyJson5: (String) -> Unit,
+    onImportToGkd: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    GkdBottomSheetShell(
+        title = "全部候选 (${candidates.size})",
+        subtitle = "按稳妥度排序 · 点击任意候选即可切换，画布会同步高亮真实命中节点与支持节点。",
+        onDismiss = onDismiss,
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 540.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(candidates, key = { _, candidate -> candidate.id }) { index, candidate ->
+                CandidateDrawerItem(
+                    candidate = candidate,
+                    rank = index + 1,
+                    selected = candidate.id == selectedCandidateId,
+                    isImporting = isImporting,
+                    onUse = { onSelectCandidate(candidate.id) },
+                    onAddToTest = { onAddToTest(candidate.id) },
+                    onCopy = { onCopyJson5(candidate.id) },
+                    onWrite = { onImportToGkd(candidate.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CandidateDrawerItem(
+    candidate: SelectorCandidate,
+    rank: Int,
+    selected: Boolean,
+    isImporting: Boolean,
+    onUse: () -> Unit,
+    onAddToTest: () -> Unit,
+    onCopy: () -> Unit,
+    onWrite: () -> Unit,
+) {
+    val tokens = GkdTheme.tokens
+    val fastQuery = candidate.rule.fastQuery == true || candidate.actionPlan.fastQuery == true
+    val selectorPreview = candidate.rule.matches.joinToString("\n").ifBlank { "（无选择器）" }
+    val previewNotes = candidateRiskNotes(candidate).take(2)
+    Surface(
+        shape = tokens.controlShape,
+        color = if (selected) tokens.primarySoft else tokens.surface2,
+        border = BorderStroke(
+            if (selected) 1.5.dp else 1.dp,
+            if (selected) tokens.primary else tokens.border,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                GkdStatusPill(text = "#$rank", tone = GkdPillTone.NEUTRAL)
+                Text(
+                    text = humanStrategyTitle(candidate.strategyName),
+                    color = if (selected) tokens.onPrimarySoft else tokens.text,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = tokens.fontFamily,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (selected) {
+                    GkdStatusPill(
+                        text = "当前已选",
+                        tone = GkdPillTone.PRIMARY,
+                        dotColor = tokens.primary,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GkdStatusPill(
+                    text = if (candidate.validation.hitCount == 1) {
+                        "唯一命中 1"
+                    } else {
+                        "命中 ${candidate.validation.hitCount}"
+                    },
+                    tone = if (candidate.validation.hitCount == 1) {
+                        GkdPillTone.SUCCESS
+                    } else {
+                        GkdPillTone.WARN
+                    },
+                )
+                RiskBadge(level = candidate.risk.level, score = candidate.risk.finalScore)
+                if (fastQuery) {
+                    GkdStatusPill(text = "fastQuery", tone = GkdPillTone.PRIMARY)
+                }
+            }
+            if (candidate.title.isNotBlank()) {
+                Text(
+                    text = candidate.title,
+                    color = if (selected) tokens.onPrimarySoft.copy(alpha = 0.86f) else tokens.muted,
+                    fontSize = 12.sp,
+                    fontFamily = tokens.fontFamily,
+                )
+            }
+            WorkspaceCodeBlock(text = selectorPreview)
+            previewNotes.forEach { note ->
+                Text(
+                    text = "• $note",
+                    color = if (selected) tokens.onPrimarySoft.copy(alpha = 0.86f) else tokens.muted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    fontFamily = tokens.fontFamily,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GkdTonalButton(
+                    text = "加入测试",
+                    icon = GkdLucideIcons.ListChecks,
+                    onClick = onAddToTest,
+                    enabled = !isImporting,
+                    compact = true,
+                    modifier = Modifier.weight(1f),
+                )
+                GkdTonalButton(
+                    text = "复制",
+                    icon = GkdLucideIcons.Copy,
+                    onClick = onCopy,
+                    enabled = !isImporting,
+                    compact = true,
+                    modifier = Modifier.weight(1f),
+                )
+                GkdTonalButton(
+                    text = "直写",
+                    icon = GkdLucideIcons.Download,
+                    onClick = onWrite,
+                    enabled = !isImporting,
+                    compact = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            GkdPrimaryButton(
+                text = if (selected) "当前已选 · 关闭抽屉" else "选用此候选",
+                icon = GkdLucideIcons.Check,
+                onClick = onUse,
+                compact = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RiskBadge(level: RiskLevel, score: Int? = null) {
+    val tone = when (level) {
+        RiskLevel.LOW -> GkdPillTone.SUCCESS
+        RiskLevel.MEDIUM -> GkdPillTone.WARN
+        RiskLevel.HIGH -> GkdPillTone.DANGER
+    }
+    val text = if (score != null) "${riskLabel(level)} · $score" else riskLabel(level)
+    GkdStatusPill(text = text, tone = tone)
+}
+
+private fun riskLabel(level: RiskLevel): String = when (level) {
+    RiskLevel.LOW -> "低风险"
+    RiskLevel.MEDIUM -> "中风险"
+    RiskLevel.HIGH -> "高风险"
+}
+
+internal fun humanStrategyTitle(strategy: MvpStrategyName): String = when (strategy) {
+    MvpStrategyName.STABLE_RESOURCE_SEMANTIC -> "稳定资源 + 跳过语义"
+    MvpStrategyName.EXACT_VID -> "按控件编号识别（vid）"
+    MvpStrategyName.EXACT_ID -> "按完整编号识别（id）"
+    MvpStrategyName.EXACT_DESC -> "按无障碍说明识别"
+    MvpStrategyName.TYPE_PLUS_EXACT_ATTR -> "按类型 + 属性识别"
+    MvpStrategyName.EXACT_TEXT_WITH_CONTEXT -> "上下文保护短文本"
+    MvpStrategyName.TEXT_SKIP_GUARDED -> "开屏跳过按钮"
+    MvpStrategyName.CLICK_PARENT_DIRECT_CHILD_TEXT -> "点击可点父节点"
+    MvpStrategyName.CLICK_PARENT_BY_CHILD_ID_VID -> "子控件定位父点击"
+    MvpStrategyName.SIMPLE_SIBLING_CANCEL_VS_CTA -> "旁边按钮确认位置"
+    MvpStrategyName.SIMPLE_CONTEXT_RELATION -> "同层提示确认位置"
+    MvpStrategyName.AMBIGUOUS_TARGET_NARROWING -> "多命中自动收窄"
+    MvpStrategyName.STRUCTURAL_TARGET_FALLBACK -> "匿名控件结构定位"
+    MvpStrategyName.AD_CONTAINER_SKIP_FALLBACK -> "广告容器内跳过兜底"
+    MvpStrategyName.CLICKABLE_ANCESTOR_FALLBACK -> "可点击父区域兜底"
+    MvpStrategyName.VISIBLE_NODE_FALLBACK -> "可见节点兜底"
+    MvpStrategyName.NEGATIVE_ACTION_VARIANT_UNION -> "否定动作变体合并"
+}
+
+private fun candidateRiskNotes(candidate: SelectorCandidate): List<String> {
+    val riskReasons = candidate.risk.items
+        .filter { it.label != "基础策略" }
+        .map { it.reason.trim() }
+        .filter { it.isNotEmpty() }
+    val notes = candidate.riskNotes
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    return (riskReasons.take(3) + notes.take(2))
+        .distinct()
+        .take(5)
+}
+
+private fun nodeDisplayLabel(node: NormalizedSnapshotNode): String =
+    nodeLabel(node).ifEmpty { "节点 #${node.id}" }
+
+private fun nodeTypeLabel(node: NormalizedSnapshotNode): String =
+    node.attr.name.substringAfterLast('.').takeIf { it.isNotEmpty() } ?: node.attr.name
+
+private fun formatNodeBounds(node: NormalizedSnapshotNode): String {
+    val left = minOf(node.attr.left, node.attr.right)
+    val right = maxOf(node.attr.left, node.attr.right)
+    val top = minOf(node.attr.top, node.attr.bottom)
+    val bottom = maxOf(node.attr.top, node.attr.bottom)
+    return "$left,$top→$right,$bottom · ${right - left}×${bottom - top}"
+}

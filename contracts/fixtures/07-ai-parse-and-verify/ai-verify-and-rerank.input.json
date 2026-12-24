@@ -1,0 +1,300 @@
+{
+  "schemaVersion": 1,
+  "operation": "ai-verify-and-rerank",
+  "snapshot": {
+    "id": 400,
+    "appId": "com.demo.ad",
+    "activityId": "com.demo.ad.AdActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.ad",
+      "name": "Demo 广告"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 5,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "广告",
+          "visibleToUser": true,
+          "left": 100,
+          "top": 80,
+          "right": 300,
+          "bottom": 140,
+          "width": 200,
+          "height": 60,
+          "childCount": 0,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 0,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.ad:id/iv_popup_close",
+          "vid": "iv_popup_close",
+          "name": "android.widget.ImageView",
+          "desc": "关闭弹窗",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 920,
+          "top": 80,
+          "right": 1020,
+          "bottom": 180,
+          "width": 100,
+          "height": 100,
+          "childCount": 0,
+          "index": 1,
+          "depth": 1
+        }
+      },
+      {
+        "id": 3,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "跳过",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 920,
+          "top": 200,
+          "right": 1040,
+          "bottom": 260,
+          "width": 120,
+          "height": 60,
+          "childCount": 0,
+          "index": 2,
+          "depth": 1
+        }
+      },
+      {
+        "id": 4,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.Button",
+          "text": "立即下载",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 100,
+          "top": 800,
+          "right": 980,
+          "bottom": 920,
+          "width": 880,
+          "height": 120,
+          "childCount": 0,
+          "index": 3,
+          "depth": 1
+        }
+      },
+      {
+        "id": 5,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "下一页",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 100,
+          "top": 1000,
+          "right": 400,
+          "bottom": 1060,
+          "width": 300,
+          "height": 60,
+          "childCount": 0,
+          "index": 4,
+          "depth": 1
+        }
+      }
+    ]
+  },
+  "point": {
+    "x": 960,
+    "y": 120
+  },
+  "candidates": [
+    {
+      "id": "candidate-wrong-target",
+      "title": "测试版 A",
+      "summary": "误把下一页当作关闭按钮",
+      "risk": "会点错按钮",
+      "app": {
+        "id": "com.demo.ad",
+        "name": "Demo 广告",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗关闭",
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "[text=\"下一页\"]"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "candidate-zero-hit",
+      "title": "测试版 B",
+      "summary": "引用了快照中不存在的文案",
+      "risk": "完全不触发",
+      "app": {
+        "id": "com.demo.ad",
+        "name": "Demo 广告",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗关闭",
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "[text=\"不存在按钮\"]"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "candidate-hit",
+      "title": "测试版 C",
+      "summary": "用稳定 vid 精确命中关闭弹窗图标",
+      "risk": "若同页复用该 vid 可能误触",
+      "app": {
+        "id": "com.demo.ad",
+        "name": "Demo 广告",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗关闭",
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "[vid=\"iv_popup_close\"]"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "candidate-fastquery-repair",
+      "title": "测试版 D",
+      "summary": "用弹窗文案定位关闭图标但误开 fastQuery",
+      "risk": "依赖弹窗文案",
+      "app": {
+        "id": "com.demo.ad",
+        "name": "Demo 广告",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗关闭",
+            "fastQuery": true,
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "[desc=\"关闭弹窗\"]"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "candidate-invalid-selector",
+      "title": "测试版 E",
+      "summary": "输出了无法解析的选择器语法",
+      "risk": "静态校验直接失败",
+      "app": {
+        "id": "com.demo.ad",
+        "name": "Demo 广告",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗关闭",
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "*(text 乱码垃圾字符串)"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "assessmentCases": [
+    {
+      "id": "all-candidates",
+      "candidateIds": [
+        "candidate-wrong-target",
+        "candidate-zero-hit",
+        "candidate-hit",
+        "candidate-fastquery-repair",
+        "candidate-invalid-selector"
+      ]
+    },
+    {
+      "id": "fastquery-only",
+      "candidateIds": [
+        "candidate-fastquery-repair"
+      ]
+    },
+    {
+      "id": "wrong-target-only",
+      "candidateIds": [
+        "candidate-wrong-target"
+      ]
+    },
+    {
+      "id": "invalid-selector-only",
+      "candidateIds": [
+        "candidate-invalid-selector"
+      ]
+    }
+  ]
+}

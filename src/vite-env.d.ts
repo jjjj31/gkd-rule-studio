@@ -5,6 +5,7 @@ interface Window {
     copyToClipboard?: (text: string) => void;
     openExternalUrl?: (url: string) => void;
     openDouyinSearch?: () => void;
+    openNativeStudio?: () => void;
     setBackVisible?: (visible: boolean) => void;
     isSystemDarkMode?: () => boolean;
     getDynamicColors?: () => string;

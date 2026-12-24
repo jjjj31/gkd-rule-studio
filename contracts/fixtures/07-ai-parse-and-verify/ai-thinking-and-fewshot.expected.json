@@ -1,0 +1,384 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "thinkingModels": [
+      {
+        "id": "openai-o3",
+        "model": "o3",
+        "family": "openai-reasoning",
+        "levels": [
+          {
+            "level": "default",
+            "thinkingParams": {}
+          },
+          {
+            "level": "off",
+            "thinkingParams": {
+              "reasoning_effort": "minimal"
+            }
+          },
+          {
+            "level": "low",
+            "thinkingParams": {
+              "reasoning_effort": "low"
+            }
+          },
+          {
+            "level": "medium",
+            "thinkingParams": {
+              "reasoning_effort": "medium"
+            }
+          },
+          {
+            "level": "high",
+            "thinkingParams": {
+              "reasoning_effort": "high"
+            }
+          }
+        ]
+      },
+      {
+        "id": "openai-gpt5",
+        "model": "gpt-5",
+        "family": "openai-reasoning",
+        "levels": [
+          {
+            "level": "default",
+            "thinkingParams": {}
+          },
+          {
+            "level": "off",
+            "thinkingParams": {
+              "reasoning_effort": "minimal"
+            }
+          },
+          {
+            "level": "low",
+            "thinkingParams": {
+              "reasoning_effort": "low"
+            }
+          },
+          {
+            "level": "medium",
+            "thinkingParams": {
+              "reasoning_effort": "medium"
+            }
+          },
+          {
+            "level": "high",
+            "thinkingParams": {
+              "reasoning_effort": "high"
+            }
+          }
+        ]
+      },
+      {
+        "id": "claude",
+        "model": "claude-sonnet-4-20250514",
+        "family": "unknown",
+        "levels": [
+          {
+            "level": "default",
+            "thinkingParams": {}
+          },
+          {
+            "level": "off",
+            "thinkingParams": {}
+          },
+          {
+            "level": "low",
+            "thinkingParams": {}
+          },
+          {
+            "level": "medium",
+            "thinkingParams": {}
+          },
+          {
+            "level": "high",
+            "thinkingParams": {}
+          }
+        ]
+      },
+      {
+        "id": "gemini",
+        "model": "gemini-2.5-pro",
+        "family": "gemini",
+        "levels": [
+          {
+            "level": "default",
+            "thinkingParams": {}
+          },
+          {
+            "level": "off",
+            "thinkingParams": {
+              "reasoning_effort": "none"
+            }
+          },
+          {
+            "level": "low",
+            "thinkingParams": {
+              "reasoning_effort": "low"
+            }
+          },
+          {
+            "level": "medium",
+            "thinkingParams": {
+              "reasoning_effort": "medium"
+            }
+          },
+          {
+            "level": "high",
+            "thinkingParams": {
+              "reasoning_effort": "high"
+            }
+          }
+        ]
+      },
+      {
+        "id": "deepseek",
+        "model": "deepseek-chat",
+        "family": "unknown",
+        "levels": [
+          {
+            "level": "default",
+            "thinkingParams": {}
+          },
+          {
+            "level": "off",
+            "thinkingParams": {}
+          },
+          {
+            "level": "low",
+            "thinkingParams": {}
+          },
+          {
+            "level": "medium",
+            "thinkingParams": {}
+          },
+          {
+            "level": "high",
+            "thinkingParams": {}
+          }
+        ]
+      },
+      {
+        "id": "qwen",
+        "model": "qwen3-max",
+        "family": "qwen",
+        "levels": [
+          {
+            "level": "default",
+            "thinkingParams": {}
+          },
+          {
+            "level": "off",
+            "thinkingParams": {
+              "enable_thinking": false
+            }
+          },
+          {
+            "level": "low",
+            "thinkingParams": {
+              "enable_thinking": true,
+              "thinking_budget": 1024
+            }
+          },
+          {
+            "level": "medium",
+            "thinkingParams": {
+              "enable_thinking": true,
+              "thinking_budget": 4096
+            }
+          },
+          {
+            "level": "high",
+            "thinkingParams": {
+              "enable_thinking": true,
+              "thinking_budget": 8192
+            }
+          }
+        ]
+      },
+      {
+        "id": "glm",
+        "model": "glm-4.6",
+        "family": "glm",
+        "levels": [
+          {
+            "level": "default",
+            "thinkingParams": {}
+          },
+          {
+            "level": "off",
+            "thinkingParams": {
+              "thinking": {
+                "type": "disabled"
+              }
+            }
+          },
+          {
+            "level": "low",
+            "thinkingParams": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          },
+          {
+            "level": "medium",
+            "thinkingParams": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          },
+          {
+            "level": "high",
+            "thinkingParams": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "unknown",
+        "model": "acme-local-7b",
+        "family": "unknown",
+        "levels": [
+          {
+            "level": "default",
+            "thinkingParams": {}
+          },
+          {
+            "level": "off",
+            "thinkingParams": {}
+          },
+          {
+            "level": "low",
+            "thinkingParams": {}
+          },
+          {
+            "level": "medium",
+            "thinkingParams": {}
+          },
+          {
+            "level": "high",
+            "thinkingParams": {}
+          }
+        ]
+      }
+    ],
+    "maxTokensFields": [
+      {
+        "id": "o3-auto",
+        "model": "o3",
+        "configured": "auto",
+        "resolved": "max_completion_tokens"
+      },
+      {
+        "id": "o3-max-tokens",
+        "model": "o3",
+        "configured": "max_tokens",
+        "resolved": "max_tokens"
+      },
+      {
+        "id": "o3-max-completion-tokens",
+        "model": "o3",
+        "configured": "max_completion_tokens",
+        "resolved": "max_completion_tokens"
+      },
+      {
+        "id": "gpt5-auto",
+        "model": "gpt-5",
+        "configured": "auto",
+        "resolved": "max_completion_tokens"
+      },
+      {
+        "id": "claude-auto",
+        "model": "claude-sonnet-4-20250514",
+        "configured": "auto",
+        "resolved": "max_tokens"
+      },
+      {
+        "id": "gemini-auto",
+        "model": "gemini-2.5-pro",
+        "configured": "auto",
+        "resolved": "max_tokens"
+      },
+      {
+        "id": "deepseek-auto",
+        "model": "deepseek-chat",
+        "configured": "auto",
+        "resolved": "max_tokens"
+      },
+      {
+        "id": "deepseek-max-completion-tokens",
+        "model": "deepseek-chat",
+        "configured": "max_completion_tokens",
+        "resolved": "max_completion_tokens"
+      },
+      {
+        "id": "qwen-auto",
+        "model": "qwen3-max",
+        "configured": "auto",
+        "resolved": "max_tokens"
+      },
+      {
+        "id": "glm-auto",
+        "model": "glm-4.6",
+        "configured": "auto",
+        "resolved": "max_tokens"
+      },
+      {
+        "id": "unknown-auto",
+        "model": "acme-local-7b",
+        "configured": "auto",
+        "resolved": "max_tokens"
+      }
+    ],
+    "fewShot": {
+      "pickedNodeId": 1,
+      "topK": 3,
+      "query": {
+        "targetPath": "FrameLayout > LinearLayout",
+        "features": [
+          "anchor:关闭",
+          "anchor:广告",
+          "cc:1",
+          "click:yes",
+          "cls:LinearLayout",
+          "depth:d0-3",
+          "desc:no",
+          "txt:no",
+          "vid:yes"
+        ],
+        "anchorIds": [
+          3,
+          4
+        ]
+      },
+      "hits": [
+        {
+          "recordId": "14572053:13",
+          "selector": "@[clickable=true] > [text=\"点我重试\"]",
+          "kind": "hierarchy",
+          "score": 0.699951
+        },
+        {
+          "recordId": "13800055:121",
+          "selector": "[text=\"广告\"] - [vid=\"close\"]",
+          "kind": "sibling",
+          "score": 0.648711
+        },
+        {
+          "recordId": "15523964:122",
+          "selector": "[vid=\"close_icon\"]",
+          "kind": "attr_only",
+          "score": 0.632461
+        }
+      ]
+    }
+  }
+}

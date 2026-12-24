@@ -1,0 +1,198 @@
+{
+  "schemaVersion": 1,
+  "operation": "swipe-app-draft",
+  "triggerNodeId": 1,
+  "snapshot": {
+    "id": 503,
+    "appId": "com.demo.feed",
+    "activityId": "com.demo.feed.MainActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.feed",
+      "name": "Demo Feed"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 1,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "广告",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 100,
+          "top": 200,
+          "right": 700,
+          "bottom": 1000,
+          "width": 600,
+          "height": 800,
+          "childCount": 0,
+          "index": 0,
+          "depth": 1
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "valid-swipe-rule",
+      "appDraft": {
+        "id": "com.demo.feed",
+        "name": "Demo Feed",
+        "groups": [
+          {
+            "key": 0,
+            "name": "信息流滑动跳过",
+            "activityIds": "com.demo.feed.MainActivity",
+            "actionCd": 1200,
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "[text=\"广告\"][visibleToUser=true]"
+                ],
+                "action": "swipe",
+                "swipeArg": {
+                  "start": {
+                    "x": "screenWidth * 0.5",
+                    "y": "screenHeight * 0.72"
+                  },
+                  "end": {
+                    "x": "screenWidth * 0.5",
+                    "y": "screenHeight * 0.28"
+                  },
+                  "duration": 280
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action-swipe-with-position",
+      "appDraft": {
+        "id": "com.demo.feed",
+        "name": "Demo Feed",
+        "groups": [
+          {
+            "key": 0,
+            "name": "信息流滑动跳过",
+            "activityIds": "com.demo.feed.MainActivity",
+            "actionCd": 1200,
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "[text=\"广告\"][visibleToUser=true]"
+                ],
+                "action": "swipe",
+                "swipeArg": {
+                  "start": {
+                    "x": "screenWidth * 0.5",
+                    "y": "screenHeight * 0.72"
+                  },
+                  "end": {
+                    "x": "screenWidth * 0.5",
+                    "y": "screenHeight * 0.28"
+                  },
+                  "duration": 280
+                },
+                "position": {
+                  "x": "screenWidth * 0.5",
+                  "y": "screenHeight * 0.5"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "group-action-swipe-with-rule-position",
+      "appDraft": {
+        "id": "com.demo.feed",
+        "name": "Demo Feed",
+        "groups": [
+          {
+            "key": 0,
+            "name": "信息流滑动跳过",
+            "activityIds": "com.demo.feed.MainActivity",
+            "action": "swipe",
+            "actionCd": 1200,
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "[text=\"广告\"][visibleToUser=true]"
+                ],
+                "swipeArg": {
+                  "start": {
+                    "x": "screenWidth * 0.5",
+                    "y": "screenHeight * 0.72"
+                  },
+                  "end": {
+                    "x": "screenWidth * 0.5",
+                    "y": "screenHeight * 0.28"
+                  },
+                  "duration": 280
+                },
+                "position": {
+                  "x": "screenWidth * 0.5",
+                  "y": "screenHeight * 0.5"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "action-swipe-missing-swipe-arg",
+      "appDraft": {
+        "id": "com.demo.feed",
+        "name": "Demo Feed",
+        "groups": [
+          {
+            "key": 0,
+            "name": "信息流滑动跳过",
+            "activityIds": "com.demo.feed.MainActivity",
+            "actionCd": 1200,
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "[text=\"广告\"][visibleToUser=true]"
+                ],
+                "action": "swipe"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

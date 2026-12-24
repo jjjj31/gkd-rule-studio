@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "results": [
+      {
+        "id": "fastquery-vid",
+        "selector": "[vid=\"close_btn\"][clickable=true][visibleToUser=true]",
+        "unparsed": false,
+        "hasUnparsedReason": false,
+        "canFastQuery": true,
+        "clickIds": [
+          4
+        ],
+        "supportIds": []
+      },
+      {
+        "id": "fastquery-order-denied",
+        "selector": "[clickable=true][vid=\"x\"]",
+        "unparsed": false,
+        "hasUnparsedReason": false,
+        "canFastQuery": false,
+        "clickIds": [
+          5
+        ],
+        "supportIds": []
+      },
+      {
+        "id": "regex-tilde",
+        "selector": "[text~=\"^跳过 [0-9]+s$\"]",
+        "unparsed": false,
+        "hasUnparsedReason": false,
+        "canFastQuery": false,
+        "clickIds": [
+          2
+        ],
+        "supportIds": []
+      },
+      {
+        "id": "getchild-negative",
+        "selector": "[getChild(-1).text=\"广告\"]",
+        "unparsed": false,
+        "hasUnparsedReason": false,
+        "canFastQuery": false,
+        "clickIds": [
+          1
+        ],
+        "supportIds": []
+      },
+      {
+        "id": "chain-support",
+        "selector": "LinearLayout TextView[text^=\"跳过\"]",
+        "unparsed": false,
+        "hasUnparsedReason": false,
+        "canFastQuery": true,
+        "clickIds": [
+          2
+        ],
+        "supportIds": [
+          1
+        ]
+      },
+      {
+        "id": "invalid-syntax",
+        "selector": "not a selector ???",
+        "unparsed": true,
+        "hasUnparsedReason": true,
+        "canFastQuery": false,
+        "clickIds": [],
+        "supportIds": []
+      },
+      {
+        "id": "no-match",
+        "selector": "[text=\"不存在\"]",
+        "unparsed": false,
+        "hasUnparsedReason": false,
+        "canFastQuery": true,
+        "clickIds": [],
+        "supportIds": []
+      },
+      {
+        "id": "getchild-negative-out-of-range",
+        "selector": "[getChild(-99).text=\"广告\"]",
+        "unparsed": false,
+        "hasUnparsedReason": false,
+        "canFastQuery": false,
+        "clickIds": [],
+        "supportIds": []
+      },
+      {
+        "id": "fastquery-suffix-denied",
+        "selector": "[id$=\"_skip\"]",
+        "unparsed": false,
+        "hasUnparsedReason": false,
+        "canFastQuery": false,
+        "clickIds": [],
+        "supportIds": []
+      }
+    ]
+  }
+}

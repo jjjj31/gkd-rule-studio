@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "ruleDraft": {
+      "id": "com.demo.flow",
+      "name": "Demo Flow",
+      "groups": [
+        {
+          "key": 0,
+          "name": "展开面板后确认",
+          "desc": "脱敏三步流程：展开入口 → 关闭弹窗 → 确认完成",
+          "fastQuery": true,
+          "rules": [
+            {
+              "key": 1,
+              "matches": [
+                "[vid=\"btn_expand\"][visibleToUser=true]"
+              ],
+              "name": "点展开",
+              "activityIds": "com.demo.MainActivity"
+            },
+            {
+              "key": 2,
+              "matches": [
+                "[vid=\"iv_close\"][visibleToUser=true]"
+              ],
+              "name": "点关闭",
+              "activityIds": "com.demo.PanelActivity",
+              "matchTime": 10000,
+              "actionMaximum": 2,
+              "actionCd": 1000,
+              "resetMatch": "activity",
+              "preKeys": [
+                1
+              ]
+            },
+            {
+              "key": 3,
+              "matches": [
+                "[id=\"com.demo.flow:id/btn_confirm\"][visibleToUser=true]"
+              ],
+              "name": "点确认",
+              "activityIds": "com.demo.ResultActivity",
+              "actionCd": 3000,
+              "resetMatch": "match",
+              "action": "clickCenter",
+              "preKeys": [
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "ruleDraftJson5": "{\n  id: 'com.demo.flow',\n  name: 'Demo Flow',\n  groups: [\n    {\n      key: 0,\n      name: '展开面板后确认',\n      desc: '脱敏三步流程：展开入口 → 关闭弹窗 → 确认完成',\n      fastQuery: true,\n      rules: [\n        {\n          key: 1,\n          matches: [\n            '[vid=\"btn_expand\"][visibleToUser=true]',\n          ],\n          name: '点展开',\n          activityIds: 'com.demo.MainActivity',\n        },\n        {\n          key: 2,\n          matches: [\n            '[vid=\"iv_close\"][visibleToUser=true]',\n          ],\n          name: '点关闭',\n          activityIds: 'com.demo.PanelActivity',\n          matchTime: 10000,\n          actionMaximum: 2,\n          actionCd: 1000,\n          resetMatch: 'activity',\n          preKeys: [\n            1,\n          ],\n        },\n        {\n          key: 3,\n          matches: [\n            '[id=\"com.demo.flow:id/btn_confirm\"][visibleToUser=true]',\n          ],\n          name: '点确认',\n          activityIds: 'com.demo.ResultActivity',\n          actionCd: 3000,\n          resetMatch: 'match',\n          action: 'clickCenter',\n          preKeys: [\n            1,\n          ],\n        },\n      ],\n    },\n  ],\n}"
+  }
+}

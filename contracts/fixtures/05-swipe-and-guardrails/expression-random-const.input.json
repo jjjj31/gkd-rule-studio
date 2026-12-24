@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "operation": "swipe-expression",
+  "env": {
+    "left": 100,
+    "top": 200,
+    "right": 700,
+    "bottom": 1000,
+    "width": 600,
+    "height": 800,
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "random": 0.5
+  },
+  "cases": [
+    {
+      "id": "random-only",
+      "expression": "random"
+    },
+    {
+      "id": "all-nine-variables-sum",
+      "expression": "left + top + right + bottom + width + height + screenWidth + screenHeight + random"
+    },
+    {
+      "id": "random-centered-x",
+      "expression": "screenWidth * (0.3 + random * 0.4)"
+    },
+    {
+      "id": "node-top-plus-random-height",
+      "expression": "top + height * random"
+    },
+    {
+      "id": "unary-and-precedence",
+      "expression": "-(left - right) + width / 2 - height % 300"
+    },
+    {
+      "id": "division-by-zero",
+      "expression": "width / 0"
+    },
+    {
+      "id": "invalid-caret-operator",
+      "expression": "screenWidth ^ 2"
+    }
+  ]
+}

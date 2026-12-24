@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "point": {
+      "x": 950,
+      "y": 100
+    },
+    "pickedNodeId": 2,
+    "containingNodeIds": [
+      2
+    ],
+    "ancestorIds": [
+      1,
+      0
+    ],
+    "siblingIds": [],
+    "clickableAncestorId": 1,
+    "nearbyTextNodeIds": [
+      3
+    ],
+    "selectionOptions": [
+      {
+        "nodeId": 2,
+        "role": "picked",
+        "label": "关闭",
+        "typeLabel": "TextView",
+        "clickable": false,
+        "boundsLabel": "920,80 · 100×60"
+      },
+      {
+        "nodeId": 1,
+        "role": "clickable-ancestor",
+        "label": "close_wrap",
+        "typeLabel": "LinearLayout",
+        "clickable": true,
+        "boundsLabel": "900,60 · 140×100"
+      }
+    ]
+  }
+}

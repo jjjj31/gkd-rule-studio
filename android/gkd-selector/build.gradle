@@ -1,0 +1,23 @@
+plugins {
+    id "org.jetbrains.kotlin.jvm"
+}
+
+group = "li.gkd"
+version = file("VERSION").text.trim()
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        // 上游 commonMain 引用了 kotlin.js.JsExport / JsStatic，由 JsCompatAnnotations.kt 提供空注解。
+        freeCompilerArgs.add("-Xallow-kotlin-package")
+    }
+}
+
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+}

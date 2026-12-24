@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 1,
+  "operation": "swipe-guardrails",
+  "snapshot": {
+    "id": 502,
+    "appId": "com.demo.feed",
+    "activityId": "com.demo.feed.MainActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.feed",
+      "name": "Demo Feed"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 2,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "广告",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 100,
+          "top": 200,
+          "right": 700,
+          "bottom": 1000,
+          "width": 600,
+          "height": 800,
+          "childCount": 0,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "小标签",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 500,
+          "top": 1500,
+          "right": 590,
+          "bottom": 1580,
+          "width": 90,
+          "height": 80,
+          "childCount": 0,
+          "index": 1,
+          "depth": 1
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "clean-screen-swipe",
+      "triggerNodeId": 1,
+      "swipeArg": {
+        "start": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.72"
+        },
+        "end": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.28"
+        },
+        "duration": 280
+      },
+      "rule": {
+        "matches": [
+          "[text=\"广告\"][visibleToUser=true]"
+        ],
+        "activityIds": "com.demo.feed.MainActivity",
+        "actionCd": 1200
+      }
+    },
+    {
+      "id": "scope-and-visible-reminders",
+      "triggerNodeId": 1,
+      "swipeArg": {
+        "start": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.72"
+        },
+        "end": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.28"
+        },
+        "duration": 280
+      },
+      "rule": {
+        "matches": [
+          "[text=\"广告\"]"
+        ]
+      }
+    },
+    {
+      "id": "rapid-swipe-and-short-duration",
+      "triggerNodeId": 1,
+      "swipeArg": {
+        "start": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.5"
+        },
+        "end": {
+          "x": "screenWidth * 0.5 + 40",
+          "y": "screenHeight * 0.5"
+        },
+        "duration": 60
+      },
+      "rule": {
+        "matches": [
+          "[text=\"广告\"][visibleToUser=true]"
+        ],
+        "activityIds": "com.demo.feed.MainActivity",
+        "actionCd": 500
+      }
+    },
+    {
+      "id": "node-anchor-small-trigger",
+      "triggerNodeId": 2,
+      "swipeArg": {
+        "start": {
+          "left": "width * 0.18",
+          "top": "height * 0.5"
+        },
+        "end": {
+          "left": "width * 0.82",
+          "top": "height * 0.5"
+        },
+        "duration": 200
+      },
+      "rule": {
+        "matches": [
+          "[text=\"广告\"][visibleToUser=true]"
+        ],
+        "activityIds": "com.demo.feed.MainActivity",
+        "actionCd": 1200
+      }
+    },
+    {
+      "id": "edge-gesture-and-hardcoded-pixels",
+      "triggerNodeId": 1,
+      "swipeArg": {
+        "start": {
+          "x": "screenWidth * 0.05",
+          "y": "screenHeight * 0.5"
+        },
+        "end": {
+          "x": 240,
+          "y": "screenHeight * 0.5"
+        },
+        "duration": 300
+      },
+      "rule": {
+        "matches": [
+          "[text=\"广告\"][visibleToUser=true]"
+        ],
+        "activityIds": "com.demo.feed.MainActivity",
+        "actionCd": 1200
+      }
+    },
+    {
+      "id": "out-of-bounds-hard-error",
+      "triggerNodeId": 1,
+      "swipeArg": {
+        "start": {
+          "x": "screenWidth * 0.5",
+          "y": "screenHeight * 0.5"
+        },
+        "end": {
+          "x": "screenWidth * 1.2",
+          "y": "screenHeight * 0.5"
+        },
+        "duration": 300
+      },
+      "rule": {
+        "matches": [
+          "[text=\"广告\"][visibleToUser=true]"
+        ],
+        "activityIds": "com.demo.feed.MainActivity",
+        "actionCd": 1200
+      }
+    }
+  ]
+}

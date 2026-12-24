@@ -1,0 +1,200 @@
+{
+  "schemaVersion": 1,
+  "operation": "selector-validate",
+  "snapshot": {
+    "id": 301,
+    "appId": "com.demo.sel",
+    "activityId": "com.demo.sel.MainActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.sel",
+      "name": "Demo Selector"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 4,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "vid": "ad_container",
+          "name": "android.widget.LinearLayout",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 0,
+          "top": 300,
+          "right": 1080,
+          "bottom": 900,
+          "width": 1080,
+          "height": 600,
+          "childCount": 2,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 1,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "跳过 3s",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 800,
+          "top": 320,
+          "right": 1000,
+          "bottom": 400,
+          "width": 200,
+          "height": 80,
+          "childCount": 0,
+          "index": 0,
+          "depth": 2
+        }
+      },
+      {
+        "id": 3,
+        "pid": 1,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "广告",
+          "visibleToUser": true,
+          "left": 100,
+          "top": 320,
+          "right": 300,
+          "bottom": 380,
+          "width": 200,
+          "height": 60,
+          "childCount": 0,
+          "index": 1,
+          "depth": 2
+        }
+      },
+      {
+        "id": 4,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "vid": "close_btn",
+          "name": "android.widget.Button",
+          "text": "关闭",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 500,
+          "top": 1200,
+          "right": 700,
+          "bottom": 1300,
+          "width": 200,
+          "height": 100,
+          "childCount": 0,
+          "index": 1,
+          "depth": 1
+        }
+      },
+      {
+        "id": 5,
+        "pid": 0,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "vid": "x",
+          "name": "android.view.View",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 500,
+          "top": 1500,
+          "right": 700,
+          "bottom": 1600,
+          "width": 200,
+          "height": 100,
+          "childCount": 0,
+          "index": 2,
+          "depth": 1
+        }
+      },
+      {
+        "id": 6,
+        "pid": 0,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "vid": "x",
+          "name": "android.view.View",
+          "visibleToUser": true,
+          "left": 500,
+          "top": 1700,
+          "right": 700,
+          "bottom": 1800,
+          "width": 200,
+          "height": 100,
+          "childCount": 0,
+          "index": 3,
+          "depth": 1
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "fastquery-vid",
+      "selector": "[vid=\"close_btn\"][clickable=true][visibleToUser=true]"
+    },
+    {
+      "id": "fastquery-order-denied",
+      "selector": "[clickable=true][vid=\"x\"]"
+    },
+    {
+      "id": "regex-tilde",
+      "selector": "[text~=\"^跳过 [0-9]+s$\"]"
+    },
+    {
+      "id": "getchild-negative",
+      "selector": "[getChild(-1).text=\"广告\"]"
+    },
+    {
+      "id": "chain-support",
+      "selector": "LinearLayout TextView[text^=\"跳过\"]"
+    },
+    {
+      "id": "invalid-syntax",
+      "selector": "not a selector ???"
+    },
+    {
+      "id": "no-match",
+      "selector": "[text=\"不存在\"]"
+    },
+    {
+      "id": "getchild-negative-out-of-range",
+      "selector": "[getChild(-99).text=\"广告\"]"
+    },
+    {
+      "id": "fastquery-suffix-denied",
+      "selector": "[id$=\"_skip\"]"
+    }
+  ]
+}

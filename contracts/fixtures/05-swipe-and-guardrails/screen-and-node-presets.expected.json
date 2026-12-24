@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "results": [
+      {
+        "id": "screen-up-default",
+        "draft": {
+          "anchor": "screen",
+          "direction": "up",
+          "start": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.72"
+          },
+          "end": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.28"
+          },
+          "duration": 280
+        },
+        "swipeArg": {
+          "start": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.72"
+          },
+          "end": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.28"
+          },
+          "duration": 280
+        },
+        "anchor": "screen",
+        "summary": "按屏幕·上滑，280ms",
+        "evaluation": {
+          "startX": 540,
+          "startY": 1728,
+          "endX": 540,
+          "endY": 672,
+          "startInBounds": true,
+          "endInBounds": true,
+          "inBounds": true,
+          "distancePx": 1056,
+          "direction": "up",
+          "isPressOnly": false
+        }
+      },
+      {
+        "id": "screen-down-default",
+        "draft": {
+          "anchor": "screen",
+          "direction": "down",
+          "start": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.28"
+          },
+          "end": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.72"
+          },
+          "duration": 280
+        },
+        "swipeArg": {
+          "start": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.28"
+          },
+          "end": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.72"
+          },
+          "duration": 280
+        },
+        "anchor": "screen",
+        "summary": "按屏幕·下滑，280ms",
+        "evaluation": {
+          "startX": 540,
+          "startY": 672,
+          "endX": 540,
+          "endY": 1728,
+          "startInBounds": true,
+          "endInBounds": true,
+          "inBounds": true,
+          "distancePx": 1056,
+          "direction": "down",
+          "isPressOnly": false
+        }
+      },
+      {
+        "id": "node-right-default",
+        "draft": {
+          "anchor": "node",
+          "direction": "right",
+          "start": {
+            "left": "width * 0.18",
+            "top": "height * 0.5"
+          },
+          "end": {
+            "left": "width * 0.82",
+            "top": "height * 0.5"
+          },
+          "duration": 200
+        },
+        "swipeArg": {
+          "start": {
+            "left": "width * 0.18",
+            "top": "height * 0.5"
+          },
+          "end": {
+            "left": "width * 0.82",
+            "top": "height * 0.5"
+          },
+          "duration": 200
+        },
+        "anchor": "node",
+        "summary": "按节点·右滑，200ms",
+        "evaluation": {
+          "startX": 208,
+          "startY": 600,
+          "endX": 592,
+          "endY": 600,
+          "startInBounds": true,
+          "endInBounds": true,
+          "inBounds": true,
+          "distancePx": 384,
+          "direction": "right",
+          "isPressOnly": false
+        }
+      },
+      {
+        "id": "node-left-default",
+        "draft": {
+          "anchor": "node",
+          "direction": "left",
+          "start": {
+            "left": "width * 0.82",
+            "top": "height * 0.5"
+          },
+          "end": {
+            "left": "width * 0.18",
+            "top": "height * 0.5"
+          },
+          "duration": 200
+        },
+        "swipeArg": {
+          "start": {
+            "left": "width * 0.82",
+            "top": "height * 0.5"
+          },
+          "end": {
+            "left": "width * 0.18",
+            "top": "height * 0.5"
+          },
+          "duration": 200
+        },
+        "anchor": "node",
+        "summary": "按节点·左滑，200ms",
+        "evaluation": {
+          "startX": 592,
+          "startY": 600,
+          "endX": 208,
+          "endY": 600,
+          "startInBounds": true,
+          "endInBounds": true,
+          "inBounds": true,
+          "distancePx": 384,
+          "direction": "left",
+          "isPressOnly": false
+        }
+      }
+    ]
+  }
+}

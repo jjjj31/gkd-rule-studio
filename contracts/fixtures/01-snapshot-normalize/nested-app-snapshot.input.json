@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "operation": "snapshot-normalize",
+  "sourceName": "contracts/nested-app-snapshot",
+  "rawSnapshot": {
+    "id": 101,
+    "appId": "com.demo.notes",
+    "activityId": "com.demo.notes.MainActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.notes",
+      "name": "Demo Notes",
+      "versionCode": 42,
+      "versionName": "4.2.0"
+    },
+    "device": {
+      "manufacturer": "DemoCorp",
+      "model": "Demo Phone",
+      "sdkInt": 34,
+      "release": "14"
+    },
+    "gkdAppInfo": {
+      "id": "li.songe.gkd",
+      "name": "GKD",
+      "versionCode": 11300,
+      "versionName": "1.13.0"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 2,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.notes:id/toolbar",
+          "name": "android.widget.LinearLayout",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 140,
+          "width": 1080,
+          "height": 140,
+          "childCount": 2,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 1,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "我的笔记",
+          "visibleToUser": true,
+          "left": 40,
+          "top": 40,
+          "right": 400,
+          "bottom": 100,
+          "width": 360,
+          "height": 60,
+          "childCount": 0,
+          "index": 0,
+          "depth": 2
+        }
+      },
+      {
+        "id": 3,
+        "pid": 1,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.notes:id/btn_search",
+          "vid": "btn_search",
+          "name": "android.widget.ImageButton",
+          "clickable": true,
+          "visibleToUser": false,
+          "left": 960,
+          "top": 30,
+          "right": 1040,
+          "bottom": 110,
+          "width": 80,
+          "height": 80,
+          "childCount": 0,
+          "index": 1,
+          "depth": 2
+        }
+      },
+      {
+        "id": 4,
+        "pid": 0,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.notes:id/list",
+          "name": "androidx.recyclerview.widget.RecyclerView",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 140,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2260,
+          "childCount": 1,
+          "index": 1,
+          "depth": 1
+        }
+      },
+      {
+        "id": 5,
+        "pid": 4,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.LinearLayout",
+          "clickable": true,
+          "focusable": true,
+          "visibleToUser": true,
+          "left": 0,
+          "top": 140,
+          "right": 1080,
+          "bottom": 300,
+          "width": 1080,
+          "height": 160,
+          "childCount": 1,
+          "index": 0,
+          "depth": 2
+        }
+      },
+      {
+        "id": 6,
+        "pid": 5,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "第一条笔记",
+          "desc": "打开第一条笔记",
+          "visibleToUser": true,
+          "left": 40,
+          "top": 170,
+          "right": 900,
+          "bottom": 270,
+          "width": 860,
+          "height": 100,
+          "childCount": 0,
+          "index": 0,
+          "depth": 3
+        }
+      }
+    ]
+  }
+}

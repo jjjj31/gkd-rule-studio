@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "operation": "swipe-presets",
+  "triggerNodeId": 1,
+  "presets": [
+    {
+      "id": "screen-up-default",
+      "direction": "up",
+      "anchor": "screen",
+      "duration": 280
+    },
+    {
+      "id": "screen-down-default",
+      "direction": "down",
+      "anchor": "screen",
+      "duration": 280
+    },
+    {
+      "id": "node-right-default",
+      "direction": "right",
+      "anchor": "node",
+      "duration": 200
+    },
+    {
+      "id": "node-left-default",
+      "direction": "left",
+      "anchor": "node",
+      "duration": 200
+    }
+  ],
+  "snapshot": {
+    "id": 501,
+    "appId": "com.demo.feed",
+    "activityId": "com.demo.feed.MainActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.feed",
+      "name": "Demo Feed"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 1,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "广告",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 100,
+          "top": 200,
+          "right": 700,
+          "bottom": 1000,
+          "width": 600,
+          "height": 800,
+          "childCount": 0,
+          "index": 0,
+          "depth": 1
+        }
+      }
+    ]
+  }
+}

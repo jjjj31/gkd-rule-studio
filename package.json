@@ -9,6 +9,7 @@
     "build": "node scripts/check-windows.cjs && tsc -b && vite build",
     "build:android-assets": "node scripts/check-windows.cjs && tsc -b && vite build --base ./ --outDir android/app/src/main/assets --emptyOutDir",
     "package:full": "node scripts/check-windows.cjs && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-android.ps1",
+    "package:release": "node scripts/check-windows.cjs && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-android.ps1 -BuildType Release",
     "test:android": "node scripts/check-windows.cjs && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-android.ps1 -Task Test",
     "check:android-env": "node scripts/check-windows.cjs && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-android.ps1 -Task Check",
     "check:android-wrapper": "node scripts/check-windows.cjs && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-android-build.ps1",

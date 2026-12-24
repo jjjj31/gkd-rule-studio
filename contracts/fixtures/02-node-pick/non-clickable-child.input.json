@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "operation": "node-pick",
+  "point": {
+    "x": 950,
+    "y": 100
+  },
+  "snapshot": {
+    "id": 202,
+    "appId": "com.demo.video",
+    "activityId": "com.demo.video.MainActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.video",
+      "name": "Demo Video"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 2,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.video:id/close_wrap",
+          "vid": "close_wrap",
+          "name": "android.widget.LinearLayout",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 900,
+          "top": 60,
+          "right": 1040,
+          "bottom": 160,
+          "width": 140,
+          "height": 100,
+          "childCount": 1,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 1,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "关闭",
+          "visibleToUser": true,
+          "left": 920,
+          "top": 80,
+          "right": 1020,
+          "bottom": 140,
+          "width": 100,
+          "height": 60,
+          "childCount": 0,
+          "index": 0,
+          "depth": 2
+        }
+      },
+      {
+        "id": 3,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "推荐",
+          "visibleToUser": true,
+          "left": 100,
+          "top": 80,
+          "right": 300,
+          "bottom": 140,
+          "width": 200,
+          "height": 60,
+          "childCount": 0,
+          "index": 1,
+          "depth": 1
+        }
+      }
+    ]
+  }
+}

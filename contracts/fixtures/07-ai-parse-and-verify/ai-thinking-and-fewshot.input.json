@@ -1,0 +1,223 @@
+{
+  "schemaVersion": 1,
+  "operation": "ai-thinking-and-fewshot",
+  "thinkingModels": [
+    {
+      "id": "openai-o3",
+      "model": "o3"
+    },
+    {
+      "id": "openai-gpt5",
+      "model": "gpt-5"
+    },
+    {
+      "id": "claude",
+      "model": "claude-sonnet-4-20250514"
+    },
+    {
+      "id": "gemini",
+      "model": "gemini-2.5-pro"
+    },
+    {
+      "id": "deepseek",
+      "model": "deepseek-chat"
+    },
+    {
+      "id": "qwen",
+      "model": "qwen3-max"
+    },
+    {
+      "id": "glm",
+      "model": "glm-4.6"
+    },
+    {
+      "id": "unknown",
+      "model": "acme-local-7b"
+    }
+  ],
+  "thinkingLevels": [
+    "default",
+    "off",
+    "low",
+    "medium",
+    "high"
+  ],
+  "maxTokensFieldCases": [
+    {
+      "id": "o3-auto",
+      "model": "o3",
+      "maxTokensField": "auto"
+    },
+    {
+      "id": "o3-max-tokens",
+      "model": "o3",
+      "maxTokensField": "max_tokens"
+    },
+    {
+      "id": "o3-max-completion-tokens",
+      "model": "o3",
+      "maxTokensField": "max_completion_tokens"
+    },
+    {
+      "id": "gpt5-auto",
+      "model": "gpt-5",
+      "maxTokensField": "auto"
+    },
+    {
+      "id": "claude-auto",
+      "model": "claude-sonnet-4-20250514",
+      "maxTokensField": "auto"
+    },
+    {
+      "id": "gemini-auto",
+      "model": "gemini-2.5-pro",
+      "maxTokensField": "auto"
+    },
+    {
+      "id": "deepseek-auto",
+      "model": "deepseek-chat",
+      "maxTokensField": "auto"
+    },
+    {
+      "id": "deepseek-max-completion-tokens",
+      "model": "deepseek-chat",
+      "maxTokensField": "max_completion_tokens"
+    },
+    {
+      "id": "qwen-auto",
+      "model": "qwen3-max",
+      "maxTokensField": "auto"
+    },
+    {
+      "id": "glm-auto",
+      "model": "glm-4.6",
+      "maxTokensField": "auto"
+    },
+    {
+      "id": "unknown-auto",
+      "model": "acme-local-7b",
+      "maxTokensField": "auto"
+    }
+  ],
+  "snapshot": {
+    "id": 500,
+    "appId": "com.demo.feed",
+    "activityId": "com.demo.feed.FeedActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.feed",
+      "name": "Demo Feed"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 3,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "id": "com.demo.feed:id/dislike_item",
+          "vid": "dislike_item",
+          "name": "android.widget.LinearLayout",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 80,
+          "top": 1000,
+          "right": 520,
+          "bottom": 1100,
+          "width": 440,
+          "height": 100,
+          "childCount": 1,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 1,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "不感兴趣",
+          "visibleToUser": true,
+          "left": 120,
+          "top": 1020,
+          "right": 320,
+          "bottom": 1080,
+          "width": 200,
+          "height": 60,
+          "childCount": 0,
+          "index": 0,
+          "depth": 2
+        }
+      },
+      {
+        "id": 3,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "广告",
+          "visibleToUser": true,
+          "left": 80,
+          "top": 900,
+          "right": 280,
+          "bottom": 960,
+          "width": 200,
+          "height": 60,
+          "childCount": 0,
+          "index": 1,
+          "depth": 1
+        }
+      },
+      {
+        "id": 4,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "关闭",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 900,
+          "top": 80,
+          "right": 1000,
+          "bottom": 140,
+          "width": 100,
+          "height": 60,
+          "childCount": 0,
+          "index": 2,
+          "depth": 1
+        }
+      }
+    ]
+  },
+  "point": {
+    "x": 450,
+    "y": 1050
+  },
+  "fewShotTopK": 3
+}

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "results": [
+      {
+        "id": "default-stem-png",
+        "markdownName": "gkd-snapshot-20250815-223030-com.demo.reader.md",
+        "screenshotName": "gkd-snapshot-20250815-223030-com.demo.reader.png",
+        "markdownContent": "# GKD 快照导出 — Demo Reader | 阅读\n\n> 由 GKD Rule Studio 导出于 2026-08-16 16:00:00\n\n## 基本信息\n\n| 属性 | 值 |\n| --- | --- |\n| 应用名称 | Demo Reader \\| 阅读 |\n| 包名 | com.demo.reader |\n| 应用版本 | 2.4.0 (240) |\n| Activity | com.demo.reader.MainActivity |\n| 分辨率 | 1080 × 2400（竖屏） |\n| 快照时间 | 2025-08-15 22:30:30 |\n| 设备 | DemoCorp Pixel Demo · Android 14 · SDK 34 |\n| 节点数 | 6 |\n\n## 截图\n\n![截图](./gkd-snapshot-20250815-223030-com.demo.reader.png)\n\n## 节点树\n\n缩进表示父子层级；方括号坐标为 `[left,top][right,bottom]`（快照分辨率下的像素）。\n\n- `android.widget.FrameLayout` `[0,0][1080,2400]`\n  - `android.widget.FrameLayout` id=`com.demo.reader:id/ad_banner` vid=`ad_banner` [可点击] `[0,1800][1080,2200]`\n    - `android.widget.ImageView` id=`com.demo.reader:id/iv_close` vid=`iv_close` desc=`关闭|广告` [可点击] `[980,1820][1050,1890]`\n    - `android.widget.TextView` text=`带'反引号' 换行` `[60,1840][700,1900]`\n  - `android.widget.TextView` text=`隐藏节点` [不可见] `[0,0][10,10]`\n- `android.widget.TextView` text=`孤节点` `[0,2300][200,2360]` _(未挂载节点)_\n"
+      },
+      {
+        "id": "custom-name-webp",
+        "markdownName": "首页 弹窗 第 1 步.md",
+        "screenshotName": "首页 弹窗 第 1 步.webp",
+        "markdownContent": "# GKD 快照导出 — com.demo.game\n\n> 由 GKD Rule Studio 导出于 2026-08-16 16:00:00\n\n## 基本信息\n\n| 属性 | 值 |\n| --- | --- |\n| 应用名称 | com.demo.game |\n| 包名 | com.demo.game |\n| Activity |  |\n| 分辨率 | 2400 × 1080（横屏） |\n| 快照时间 | 2025-08-15 22:31:30 |\n| 节点数 | 2 |\n\n## 截图\n\n![截图](./%E9%A6%96%E9%A1%B5%20%E5%BC%B9%E7%AA%97%20%E7%AC%AC%201%20%E6%AD%A5.webp)\n\n## 节点树\n\n缩进表示父子层级；方括号坐标为 `[left,top][right,bottom]`（快照分辨率下的像素）。\n\n- `android.widget.FrameLayout` `[0,0][2400,1080]`\n  - `android.widget.Button` id=`com.demo.game:id/btn_continue` vid=`btn_continue` text=`继续` [可点击 可长按 已勾选 可输入] `[1800,860][2200,980]`\n"
+      }
+    ]
+  }
+}

@@ -39,6 +39,9 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import com.gkdrulebuilder.android.nativeui.NativeStudioActivity;
+import com.gkdrulebuilder.android.runtime.UiRuntimeEngine;
+import com.gkdrulebuilder.android.runtime.UiRuntimeRouter;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.BufferedInputStream;
@@ -85,6 +88,26 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         FeedbackDiagnostics.install(this);
+
+        Intent launchIntent = getIntent();
+        if (UiRuntimeRouter.shouldAutoLaunchCompose(this, launchIntent)) {
+            try {
+                startActivity(new Intent(this, NativeStudioActivity.class));
+                finish();
+                return;
+            } catch (Throwable cause) {
+                UiRuntimeRouter.setPreferredEngine(this, UiRuntimeEngine.WEBVIEW);
+                Toast.makeText(
+                    this,
+                    "无法启动 Compose 原生界面，已切回经典 WebView 模式",
+                    Toast.LENGTH_LONG
+                ).show();
+            }
+        }
+        String fallbackNotice = UiRuntimeRouter.consumeFallbackNotice(this);
+        if (fallbackNotice != null && !fallbackNotice.isEmpty()) {
+            Toast.makeText(this, fallbackNotice, Toast.LENGTH_LONG).show();
+        }
 
         boolean systemDark = isSystemDarkMode(this);
         SharedPreferences uiPrefs = getSharedPreferences(
@@ -870,6 +893,26 @@ public class MainActivity extends Activity {
                 } catch (Exception cause) {
                     copyToClipboard("ooo35194");
                     Toast.makeText(context, "未找到抖音，抖音号已复制", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openNativeStudio() {
+            mainHandler.post(() -> {
+                if (closed || context == null) return;
+                if (context instanceof Activity) {
+                    Activity host = (Activity) context;
+                    if (host.isFinishing() || host.isDestroyed()) return;
+                }
+                try {
+                    Intent intent = new Intent(context, NativeStudioActivity.class);
+                    if (!(context instanceof Activity)) {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    }
+                    context.startActivity(intent);
+                } catch (Throwable cause) {
+                    Toast.makeText(context, "无法打开 Compose 原生工作台", Toast.LENGTH_SHORT).show();
                 }
             });
         }

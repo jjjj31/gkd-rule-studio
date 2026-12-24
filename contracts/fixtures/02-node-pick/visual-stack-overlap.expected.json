@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "point": {
+      "x": 850,
+      "y": 130
+    },
+    "pickedNodeId": 2,
+    "containingNodeIds": [
+      2
+    ],
+    "ancestorIds": [
+      1,
+      0
+    ],
+    "siblingIds": [
+      3
+    ],
+    "clickableAncestorId": 1,
+    "nearbyTextNodeIds": [
+      3,
+      4
+    ],
+    "selectionOptions": [
+      {
+        "nodeId": 2,
+        "role": "picked",
+        "label": "iv_ad_icon",
+        "typeLabel": "ImageView",
+        "clickable": true,
+        "boundsLabel": "820,90 · 80×80"
+      },
+      {
+        "nodeId": 1,
+        "role": "clickable-ancestor",
+        "label": "ad_card",
+        "typeLabel": "FrameLayout",
+        "clickable": true,
+        "boundsLabel": "800,80 · 260×100"
+      },
+      {
+        "nodeId": 3,
+        "role": "overlap",
+        "label": "跳过",
+        "typeLabel": "TextView",
+        "clickable": false,
+        "boundsLabel": "820,90 · 160×80"
+      }
+    ]
+  }
+}

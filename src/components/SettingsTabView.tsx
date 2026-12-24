@@ -5,6 +5,7 @@ import {
   Download,
   Megaphone,
   MessageSquareWarning,
+  Monitor,
   Palette,
   ScrollText,
   Shield,
@@ -46,6 +47,7 @@ export interface SettingsTabViewProps {
   capabilitiesOpen?: boolean;
   onOpenCapabilities?: () => void;
   onCloseCapabilities?: () => void;
+  onOpenNativeStudio?: () => void;
 }
 
 function formatAiConnectionLabel(status: AiConnectionStatus): {
@@ -100,6 +102,7 @@ export function SettingsTabView({
   capabilitiesOpen: capabilitiesOpenProp,
   onOpenCapabilities,
   onCloseCapabilities,
+  onOpenNativeStudio,
 }: SettingsTabViewProps) {
   void onToggleFontScale;
   const [localCapabilitiesOpen, setLocalCapabilitiesOpen] = useState(false);
@@ -180,6 +183,28 @@ export function SettingsTabView({
           </div>
         </div>
       </div>
+
+      {onOpenNativeStudio && (
+        <>
+          <div className="gkd-settings-group-label">原生实验</div>
+          <div className="android-card gkd-settings-card">
+            <button
+              className="gkd-settings-row"
+              type="button"
+              onClick={onOpenNativeStudio}
+            >
+              <span className="gkd-settings-icon" aria-hidden="true">
+                <Monitor size={17} />
+              </span>
+              <span className="gkd-settings-body">
+                <strong>Compose 原生工作台（实验）</strong>
+                <small>体验新的原生主壳与设备连接，可随时切回经典 WebView 模式</small>
+              </span>
+              <ChevronRight size={16} className="gkd-settings-arrow" />
+            </button>
+          </div>
+        </>
+      )}
 
       <div className="gkd-settings-group-label">AI 助手</div>
       <div className="android-card gkd-settings-card">

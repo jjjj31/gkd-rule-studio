@@ -1,5 +1,8 @@
 plugins {
     id "com.android.application"
+    id "org.jetbrains.kotlin.android"
+    id "org.jetbrains.kotlin.plugin.compose"
+    id "org.jetbrains.kotlin.plugin.serialization"
 }
 
 // 版本号单一来源：仓库根目录的 package.json。
@@ -31,6 +34,7 @@ android {
         versionCode appVersionCode
         versionName appVersionName
         manifestPlaceholders = [appLabel: "@string/app_name"]
+        resourceConfigurations += ["zh", "en"]
     }
 
     // 固定签名：仓库内的 android/debug.keystore，本地与 CI 共用同一密钥。
@@ -50,6 +54,13 @@ android {
         debug {
             signingConfig signingConfigs.debug
         }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+            // 沿用仓库固定签名，确保用户手机上的旧版可直接原地保留数据覆盖升级。
+            signingConfig signingConfigs.debug
+        }
         uiPreview {
             initWith debug
             applicationIdSuffix ".uipreview"
@@ -59,6 +70,33 @@ android {
         }
     }
 
+    packaging {
+        resources {
+            excludes += [
+                "DebugProbesKt.bin",
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1",
+                "META-INF/*.kotlin_module",
+                "META-INF/*.version",
+                "kotlin/**/*.kotlin_builtins",
+                "kotlin/**/*.kotlin_metadata",
+            ]
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        compose true
+    }
+
     testOptions {
         unitTests.returnDefaultValues = true
     }
@@ -66,5 +104,20 @@ android {
 }
 
 dependencies {
+    def composeBom = platform("androidx.compose:compose-bom:2025.02.00")
+    implementation composeBom
+
+    implementation "androidx.activity:activity-compose:1.10.1"
+    implementation "androidx.compose.ui:ui"
+    implementation "androidx.compose.ui:ui-graphics"
+    implementation "androidx.compose.material3:material3"
+    implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0"
+    implementation project(":gkd-selector")
+
+    debugImplementation "androidx.compose.ui:ui-tooling"
+    debugImplementation "androidx.compose.ui:ui-tooling-preview"
+
     testImplementation "junit:junit:4.13.2"
+    testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0"
 }

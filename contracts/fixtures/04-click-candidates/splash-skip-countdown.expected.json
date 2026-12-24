@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "pickedNodeId": 4,
+    "clickableAncestorId": 1,
+    "candidateCount": 7,
+    "topCandidates": [
+      {
+        "rank": 1,
+        "strategyName": "adContainerSkipFallback",
+        "matches": [
+          "FrameLayout[id=\"com.demo.splash:id/splash_ad_layout\"] TextView[text^=\"跳过\"][text.length<10][width<=500][height<=300][visibleToUser=true]"
+        ],
+        "riskLevel": "low",
+        "finalScore": 88,
+        "rankPenalty": 0,
+        "validationStatus": "satisfied",
+        "hitCount": 1,
+        "clickNodeIds": [
+          4
+        ],
+        "supportNodeIds": [
+          1
+        ]
+      },
+      {
+        "rank": 2,
+        "strategyName": "ambiguousTargetNarrowing",
+        "matches": [
+          "TextView[text=\"点击跳转至详情页或第三方应用\"] - TextView[text^=\"跳过\"][text.length<10][width<=500][height<=300][visibleToUser=true]"
+        ],
+        "riskLevel": "low",
+        "finalScore": 88,
+        "rankPenalty": 0,
+        "validationStatus": "satisfied",
+        "hitCount": 1,
+        "clickNodeIds": [
+          4
+        ],
+        "supportNodeIds": [
+          5
+        ]
+      },
+      {
+        "rank": 3,
+        "strategyName": "ambiguousTargetNarrowing",
+        "matches": [
+          "TextView[text=\"点击跳转至详情页或第三方应用\"] - TextView[visibleToUser=true][childCount=0]"
+        ],
+        "riskLevel": "low",
+        "finalScore": 88,
+        "rankPenalty": 0,
+        "validationStatus": "satisfied",
+        "hitCount": 1,
+        "clickNodeIds": [
+          4
+        ],
+        "supportNodeIds": [
+          5
+        ]
+      },
+      {
+        "rank": 4,
+        "strategyName": "ambiguousTargetNarrowing",
+        "matches": [
+          "WebView[childCount=4][visibleToUser=true] > @TextView[text^=\"跳过\"][text.length<10][width<=500][height<=300][visibleToUser=true]"
+        ],
+        "riskLevel": "low",
+        "finalScore": 88,
+        "rankPenalty": 0,
+        "validationStatus": "satisfied",
+        "hitCount": 1,
+        "clickNodeIds": [
+          4
+        ],
+        "supportNodeIds": [
+          3
+        ]
+      },
+      {
+        "rank": 5,
+        "strategyName": "textSkipGuarded",
+        "matches": [
+          "[text^=\"跳过\"][text.length<10][width<=500][height<=300][visibleToUser=true]"
+        ],
+        "riskLevel": "medium",
+        "finalScore": 80,
+        "rankPenalty": 25,
+        "validationStatus": "satisfied",
+        "hitCount": 2,
+        "clickNodeIds": [
+          2,
+          4
+        ],
+        "supportNodeIds": []
+      },
+      {
+        "rank": 6,
+        "strategyName": "stableResourceSemantic",
+        "matches": [
+          "[vid=\"tv_ad_skip\"][text^=\"跳过\"][visibleToUser=true]"
+        ],
+        "riskLevel": "low",
+        "finalScore": 100,
+        "rankPenalty": 25,
+        "validationStatus": "satisfied",
+        "hitCount": 1,
+        "clickNodeIds": [
+          2
+        ],
+        "supportNodeIds": []
+      }
+    ],
+    "ruleDraft": {
+      "id": "com.demo.splash",
+      "name": "Demo Splash",
+      "groups": [
+        {
+          "key": 0,
+          "name": "全屏广告",
+          "matchTime": 10000,
+          "actionMaximum": 3,
+          "actionCd": 1000,
+          "forcedTime": 10000,
+          "matchRoot": true,
+          "resetMatch": "app",
+          "rules": [
+            {
+              "key": 0,
+              "matches": [
+                "FrameLayout[id=\"com.demo.splash:id/splash_ad_layout\"] TextView[text^=\"跳过\"][text.length<10][width<=500][height<=300][visibleToUser=true]"
+              ],
+              "name": "点击 WebView 广告右上角跳过",
+              "activityIds": [
+                "com.demo.splash.ui.SplashActivity"
+              ],
+              "action": "clickCenter",
+              "actionDelay": 2500
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

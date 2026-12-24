@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "results": [
+      {
+        "id": "random-only",
+        "expression": "random",
+        "compileOk": true,
+        "evalOk": true,
+        "value": 0.5
+      },
+      {
+        "id": "all-nine-variables-sum",
+        "expression": "left + top + right + bottom + width + height + screenWidth + screenHeight + random",
+        "compileOk": true,
+        "evalOk": true,
+        "value": 6880.5
+      },
+      {
+        "id": "random-centered-x",
+        "expression": "screenWidth * (0.3 + random * 0.4)",
+        "compileOk": true,
+        "evalOk": true,
+        "value": 540
+      },
+      {
+        "id": "node-top-plus-random-height",
+        "expression": "top + height * random",
+        "compileOk": true,
+        "evalOk": true,
+        "value": 600
+      },
+      {
+        "id": "unary-and-precedence",
+        "expression": "-(left - right) + width / 2 - height % 300",
+        "compileOk": true,
+        "evalOk": true,
+        "value": 700
+      },
+      {
+        "id": "division-by-zero",
+        "expression": "width / 0",
+        "compileOk": true,
+        "evalOk": false,
+        "errorCode": "division-by-zero"
+      },
+      {
+        "id": "invalid-caret-operator",
+        "expression": "screenWidth ^ 2",
+        "compileOk": false
+      }
+    ]
+  }
+}

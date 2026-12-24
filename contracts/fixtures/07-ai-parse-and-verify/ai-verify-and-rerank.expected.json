@@ -1,0 +1,698 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "pickedNodeId": 2,
+    "verifications": [
+      {
+        "candidateId": "candidate-wrong-target",
+        "title": "测试版 A",
+        "status": "fail",
+        "allRulesPass": false,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "[text=\"下一页\"]"
+            ],
+            "status": "fail",
+            "hitCount": 1,
+            "hitNodeIds": [
+              5
+            ],
+            "extraNodeIds": [
+              5
+            ],
+            "hitPickedNode": false,
+            "failureCodes": [
+              "wrong_target"
+            ],
+            "diagnostics": [
+              "selector 命中了 #5 TextView \"下一页\"，但用户选的是 #2 ImageView \"关闭弹窗\"。"
+            ]
+          }
+        ],
+        "matchedNodeIds": [
+          5
+        ],
+        "extraNodeIds": [
+          5
+        ],
+        "hitPickedNode": false,
+        "failureCodes": [
+          "wrong_target"
+        ],
+        "diagnostics": [
+          "selector 命中了 #5 TextView \"下一页\"，但用户选的是 #2 ImageView \"关闭弹窗\"。",
+          "第 1 组第 1 条规则存在高危失败（wrong_target），整候选判为不通过。"
+        ]
+      },
+      {
+        "candidateId": "candidate-zero-hit",
+        "title": "测试版 B",
+        "status": "fail",
+        "allRulesPass": false,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "[text=\"不存在按钮\"]"
+            ],
+            "status": "fail",
+            "hitCount": 0,
+            "hitNodeIds": [],
+            "extraNodeIds": [],
+            "hitPickedNode": false,
+            "failureCodes": [
+              "zero_hit"
+            ],
+            "diagnostics": [
+              "末项点击目标未命中"
+            ]
+          }
+        ],
+        "matchedNodeIds": [],
+        "extraNodeIds": [],
+        "hitPickedNode": false,
+        "failureCodes": [
+          "zero_hit"
+        ],
+        "diagnostics": [
+          "末项点击目标未命中"
+        ]
+      },
+      {
+        "candidateId": "candidate-hit",
+        "title": "测试版 C",
+        "status": "pass",
+        "allRulesPass": true,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "[vid=\"iv_popup_close\"]"
+            ],
+            "status": "pass",
+            "hitCount": 1,
+            "hitNodeIds": [
+              2
+            ],
+            "extraNodeIds": [],
+            "hitPickedNode": true,
+            "failureCodes": [],
+            "diagnostics": []
+          }
+        ],
+        "matchedNodeIds": [
+          2
+        ],
+        "extraNodeIds": [],
+        "hitPickedNode": true,
+        "failureCodes": [],
+        "diagnostics": []
+      },
+      {
+        "candidateId": "candidate-fastquery-repair",
+        "title": "测试版 D",
+        "status": "pass",
+        "allRulesPass": true,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "[desc=\"关闭弹窗\"]"
+            ],
+            "status": "pass",
+            "hitCount": 1,
+            "hitNodeIds": [
+              2
+            ],
+            "extraNodeIds": [],
+            "hitPickedNode": true,
+            "failureCodes": [],
+            "diagnostics": []
+          }
+        ],
+        "matchedNodeIds": [
+          2
+        ],
+        "extraNodeIds": [],
+        "hitPickedNode": true,
+        "failureCodes": [],
+        "diagnostics": []
+      },
+      {
+        "candidateId": "candidate-invalid-selector",
+        "title": "测试版 E",
+        "status": "fail",
+        "allRulesPass": false,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "*(text 乱码垃圾字符串)"
+            ],
+            "status": "fail",
+            "hitCount": 0,
+            "hitNodeIds": [],
+            "extraNodeIds": [],
+            "hitPickedNode": false,
+            "failureCodes": [
+              "invalid_selector"
+            ],
+            "diagnostics": [
+              "必需条件不可解析：*(text 乱码垃圾字符串)"
+            ]
+          }
+        ],
+        "matchedNodeIds": [],
+        "extraNodeIds": [],
+        "hitPickedNode": false,
+        "failureCodes": [
+          "invalid_selector"
+        ],
+        "diagnostics": [
+          "必需条件不可解析：*(text 乱码垃圾字符串)",
+          "第 1 组第 1 条规则存在高危失败（invalid_selector），整候选判为不通过。"
+        ]
+      }
+    ],
+    "repairs": [
+      {
+        "candidateId": "candidate-wrong-target",
+        "repaired": false,
+        "changes": [],
+        "candidate": {
+          "id": "candidate-wrong-target",
+          "title": "测试版 A",
+          "summary": "误把下一页当作关闭按钮",
+          "risk": "会点错按钮",
+          "app": {
+            "id": "com.demo.ad",
+            "name": "Demo 广告",
+            "groups": [
+              {
+                "key": 0,
+                "name": "弹窗关闭",
+                "rules": [
+                  {
+                    "key": 0,
+                    "matches": [
+                      "[text=\"下一页\"]"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "candidateId": "candidate-zero-hit",
+        "repaired": false,
+        "changes": [],
+        "candidate": {
+          "id": "candidate-zero-hit",
+          "title": "测试版 B",
+          "summary": "引用了快照中不存在的文案",
+          "risk": "完全不触发",
+          "app": {
+            "id": "com.demo.ad",
+            "name": "Demo 广告",
+            "groups": [
+              {
+                "key": 0,
+                "name": "弹窗关闭",
+                "rules": [
+                  {
+                    "key": 0,
+                    "matches": [
+                      "[text=\"不存在按钮\"]"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "candidateId": "candidate-hit",
+        "repaired": false,
+        "changes": [],
+        "candidate": {
+          "id": "candidate-hit",
+          "title": "测试版 C",
+          "summary": "用稳定 vid 精确命中关闭弹窗图标",
+          "risk": "若同页复用该 vid 可能误触",
+          "app": {
+            "id": "com.demo.ad",
+            "name": "Demo 广告",
+            "groups": [
+              {
+                "key": 0,
+                "name": "弹窗关闭",
+                "rules": [
+                  {
+                    "key": 0,
+                    "matches": [
+                      "[vid=\"iv_popup_close\"]"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "candidateId": "candidate-fastquery-repair",
+        "repaired": true,
+        "changes": [
+          "选择器不满足官方 fastQuery 条件（缺少右端精确 id/vid/text），已将 fastQuery 纠正为 false"
+        ],
+        "candidate": {
+          "id": "candidate-fastquery-repair",
+          "title": "测试版 D",
+          "summary": "用弹窗文案定位关闭图标但误开 fastQuery (已自动纠偏: 选择器不满足官方 fastQuery 条件（缺少右端精确 id/vid/text），已将 fastQuery 纠正为 false)",
+          "risk": "依赖弹窗文案",
+          "app": {
+            "id": "com.demo.ad",
+            "name": "Demo 广告",
+            "groups": [
+              {
+                "key": 0,
+                "name": "弹窗关闭",
+                "fastQuery": false,
+                "rules": [
+                  {
+                    "key": 0,
+                    "matches": [
+                      "[desc=\"关闭弹窗\"]"
+                    ],
+                    "fastQuery": false
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "candidateId": "candidate-invalid-selector",
+        "repaired": false,
+        "changes": [],
+        "candidate": {
+          "id": "candidate-invalid-selector",
+          "title": "测试版 E",
+          "summary": "输出了无法解析的选择器语法",
+          "risk": "静态校验直接失败",
+          "app": {
+            "id": "com.demo.ad",
+            "name": "Demo 广告",
+            "groups": [
+              {
+                "key": 0,
+                "name": "弹窗关闭",
+                "rules": [
+                  {
+                    "key": 0,
+                    "matches": [
+                      "*(text 乱码垃圾字符串)"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "cases": [
+      {
+        "id": "all-candidates",
+        "reranked": {
+          "rankedCandidateIds": [
+            "candidate-hit",
+            "candidate-fastquery-repair",
+            "candidate-wrong-target",
+            "candidate-zero-hit",
+            "candidate-invalid-selector"
+          ],
+          "bestPassed": true,
+          "repairedCount": 1,
+          "verifications": [
+            {
+              "candidateId": "candidate-hit",
+              "title": "测试版 C",
+              "status": "pass",
+              "allRulesPass": true,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "[vid=\"iv_popup_close\"]"
+                  ],
+                  "status": "pass",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    2
+                  ],
+                  "extraNodeIds": [],
+                  "hitPickedNode": true,
+                  "failureCodes": [],
+                  "diagnostics": []
+                }
+              ],
+              "matchedNodeIds": [
+                2
+              ],
+              "extraNodeIds": [],
+              "hitPickedNode": true,
+              "failureCodes": [],
+              "diagnostics": []
+            },
+            {
+              "candidateId": "candidate-fastquery-repair",
+              "title": "测试版 D",
+              "status": "pass",
+              "allRulesPass": true,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "[desc=\"关闭弹窗\"]"
+                  ],
+                  "status": "pass",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    2
+                  ],
+                  "extraNodeIds": [],
+                  "hitPickedNode": true,
+                  "failureCodes": [],
+                  "diagnostics": []
+                }
+              ],
+              "matchedNodeIds": [
+                2
+              ],
+              "extraNodeIds": [],
+              "hitPickedNode": true,
+              "failureCodes": [],
+              "diagnostics": []
+            },
+            {
+              "candidateId": "candidate-wrong-target",
+              "title": "测试版 A",
+              "status": "fail",
+              "allRulesPass": false,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "[text=\"下一页\"]"
+                  ],
+                  "status": "fail",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    5
+                  ],
+                  "extraNodeIds": [
+                    5
+                  ],
+                  "hitPickedNode": false,
+                  "failureCodes": [
+                    "wrong_target"
+                  ],
+                  "diagnostics": [
+                    "selector 命中了 #5 TextView \"下一页\"，但用户选的是 #2 ImageView \"关闭弹窗\"。"
+                  ]
+                }
+              ],
+              "matchedNodeIds": [
+                5
+              ],
+              "extraNodeIds": [
+                5
+              ],
+              "hitPickedNode": false,
+              "failureCodes": [
+                "wrong_target"
+              ],
+              "diagnostics": [
+                "selector 命中了 #5 TextView \"下一页\"，但用户选的是 #2 ImageView \"关闭弹窗\"。",
+                "第 1 组第 1 条规则存在高危失败（wrong_target），整候选判为不通过。"
+              ]
+            },
+            {
+              "candidateId": "candidate-zero-hit",
+              "title": "测试版 B",
+              "status": "fail",
+              "allRulesPass": false,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "[text=\"不存在按钮\"]"
+                  ],
+                  "status": "fail",
+                  "hitCount": 0,
+                  "hitNodeIds": [],
+                  "extraNodeIds": [],
+                  "hitPickedNode": false,
+                  "failureCodes": [
+                    "zero_hit"
+                  ],
+                  "diagnostics": [
+                    "末项点击目标未命中"
+                  ]
+                }
+              ],
+              "matchedNodeIds": [],
+              "extraNodeIds": [],
+              "hitPickedNode": false,
+              "failureCodes": [
+                "zero_hit"
+              ],
+              "diagnostics": [
+                "末项点击目标未命中"
+              ]
+            },
+            {
+              "candidateId": "candidate-invalid-selector",
+              "title": "测试版 E",
+              "status": "fail",
+              "allRulesPass": false,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "*(text 乱码垃圾字符串)"
+                  ],
+                  "status": "fail",
+                  "hitCount": 0,
+                  "hitNodeIds": [],
+                  "extraNodeIds": [],
+                  "hitPickedNode": false,
+                  "failureCodes": [
+                    "invalid_selector"
+                  ],
+                  "diagnostics": [
+                    "必需条件不可解析：*(text 乱码垃圾字符串)"
+                  ]
+                }
+              ],
+              "matchedNodeIds": [],
+              "extraNodeIds": [],
+              "hitPickedNode": false,
+              "failureCodes": [
+                "invalid_selector"
+              ],
+              "diagnostics": [
+                "必需条件不可解析：*(text 乱码垃圾字符串)",
+                "第 1 组第 1 条规则存在高危失败（invalid_selector），整候选判为不通过。"
+              ]
+            }
+          ]
+        },
+        "assessment": {
+          "needsRepair": false,
+          "reasons": []
+        }
+      },
+      {
+        "id": "fastquery-only",
+        "reranked": {
+          "rankedCandidateIds": [
+            "candidate-fastquery-repair"
+          ],
+          "bestPassed": true,
+          "repairedCount": 1,
+          "verifications": [
+            {
+              "candidateId": "candidate-fastquery-repair",
+              "title": "测试版 D",
+              "status": "pass",
+              "allRulesPass": true,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "[desc=\"关闭弹窗\"]"
+                  ],
+                  "status": "pass",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    2
+                  ],
+                  "extraNodeIds": [],
+                  "hitPickedNode": true,
+                  "failureCodes": [],
+                  "diagnostics": []
+                }
+              ],
+              "matchedNodeIds": [
+                2
+              ],
+              "extraNodeIds": [],
+              "hitPickedNode": true,
+              "failureCodes": [],
+              "diagnostics": []
+            }
+          ]
+        },
+        "assessment": {
+          "needsRepair": false,
+          "reasons": []
+        }
+      },
+      {
+        "id": "wrong-target-only",
+        "reranked": {
+          "rankedCandidateIds": [
+            "candidate-wrong-target"
+          ],
+          "bestPassed": false,
+          "repairedCount": 0,
+          "verifications": [
+            {
+              "candidateId": "candidate-wrong-target",
+              "title": "测试版 A",
+              "status": "fail",
+              "allRulesPass": false,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "[text=\"下一页\"]"
+                  ],
+                  "status": "fail",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    5
+                  ],
+                  "extraNodeIds": [
+                    5
+                  ],
+                  "hitPickedNode": false,
+                  "failureCodes": [
+                    "wrong_target"
+                  ],
+                  "diagnostics": [
+                    "selector 命中了 #5 TextView \"下一页\"，但用户选的是 #2 ImageView \"关闭弹窗\"。"
+                  ]
+                }
+              ],
+              "matchedNodeIds": [
+                5
+              ],
+              "extraNodeIds": [
+                5
+              ],
+              "hitPickedNode": false,
+              "failureCodes": [
+                "wrong_target"
+              ],
+              "diagnostics": [
+                "selector 命中了 #5 TextView \"下一页\"，但用户选的是 #2 ImageView \"关闭弹窗\"。",
+                "第 1 组第 1 条规则存在高危失败（wrong_target），整候选判为不通过。"
+              ]
+            }
+          ]
+        },
+        "assessment": {
+          "needsRepair": true,
+          "reasons": [
+            "候选未命中用户选中的目标节点（错靶）"
+          ]
+        }
+      },
+      {
+        "id": "invalid-selector-only",
+        "reranked": {
+          "rankedCandidateIds": [
+            "candidate-invalid-selector"
+          ],
+          "bestPassed": false,
+          "repairedCount": 0,
+          "verifications": [
+            {
+              "candidateId": "candidate-invalid-selector",
+              "title": "测试版 E",
+              "status": "fail",
+              "allRulesPass": false,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "*(text 乱码垃圾字符串)"
+                  ],
+                  "status": "fail",
+                  "hitCount": 0,
+                  "hitNodeIds": [],
+                  "extraNodeIds": [],
+                  "hitPickedNode": false,
+                  "failureCodes": [
+                    "invalid_selector"
+                  ],
+                  "diagnostics": [
+                    "必需条件不可解析：*(text 乱码垃圾字符串)"
+                  ]
+                }
+              ],
+              "matchedNodeIds": [],
+              "extraNodeIds": [],
+              "hitPickedNode": false,
+              "failureCodes": [
+                "invalid_selector"
+              ],
+              "diagnostics": [
+                "必需条件不可解析：*(text 乱码垃圾字符串)",
+                "第 1 组第 1 条规则存在高危失败（invalid_selector），整候选判为不通过。"
+              ]
+            }
+          ]
+        },
+        "assessment": {
+          "needsRepair": true,
+          "reasons": [
+            "候选选择器语法无法解析"
+          ]
+        }
+      }
+    ]
+  }
+}

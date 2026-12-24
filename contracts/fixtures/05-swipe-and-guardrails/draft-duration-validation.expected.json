@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "results": [
+      {
+        "id": "valid-integer-string",
+        "ok": true,
+        "swipeArg": {
+          "start": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.72"
+          },
+          "end": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.28"
+          },
+          "duration": 280
+        }
+      },
+      {
+        "id": "duration-zero",
+        "ok": false,
+        "errorFields": [
+          "duration"
+        ],
+        "errors": {
+          "duration": "duration 必须是正整数（毫秒）"
+        }
+      },
+      {
+        "id": "duration-negative",
+        "ok": false,
+        "errorFields": [
+          "duration"
+        ],
+        "errors": {
+          "duration": "duration 必须是正整数（毫秒）"
+        }
+      },
+      {
+        "id": "duration-decimal-number",
+        "ok": false,
+        "errorFields": [
+          "duration"
+        ],
+        "errors": {
+          "duration": "duration 必须是正整数（毫秒）"
+        }
+      },
+      {
+        "id": "duration-decimal-string",
+        "ok": false,
+        "errorFields": [
+          "duration"
+        ],
+        "errors": {
+          "duration": "duration 必须是纯正整数字符串（毫秒）"
+        }
+      },
+      {
+        "id": "null-position-keys-dropped",
+        "ok": true,
+        "swipeArg": {
+          "start": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.8"
+          },
+          "end": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.2"
+          },
+          "duration": 250
+        }
+      }
+    ]
+  }
+}

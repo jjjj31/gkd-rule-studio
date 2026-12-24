@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "operation": "snapshot-normalize",
+  "sourceName": "contracts/desktop-null-activity",
+  "rawSnapshot": {
+    "id": 102,
+    "appId": "com.android.launcher",
+    "activityId": null,
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.android.launcher",
+      "name": "系统桌面",
+      "isSystem": true
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 4,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.ImageView",
+          "desc": "打开时钟",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 100,
+          "top": 200,
+          "right": 300,
+          "bottom": 400,
+          "width": 200,
+          "height": 200,
+          "childCount": 0,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "时钟",
+          "visibleToUser": true,
+          "left": 100,
+          "top": 420,
+          "right": 300,
+          "bottom": 480,
+          "width": 200,
+          "height": 60,
+          "childCount": 0,
+          "index": 1,
+          "depth": 1
+        }
+      },
+      {
+        "id": 3,
+        "pid": 0,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.ImageView",
+          "desc": "打开设置",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 500,
+          "top": 200,
+          "right": 700,
+          "bottom": 400,
+          "width": 200,
+          "height": 200,
+          "childCount": 0,
+          "index": 2,
+          "depth": 1
+        }
+      },
+      {
+        "id": 4,
+        "pid": 0,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "设置",
+          "visibleToUser": true,
+          "left": 500,
+          "top": 420,
+          "right": 700,
+          "bottom": 480,
+          "width": 200,
+          "height": 60,
+          "childCount": 0,
+          "index": 3,
+          "depth": 1
+        }
+      }
+    ]
+  }
+}
