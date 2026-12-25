@@ -1,0 +1,1323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PROTOTYPE — 点击偏移（position）原生 Compose 交互原型（A / B / C / D 定稿版）</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--background, #f8fafc);
+    color: var(--foreground, #0f172a);
+    font-family: var(--font-sans, "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .proto-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border-radius: var(--radius, 10px);
+    background: var(--muted, #eef2f7);
+    border: 1px dashed var(--border, #cbd5e1);
+  }
+  .proto-toolbar-left { display: flex; flex-direction: column; gap: 2px; }
+  .proto-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--primary, #2563eb);
+  }
+  .proto-sub { font-size: 12px; color: var(--muted-foreground, #475569); }
+  .proto-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+  .pill-btn {
+    border: 1px solid var(--border, #cbd5e1);
+    background: var(--card, #ffffff);
+    color: var(--card-foreground, #0f172a);
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  .pill-btn:hover { background: var(--accent, #e2e8f0); color: var(--accent-foreground, #0f172a); }
+  .pill-btn.active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb);
+  }
+
+  .variant-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    border-radius: var(--radius, 10px);
+    background: var(--card, #ffffff);
+    color: var(--card-foreground, #0f172a);
+    border: 1px solid var(--border, #cbd5e1);
+  }
+  .variant-name { font-weight: 700; font-size: 14px; }
+  .variant-desc { font-size: 12px; color: var(--muted-foreground, #475569); margin-top: 2px; }
+  .variant-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    background: var(--muted, #f1f5f9);
+    padding: 3px;
+    border-radius: 999px;
+    border: 1px solid var(--border, #cbd5e1);
+  }
+  .vtab {
+    border: none;
+    background: transparent;
+    color: var(--muted-foreground, #475569);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .vtab.active { background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff); }
+  .vtab.winner.active { background: #16a34a; color: #ffffff; }
+
+  .main-grid {
+    display: grid;
+    grid-template-columns: minmax(310px, 372px) minmax(260px, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  @media (max-width: 740px) { .main-grid { grid-template-columns: 1fr; } }
+
+  .phone-mockup {
+    position: relative;
+    background: #10131a;
+    color: #e6edf7;
+    border-radius: 22px;
+    padding: 16px 12px 14px;
+    border: 1px solid #262f40;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow: hidden;
+  }
+  .app-stage-card {
+    background: #171c26;
+    border: 1px solid #273142;
+    border-radius: 16px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .meta-row { display: flex; align-items: center; gap: 6px; }
+  .icon-circle {
+    width: 28px; height: 28px; border-radius: 999px;
+    background: #222a38; border: 1px solid #323e54; color: #dbe6f6;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; flex: 0 0 auto;
+  }
+  .app-title-text {
+    font-size: 13px; font-weight: 700; color: #f1f5f9;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    flex: 1; min-width: 0;
+  }
+  .meta-chip {
+    font-size: 11px; padding: 3px 8px; border-radius: 999px;
+    background: #222a38; border: 1px solid #334057; color: #cbd5e1; white-space: nowrap;
+  }
+  .seg-mini {
+    display: inline-flex; background: #111620; border: 1px solid #2a3447;
+    border-radius: 999px; padding: 2px; gap: 2px;
+  }
+  .seg-mini span { font-size: 10.5px; padding: 2px 7px; border-radius: 999px; color: #8b9bb4; }
+  .seg-mini span.on { background: #283347; color: #f8fafc; font-weight: 600; }
+
+  .mode-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .app-seg {
+    display: inline-flex; background: #111620; border: 1px solid #2b3549;
+    border-radius: 10px; padding: 2px; gap: 2px;
+  }
+  .app-seg button {
+    border: none; background: transparent; color: #94a3b8;
+    padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+    cursor: pointer; white-space: nowrap;
+  }
+  .app-seg button.active { background: #2563eb; color: #ffffff; }
+  .activity-caption {
+    font-size: 11px; color: #8b9bb4;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    min-width: 0; text-align: right;
+  }
+
+  .canvas-stage {
+    position: relative;
+    width: 100%;
+    border-radius: 14px;
+    background: #0d1117;
+    border: 1px solid #2a3447;
+    overflow: hidden;
+    user-select: none;
+    touch-action: none;
+  }
+  .canvas-stage canvas { display: block; width: 100%; height: auto; cursor: crosshair; }
+  .canvas-legend {
+    position: absolute; left: 8px; bottom: 8px;
+    display: flex; gap: 5px; flex-wrap: wrap; pointer-events: none;
+  }
+  .legend-pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.84);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    color: #e2e8f0; font-size: 10px;
+  }
+  .dot { width: 6px; height: 6px; border-radius: 999px; display: inline-block; }
+  .dot-blue { background: #3b82f6; }
+  .dot-green { background: #22c55e; }
+  .dot-rose { background: #f43f5e; }
+
+  .canvas-float-bar {
+    position: absolute; right: 8px; bottom: 8px;
+    display: inline-flex; gap: 4px; padding: 3px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(148, 163, 184, 0.36);
+    backdrop-filter: blur(4px);
+  }
+  .float-pill {
+    border: none; background: transparent; color: #cbd5e1;
+    font-size: 11px; font-weight: 600; padding: 4px 9px;
+    border-radius: 999px; cursor: pointer;
+  }
+  .float-pill.active-anchor { background: #2563eb; color: #fff; }
+  .float-pill.active-offset { background: #e11d48; color: #fff; }
+
+  .context-nudge {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 7px 9px; border-radius: 10px;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.42);
+    color: #fde68a; font-size: 11.5px;
+  }
+  .nudge-btn {
+    border: none; background: #f59e0b; color: #111827;
+    font-weight: 700; font-size: 11px; padding: 4px 9px;
+    border-radius: 8px; cursor: pointer; white-space: nowrap;
+  }
+
+  .ctrl-card {
+    background: #1d2432; border: 1px solid #2f3b52;
+    border-radius: 12px; padding: 8px 10px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .ctrl-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 6px; flex-wrap: wrap;
+  }
+  .ctrl-label {
+    font-size: 12px; font-weight: 600; color: #e2e8f0;
+    flex: 1; min-width: 100px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ctrl-label.armed { color: #60a5fa; }
+  .ctrl-label.armed-offset { color: #fb7185; }
+  .tonal-btn {
+    border: 1px solid #394865; background: #263145; color: #e2e8f0;
+    font-size: 11.5px; font-weight: 600; padding: 4px 8px;
+    border-radius: 8px; cursor: pointer; white-space: nowrap;
+  }
+  .tonal-btn:hover { background: #31405a; }
+  .tonal-btn.on { background: #2563eb; border-color: #3b82f6; color: #fff; }
+  .tonal-btn.danger {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(248, 113, 113, 0.4);
+    color: #fca5a5;
+  }
+  .nudge-pad { display: inline-flex; gap: 3px; }
+  .nudge-key {
+    width: 26px; height: 24px; padding: 0;
+    border: 1px solid #394865; background: #263145; color: #e2e8f0;
+    border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .nudge-key:hover { background: #33425d; }
+
+  .summary-pill {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 5px 8px; border-radius: 8px;
+    background: #141a24; border: 1px solid #293448;
+    font-size: 11.5px; color: #cbd5e1;
+  }
+  .mono { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace); }
+
+  .quick-anchor-row { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+  .quick-anchor-row .qa-lbl { font-size: 10.5px; color: #94a3b8; }
+  .qa-chip {
+    border: 1px solid #334155; background: #151c28; color: #cbd5e1;
+    font-size: 10.5px; padding: 2px 7px; border-radius: 999px; cursor: pointer;
+  }
+  .qa-chip.active {
+    border-color: #22c55e; background: rgba(34, 197, 94, 0.16);
+    color: #86efac; font-weight: 600;
+  }
+
+  .adv-box {
+    background: #131822; border: 1px solid #2a3447;
+    border-radius: 9px; padding: 8px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .adv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .adv-field { display: flex; flex-direction: column; gap: 3px; }
+  .adv-field label { font-size: 10.5px; color: #94a3b8; }
+  .adv-field input {
+    width: 100%; background: #1c2433; border: 1px solid #334155;
+    color: #f1f5f9; border-radius: 6px; padding: 4px 6px; font-size: 11px;
+  }
+
+  .sheet-backdrop {
+    position: absolute; inset: 0; background: rgba(2, 6, 23, 0.65);
+    display: flex; align-items: flex-end; z-index: 20;
+  }
+  .sheet-panel {
+    width: 100%; background: #18202d; border-top: 1px solid #334155;
+    border-radius: 18px 18px 0 0; padding: 12px 14px 16px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+
+  .tab-bar {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+    background: #171c26; border: 1px solid #273142; border-radius: 12px; padding: 4px;
+  }
+  .tab-item { text-align: center; font-size: 11px; color: #8b9bb4; padding: 5px 2px; border-radius: 8px; }
+  .tab-item.active { background: #253045; color: #f8fafc; font-weight: 600; }
+
+  .inspector-col { display: flex; flex-direction: column; gap: 10px; }
+  .state-card {
+    background: var(--card, #ffffff); color: var(--card-foreground, #0f172a);
+    border: 1px solid var(--border, #cbd5e1); border-radius: var(--radius, 10px);
+    padding: 14px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .state-title { font-size: 12.5px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .kv-list { display: grid; grid-template-columns: 98px 1fr; gap: 4px 8px; font-size: 12px; }
+  .kv-k { color: var(--muted-foreground, #64748b); }
+  .kv-v { font-weight: 600; word-break: break-word; }
+  .badge-tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .tag-ok { background: rgba(22, 163, 74, 0.15); color: #15803d; }
+  .tag-warn { background: rgba(245, 158, 11, 0.18); color: #b45309; }
+  .code-pre {
+    margin: 0; padding: 10px; border-radius: 8px;
+    background: #0f172a; color: #e2e8f0;
+    font-size: 11.5px; line-height: 1.45; overflow-x: auto;
+  }
+  .guide-list {
+    margin: 0; padding-left: 16px; font-size: 12px;
+    color: var(--muted-foreground, #475569);
+    display: flex; flex-direction: column; gap: 4px;
+  }
+
+  .proto-switcher-wrap { display: flex; justify-content: center; margin-top: 14px; padding-bottom: 4px; }
+  .proto-switcher {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 10px; border-radius: 999px;
+    background: #0f172a; color: #f8fafc;
+    border: 1px solid #334155; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
+    font-size: 12px;
+  }
+  .sw-arrow {
+    width: 26px; height: 26px; border-radius: 999px;
+    border: 1px solid #475569; background: #1e293b; color: #f8fafc;
+    cursor: pointer; font-weight: 700;
+  }
+  .sw-arrow:hover { background: #334155; }
+  .sw-label { font-weight: 600; padding: 0 4px; }
+  .sw-kbd { font-size: 10px; color: #94a3b8; background: #1e293b; padding: 2px 6px; border-radius: 6px; }
+</style>
+</head>
+<body>
+
+<div class="proto-toolbar">
+  <div class="proto-toolbar-left">
+    <div class="proto-badge">PROTOTYPE ARCHIVE · 点击偏移（position）原生 Compose 交互原型（默认展示定稿版 D）</div>
+    <div class="proto-sub">保留全部 4 套变体供回溯：A（点击内联）、B（顶栏三档）、C（悬浮胶囊）与最终胜出定稿 D（A+B+C 融合版）。</div>
+  </div>
+  <div class="proto-actions">
+    <button class="pill-btn active" id="sc-kuaishou" type="button">场景 1：快手弹窗（Issue #17）</button>
+    <button class="pill-btn" id="sc-splash" type="button">场景 2：全屏开屏贴边 ×</button>
+    <button class="pill-btn" id="btn-reset" type="button">重置场景</button>
+  </div>
+</div>
+
+<div class="variant-header">
+  <div>
+    <div class="variant-name" id="v-title"></div>
+    <div class="variant-desc" id="v-desc"></div>
+  </div>
+  <div class="variant-tabs" role="tablist">
+    <button class="vtab winner active" data-v="D" type="button">★ D · 定稿融合版</button>
+    <button class="vtab" data-v="A" type="button">A · 点击内联</button>
+    <button class="vtab" data-v="B" type="button">B · 顶栏三档</button>
+    <button class="vtab" data-v="C" type="button">C · 悬浮胶囊</button>
+  </div>
+</div>
+
+<div class="main-grid">
+  <div class="phone-mockup" id="phone-root">
+    <div class="app-stage-card">
+      <div class="meta-row">
+        <span class="icon-circle">‹</span>
+        <span class="app-title-text" id="app-title">快手极速版</span>
+        <span class="meta-chip">当前测试</span>
+        <span class="seg-mini"><span class="on">单步</span><span>多步</span></span>
+      </div>
+
+      <div class="mode-row">
+        <div class="app-seg" id="action-mode-seg"></div>
+        <div class="activity-caption mono" id="activity-caption">.NebulaActivity</div>
+      </div>
+
+      <div id="context-nudge-slot"></div>
+
+      <div class="canvas-stage" id="canvas-stage">
+        <canvas id="shot-canvas" width="360" height="520"></canvas>
+        <div class="canvas-legend" id="canvas-legend"></div>
+        <div id="canvas-float-slot"></div>
+      </div>
+
+      <div id="variant-controls-slot"></div>
+    </div>
+
+    <div class="tab-bar">
+      <div class="tab-item">场景</div>
+      <div class="tab-item active">候选</div>
+      <div class="tab-item">Prompt</div>
+      <div class="tab-item">AI</div>
+    </div>
+
+    <div id="sheet-slot"></div>
+  </div>
+
+  <div class="inspector-col">
+    <div class="state-card">
+      <div class="state-title">
+        <span>实时交互状态（明面透视）</span>
+        <span class="badge-tag tag-ok" id="status-badge">正常点击</span>
+      </div>
+      <div class="kv-list" id="state-kv"></div>
+    </div>
+
+    <div class="state-card">
+      <div class="state-title">
+        <span>ADR-0007 智能公式决策依据</span>
+        <span class="badge-tag tag-ok" id="formula-tag">按节点</span>
+      </div>
+      <div class="kv-list" id="formula-kv"></div>
+    </div>
+
+    <div class="state-card">
+      <div class="state-title">
+        <span>实时规则级产物（JSON5 预览）</span>
+        <span class="mono" style="font-size:11px;color:var(--muted-foreground,#64748b)">v1.13+ 严格契约</span>
+      </div>
+      <pre class="code-pre mono" id="json5-preview"></pre>
+    </div>
+
+    <div class="state-card">
+      <div class="state-title"><span>定稿 D 融合要点（已确认）</span></div>
+      <ol class="guide-list">
+        <li><strong>来自 A（零返工入口）</strong>：顶栏保持「点击 | 滑动」两档；命中大容器时给出情境一键转偏移，直接继承刚瞄准的 <code>(x, y)</code> 落点。</li>
+        <li><strong>来自 C（最大画布与单手切换）</strong>：开启偏移后画布右下角常驻 <code>◎ 改锚点 | ⊕ 定偏移点</code> 半透明悬浮胶囊，单手切换意图不挤压画布。</li>
+        <li><strong>来自 B（精准微调）</strong>：底部紧凑精调条提供 <code>← ↑ ↓ →</code>（±2px 像素微调）+ <code>按节点/按屏幕</code> 基准开关 + 折叠式高级表达式。</li>
+      </ol>
+    </div>
+  </div>
+</div>
+
+<div class="proto-switcher-wrap">
+  <div class="proto-switcher" role="navigation" aria-label="原型变体切换器">
+    <button class="sw-arrow" id="sw-prev" type="button" title="上一个变体">←</button>
+    <span class="sw-label" id="sw-label">★ D — 定稿融合版（A+B+C）</span>
+    <button class="sw-arrow" id="sw-next" type="button" title="下一个变体">→</button>
+    <span class="sw-kbd">← / →</span>
+  </div>
+</div>
+
+<script>
+(() => {
+  const VARIANTS = [
+    {
+      key: 'D',
+      short: '★ D — 定稿融合版（A 入口 + C 悬浮胶囊 + B 像素微调）',
+      title: '★ 定稿 D（胜出方案）：A 的点击内联与一键转偏移 + C 的画布悬浮双模式胶囊 + B 的 ±2px 微调条',
+      desc: '顶部分段保持「点击 | 滑动」两档；选点命中大容器一键转偏移保留落点，开启偏移后画布右下角一键切「改锚点 / 定偏移点」，底部紧凑条附 ±2px 微调、基准切换与可折叠高级表达式。'
+    },
+    {
+      key: 'A',
+      short: 'A — 点击内联开关 + 情境转偏移',
+      title: '变体 A：点击模式内联「点击偏移」+ 大容器情境一键转偏移',
+      desc: '顶部分段保持「点击 | 滑动」两档；通过底部按钮切换改选锚点。'
+    },
+    {
+      key: 'B',
+      short: 'B — 顶栏三档平级（点击 | 偏移 | 滑动）',
+      title: '变体 B：顶部分段扩为三档「点击 | 偏移 | 滑动」显性模式',
+      desc: '与滑动模式平级对称，底部展开完整 ClickPositionBar 与 ±2px 微调键。'
+    },
+    {
+      key: 'C',
+      short: 'C — 画布悬浮双模式胶囊 + 极薄公式条',
+      title: '变体 C：画布悬浮「选锚点 / 定落点」胶囊 + 底部极薄单行公式条',
+      desc: '画布内直接切换模式，基准切换与高级表达式收入底部半屏抽屉。'
+    }
+  ];
+
+  const SCENARIOS = {
+    kuaishou: {
+      id: 'kuaishou',
+      appName: '快手极速版',
+      appId: 'com.kuaishou.nebula',
+      activity: '.NebulaActivity',
+      screenWidth: 1080,
+      screenHeight: 2340,
+      nodes: [
+        {
+          id: 1, label: 'android.view.ViewGroup（全屏弹窗层）', shortLabel: '全屏 ViewGroup',
+          selector: '@ViewGroup >n [text="去微信邀请好友"][visibleToUser=true]',
+          clickable: false, isContainer: true, isFullscreen: true,
+          bounds: { left: 0, top: 0, right: 1080, bottom: 2340 }
+        },
+        {
+          id: 2, label: 'ViewGroup（弹窗卡片主体）', shortLabel: '弹窗卡片主体',
+          selector: '@ViewGroup[childCount=4] >2 [text="限时邀1位好友立得"][visibleToUser=true]',
+          clickable: false, isContainer: true, isFullscreen: false,
+          bounds: { left: 150, top: 770, right: 930, bottom: 1620 }
+        },
+        {
+          id: 3, label: 'TextView「限时邀1位好友立得」', shortLabel: '标题文字',
+          selector: '[text="限时邀1位好友立得"][visibleToUser=true]',
+          clickable: false, isContainer: false, isFullscreen: false,
+          bounds: { left: 225, top: 865, right: 855, bottom: 955 }
+        },
+        {
+          id: 4, label: 'Button「去微信邀请好友」', shortLabel: '去微信邀请好友',
+          selector: '[text="去微信邀请好友"][visibleToUser=true]',
+          clickable: true, isContainer: false, isFullscreen: false,
+          bounds: { left: 255, top: 1380, right: 825, bottom: 1515 }
+        }
+      ],
+      targetClose: { x: 966, y: 716, radius: 44 },
+      defaultPick: { x: 966, y: 716, nodeId: 1 }
+    },
+    splash: {
+      id: 'splash',
+      appName: '资讯阅读（开屏广告）',
+      appId: 'com.demo.reader',
+      activity: '.SplashAdActivity',
+      screenWidth: 1080,
+      screenHeight: 2340,
+      nodes: [
+        {
+          id: 11, label: 'FrameLayout[vid="ad_container"]（全屏）', shortLabel: '全屏 ad_container',
+          selector: '[vid="ad_container"][visibleToUser=true]',
+          clickable: true, isContainer: true, isFullscreen: true,
+          bounds: { left: 0, top: 0, right: 1080, bottom: 2340 }
+        },
+        {
+          id: 12, label: 'ViewGroup（底部广告信息条）', shortLabel: '底部信息条',
+          selector: '[vid="ad_footer_bar"][visibleToUser=true]',
+          clickable: false, isContainer: true, isFullscreen: false,
+          bounds: { left: 48, top: 1960, right: 1032, bottom: 2180 }
+        },
+        {
+          id: 13, label: 'TextView「广告」标签', shortLabel: '「广告」标签',
+          selector: '[text="广告"][visibleToUser=true]',
+          clickable: false, isContainer: false, isFullscreen: false,
+          bounds: { left: 82, top: 2028, right: 230, bottom: 2110 }
+        }
+      ],
+      targetClose: { x: 954, y: 174, radius: 44 },
+      bottomClose: { x: 540, y: 2248, radius: 42 },
+      defaultPick: { x: 954, y: 174, nodeId: 11 }
+    }
+  };
+
+  function getInitialVariant() {
+    try {
+      const p = new URLSearchParams(location.search).get('variant');
+      if (p && ['A', 'B', 'C', 'D'].includes(p.toUpperCase())) return p.toUpperCase();
+    } catch (_) {}
+    return 'D';
+  }
+
+  const state = {
+    variant: getInitialVariant(),
+    scenarioKey: 'kuaishou',
+    offsetEnabled: true,
+    canvasIntent: 'adjust_offset',
+    anchorNodeId: 2,
+    lastAimPoint: { x: 966, y: 716 },
+    offsetPixel: { x: 966, y: 716 },
+    coordAnchor: 'node',
+    customExpr: { hKey: 'right', hVal: '', vKey: 'top', vVal: '' },
+    advExpanded: false,
+    sheetOpen: false,
+    magnifier: null
+  };
+
+  function currentScenario() { return SCENARIOS[state.scenarioKey]; }
+  function currentAnchorNode() {
+    const sc = currentScenario();
+    return sc.nodes.find(n => n.id === state.anchorNodeId) || sc.nodes[0];
+  }
+
+  function formatRatio(num) {
+    const rounded = Math.round(num * 10000) / 10000;
+    if (Object.is(rounded, -0) || rounded === 0) return '0';
+    return String(rounded);
+  }
+
+  function computeAdr0007Position(sc, node, px, py, coordAnchor) {
+    const sw = sc.screenWidth;
+    const sh = sc.screenHeight;
+    const b = node.bounds;
+    const w = b.right - b.left;
+    const h = b.bottom - b.top;
+
+    if (coordAnchor === 'screen') {
+      const rx = formatRatio(px / sw);
+      const ry = formatRatio(py / sh);
+      return {
+        position: { x: `screenWidth * ${rx}`, y: `screenHeight * ${ry}` },
+        hKey: 'x', hVal: `screenWidth * ${rx}`,
+        vKey: 'y', vVal: `screenHeight * ${ry}`,
+        summary: `按屏幕 · 横 ${(px / sw * 100).toFixed(1)}%, 纵 ${(py / sh * 100).toFixed(1)}%`,
+        reason: '已切至「按屏幕定位」，适合无几何关联的固定屏幕位（分屏/小窗下易偏）',
+        outsideNode: false, stretchVertical: false, highMultiplier: false,
+        outOfScreen: px < 0 || px > sw || py < 0 || py > sh
+      };
+    }
+
+    if (w <= 0 || h <= 0) {
+      return {
+        position: {}, hKey: 'left', hVal: '', vKey: 'top', vVal: '',
+        summary: '退化锚点（宽或高为 0），不可按节点计算',
+        reason: 'ADR-0007 零宽/零高除零硬拦截',
+        outsideNode: false, stretchVertical: false, highMultiplier: false, outOfScreen: true
+      };
+    }
+
+    const cx = b.left + w / 2;
+    const cy = b.top + h / 2;
+    const useLeft = px <= cx;
+    const useTop = py <= cy;
+    const hKey = useLeft ? 'left' : 'right';
+    const vKey = useTop ? 'top' : 'bottom';
+    const hDist = useLeft ? (px - b.left) : (b.right - px);
+    const vDist = useTop ? (py - b.top) : (b.bottom - py);
+
+    const isStretchContainer = (h >= sh * 0.65) || (h / w >= 1.4);
+    const nearVerticalEdge = vDist <= 0.35 * h;
+    const useWidthForVertical = isStretchContainer && nearVerticalEdge;
+
+    const hRatio = hDist / w;
+    const vBase = useWidthForVertical ? w : h;
+    const vBaseName = useWidthForVertical ? 'width' : 'height';
+    const vRatio = vDist / vBase;
+
+    const hExpr = hRatio < 0 ? `-width * ${formatRatio(Math.abs(hRatio))}` : `width * ${formatRatio(hRatio)}`;
+    const vExpr = vRatio < 0 ? `-${vBaseName} * ${formatRatio(Math.abs(vRatio))}` : `${vBaseName} * ${formatRatio(vRatio)}`;
+
+    const pos = {};
+    pos[hKey] = hExpr;
+    pos[vKey] = vExpr;
+
+    const outsideNode = px < b.left || px > b.right || py < b.top || py > b.bottom;
+    const highMultiplier = Math.abs(hRatio) > 1.5 || Math.abs(vRatio) > 1.5;
+    const hWord = useLeft ? (hRatio < 0 ? `左外 ${Math.abs(hRatio * 100).toFixed(1)}%` : `距左 ${(hRatio * 100).toFixed(1)}%`)
+                          : (hRatio < 0 ? `右外 ${Math.abs(hRatio * 100).toFixed(1)}%` : `距右 ${(hRatio * 100).toFixed(1)}%`);
+    const vWord = useTop ? (vRatio < 0 ? `上外 ${Math.abs(vRatio * 100).toFixed(1)}%` : `距顶 ${(vRatio * 100).toFixed(1)}%`)
+                         : (vRatio < 0 ? `下外 ${Math.abs(vRatio * 100).toFixed(1)}%` : `距底 ${(vRatio * 100).toFixed(1)}%`);
+
+    let reason = `横轴靠${useLeft ? '左' : '右'}取 ${hKey}，纵轴靠${useTop ? '上' : '下'}取 ${vKey}；`;
+    reason += useWidthForVertical
+      ? `锚点属拉伸型竖容器且落点贴近${useTop ? '顶' : '底'}缘，纵轴自动用 width * k 抗全面屏拉伸。`
+      : `锚点为卡片/局部元素或落点在垂直中段，纵轴用 height * k。`;
+
+    return {
+      position: pos, hKey, hVal: hExpr, vKey, vVal: vExpr,
+      summary: `按节点 · ${hWord}, ${vWord}`,
+      reason, outsideNode, stretchVertical: useWidthForVertical, highMultiplier,
+      outOfScreen: px < 0 || px > sw || py < 0 || py > sh
+    };
+  }
+
+  function getActivePositionCalc() {
+    if (!state.offsetEnabled || !state.offsetPixel) return null;
+    const sc = currentScenario();
+    const node = currentAnchorNode();
+    if (state.coordAnchor === 'custom') {
+      const pos = {};
+      pos[state.customExpr.hKey] = state.customExpr.hVal;
+      pos[state.customExpr.vKey] = state.customExpr.vVal;
+      return {
+        position: pos, hKey: state.customExpr.hKey, hVal: state.customExpr.hVal,
+        vKey: state.customExpr.vKey, vVal: state.customExpr.vVal,
+        summary: `自定义 · ${state.customExpr.hKey}=${state.customExpr.hVal}, ${state.customExpr.vKey}=${state.customExpr.vVal}`,
+        reason: '用户手动编辑自定义表达式（标记 custom；拖动放大镜微调后自动转回标准公式）',
+        outsideNode: false, stretchVertical: false, highMultiplier: false, outOfScreen: false
+      };
+    }
+    return computeAdr0007Position(sc, node, state.offsetPixel.x, state.offsetPixel.y, state.coordAnchor);
+  }
+
+  function pickSmallestNodeAt(sc, sx, sy) {
+    let best = sc.nodes[0], bestArea = Infinity;
+    for (const n of sc.nodes) {
+      const b = n.bounds;
+      if (sx >= b.left && sx <= b.right && sy >= b.top && sy <= b.bottom) {
+        const area = (b.right - b.left) * (b.bottom - b.top);
+        if (area < bestArea) { bestArea = area; best = n; }
+      }
+    }
+    return best;
+  }
+
+  const offscreen = document.createElement('canvas');
+  const octx = offscreen.getContext('2d');
+
+  function renderScenarioBitmap(sc) {
+    const W = 540, H = 1170;
+    if (offscreen.width !== W || offscreen.height !== H) { offscreen.width = W; offscreen.height = H; }
+    const sx = W / sc.screenWidth, sy = H / sc.screenHeight;
+    octx.clearRect(0, 0, W, H);
+
+    if (sc.id === 'kuaishou') {
+      const bg = octx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#3a2248'); bg.addColorStop(0.45, '#1e2130'); bg.addColorStop(1, '#141722');
+      octx.fillStyle = bg; octx.fillRect(0, 0, W, H);
+
+      octx.fillStyle = 'rgba(255,255,255,0.65)'; octx.font = 'bold 16px sans-serif';
+      octx.fillText('20:39', 24, 34); octx.fillText('5G  68%', W - 96, 34);
+
+      octx.fillStyle = 'rgba(255,255,255,0.07)';
+      roundRect(octx, 22, 90, W - 44, 150, 16); octx.fill();
+      octx.fillStyle = 'rgba(255,255,255,0.22)'; octx.font = 'bold 20px sans-serif';
+      octx.fillText('< 任务中心   我的金币 19814', 40, 140);
+      octx.fillStyle = 'rgba(255,255,255,0.06)';
+      roundRect(octx, 22, 860, W - 44, 120, 16); octx.fill();
+      roundRect(octx, 22, 1000, W - 44, 120, 16); octx.fill();
+
+      octx.fillStyle = 'rgba(8, 10, 18, 0.52)'; octx.fillRect(0, 0, W, H);
+
+      const card = sc.nodes[1].bounds;
+      const cx = card.left * sx, cy = card.top * sy, cw = (card.right - card.left) * sx, ch = (card.bottom - card.top) * sy;
+      octx.fillStyle = '#fff5f7'; roundRect(octx, cx, cy, cw, ch, 26); octx.fill();
+      octx.fillStyle = '#ef4444'; octx.beginPath(); octx.arc(cx + cw / 2, cy + 6, 48, Math.PI, 0); octx.fill();
+      octx.fillStyle = '#facc15'; octx.beginPath(); octx.arc(cx + cw / 2, cy - 8, 16, 0, Math.PI * 2); octx.fill();
+
+      octx.fillStyle = '#dc2626'; octx.font = 'bold 26px sans-serif'; octx.textAlign = 'center';
+      octx.fillText('限时邀1位好友立得', cx + cw / 2, cy + 78);
+      octx.fillStyle = '#64748b'; octx.font = '15px sans-serif';
+      octx.fillText('距结束 23:07:34', cx + cw / 2, cy + 108);
+
+      ['14元', '4元', '0.01元'].forEach((txt, i) => {
+        const bx = cx + 22 + i * 118;
+        octx.fillStyle = '#ffe4e6'; roundRect(octx, bx, cy + 132, 106, 126, 14); octx.fill();
+        octx.fillStyle = '#e11d48'; octx.font = 'bold 24px sans-serif'; octx.fillText(txt, bx + 53, cy + 190);
+        octx.fillStyle = '#9f1239'; octx.font = '12px sans-serif';
+        octx.fillText(i === 0 ? '快手新用户' : i === 1 ? '30天未打开' : '今日未打开', bx + 53, cy + 226);
+      });
+
+      const btn = sc.nodes[3].bounds;
+      const gx = btn.left * sx, gy = btn.top * sy, gw = (btn.right - btn.left) * sx, gh = (btn.bottom - btn.top) * sy;
+      const gBtn = octx.createLinearGradient(gx, gy, gx + gw, gy);
+      gBtn.addColorStop(0, '#f59e0b'); gBtn.addColorStop(0.5, '#ef4444'); gBtn.addColorStop(1, '#ec4899');
+      octx.fillStyle = gBtn; roundRect(octx, gx, gy, gw, gh, 34); octx.fill();
+      octx.fillStyle = '#ffffff'; octx.font = 'bold 22px sans-serif';
+      octx.fillText('去微信邀请好友', gx + gw / 2, gy + gh / 2 + 8);
+      octx.textAlign = 'left';
+
+      drawCloseCircle(octx, sc.targetClose.x * sx, sc.targetClose.y * sy, 22);
+    } else {
+      const bg = octx.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, '#1e3a5f'); bg.addColorStop(0.55, '#0f2942'); bg.addColorStop(1, '#111827');
+      octx.fillStyle = bg; octx.fillRect(0, 0, W, H);
+
+      octx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      octx.beginPath(); octx.arc(W * 0.5, H * 0.42, 165, 0, Math.PI * 2); octx.fill();
+      octx.fillStyle = '#e0f2fe'; octx.textAlign = 'center'; octx.font = 'bold 34px sans-serif';
+      octx.fillText('全屏自绘开屏广告', W / 2, H * 0.40);
+      octx.fillStyle = '#93c5fd'; octx.font = '18px sans-serif';
+      octx.fillText('右上角「×」与底部「×」均无独立节点', W / 2, H * 0.445);
+      octx.textAlign = 'left';
+
+      drawCloseCircle(octx, sc.targetClose.x * sx, sc.targetClose.y * sy, 22);
+      drawCloseCircle(octx, sc.bottomClose.x * sx, sc.bottomClose.y * sy, 20);
+
+      const fb = sc.nodes[1].bounds;
+      octx.fillStyle = 'rgba(255,255,255,0.12)';
+      roundRect(octx, fb.left * sx, fb.top * sy, (fb.right - fb.left) * sx, (fb.bottom - fb.top) * sy, 18); octx.fill();
+      const tag = sc.nodes[2].bounds;
+      octx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+      roundRect(octx, tag.left * sx, tag.top * sy, (tag.right - tag.left) * sx, (tag.bottom - tag.top) * sy, 8); octx.fill();
+      octx.fillStyle = '#e2e8f0'; octx.font = 'bold 16px sans-serif';
+      octx.fillText('广告', tag.left * sx + 20, tag.top * sy + 27);
+      octx.fillStyle = '#cbd5e1'; octx.font = '17px sans-serif';
+      octx.fillText('点击跳转第三方应用详情 ›', tag.right * sx + 18, tag.top * sy + 27);
+    }
+  }
+
+  function drawCloseCircle(ctx, x, y, r) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.48)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    const d = r * 0.42;
+    ctx.beginPath();
+    ctx.moveTo(x - d, y - d); ctx.lineTo(x + d, y + d);
+    ctx.moveTo(x + d, y - d); ctx.lineTo(x - d, y + d);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  const canvas = document.getElementById('shot-canvas');
+  const ctx = canvas.getContext('2d');
+
+  function getViewport(sc) {
+    const cw = canvas.width, ch = canvas.height, padY = 10;
+    const scale = Math.min((cw - 24) / sc.screenWidth, (ch - padY * 2) / sc.screenHeight);
+    const iw = sc.screenWidth * scale, ih = sc.screenHeight * scale;
+    return { cw, ch, scale, left: (cw - iw) / 2, top: (ch - ih) / 2, width: iw, height: ih };
+  }
+
+  function snapToCanvas(sc, vp, sx, sy) { return { x: vp.left + sx * vp.scale, y: vp.top + sy * vp.scale }; }
+  function canvasToSnap(sc, vp, cx, cy) {
+    const nx = Math.max(0, Math.min(1, (cx - vp.left) / vp.width));
+    const ny = Math.max(0, Math.min(1, (cy - vp.top) / vp.height));
+    return { x: Math.round(nx * sc.screenWidth), y: Math.round(ny * sc.screenHeight) };
+  }
+
+  function drawCanvas() {
+    const sc = currentScenario();
+    renderScenarioBitmap(sc);
+    const vp = getViewport(sc);
+    const anchor = currentAnchorNode();
+
+    ctx.clearRect(0, 0, vp.cw, vp.ch);
+    ctx.fillStyle = '#0b0f17';
+    ctx.fillRect(0, 0, vp.cw, vp.ch);
+
+    ctx.save();
+    roundRect(ctx, vp.left, vp.top, vp.width, vp.height, 10);
+    ctx.clip();
+    ctx.drawImage(offscreen, vp.left, vp.top, vp.width, vp.height);
+    ctx.restore();
+
+    const b = anchor.bounds;
+    const rLeft = vp.left + b.left * vp.scale;
+    const rTop = vp.top + b.top * vp.scale;
+    const rW = (b.right - b.left) * vp.scale;
+    const rH = (b.bottom - b.top) * vp.scale;
+    const isOffset = state.offsetEnabled;
+
+    ctx.save();
+    ctx.fillStyle = isOffset ? 'rgba(34, 197, 94, 0.14)' : 'rgba(59, 130, 246, 0.16)';
+    ctx.strokeStyle = isOffset ? '#22c55e' : '#3b82f6';
+    ctx.lineWidth = 2.2;
+    ctx.fillRect(rLeft, rTop, rW, rH);
+    ctx.strokeRect(rLeft + 1, rTop + 1, Math.max(0, rW - 2), Math.max(0, rH - 2));
+
+    const tagTxt = isOffset ? `锚点: ${anchor.shortLabel}` : `选点: ${anchor.shortLabel}`;
+    ctx.font = 'bold 10px sans-serif';
+    const tw = ctx.measureText(tagTxt).width + 12;
+    const tx = Math.max(vp.left + 4, Math.min(vp.left + vp.width - tw - 4, rLeft + 4));
+    const ty = Math.max(vp.top + 4, rTop + 4);
+    ctx.fillStyle = isOffset ? 'rgba(22, 163, 74, 0.92)' : 'rgba(37, 99, 235, 0.92)';
+    roundRect(ctx, tx, ty, tw, 18, 5); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillText(tagTxt, tx + 6, ty + 12.5);
+
+    if (isOffset && state.offsetPixel) {
+      const aCenter = snapToCanvas(sc, vp, (b.left + b.right) / 2, (b.top + b.bottom) / 2);
+      const pTarget = snapToCanvas(sc, vp, state.offsetPixel.x, state.offsetPixel.y);
+
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(aCenter.x, aCenter.y); ctx.lineTo(pTarget.x, pTarget.y); ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath(); ctx.arc(aCenter.x, aCenter.y, 4, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.24)';
+      ctx.beginPath(); ctx.arc(pTarget.x, pTarget.y, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fb7185'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(pTarget.x, pTarget.y, 9, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(pTarget.x - 13, pTarget.y); ctx.lineTo(pTarget.x + 13, pTarget.y);
+      ctx.moveTo(pTarget.x, pTarget.y - 13); ctx.lineTo(pTarget.x, pTarget.y + 13);
+      ctx.stroke();
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath(); ctx.arc(pTarget.x, pTarget.y, 2.8, 0, Math.PI * 2); ctx.fill();
+    } else if (!isOffset && state.lastAimPoint) {
+      const pAim = snapToCanvas(sc, vp, state.lastAimPoint.x, state.lastAimPoint.y);
+      ctx.strokeStyle = '#60a5fa'; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(pAim.x, pAim.y, 6, 0, Math.PI * 2); ctx.stroke();
+    }
+
+    if (state.magnifier) drawMagnifier(sc, vp, state.magnifier);
+    ctx.restore();
+  }
+
+  function drawMagnifier(sc, vp, mag) {
+    const lensR = 56, gap = 22;
+    const lx = Math.max(lensR + 8, Math.min(vp.cw - lensR - 8, mag.canvasX));
+    let ly = mag.canvasY - gap - lensR;
+    if (ly < lensR + 8) ly = mag.canvasY + gap + lensR;
+    if (ly > vp.ch - lensR - 8) ly = Math.max(lensR + 8, Math.min(vp.ch - lensR - 8, mag.canvasY));
+
+    const zoom = 2.6;
+    const isOffsetAim = state.offsetEnabled && state.canvasIntent !== 'repick_anchor';
+    const ringColor = isOffsetAim ? '#fb7185' : '#60a5fa';
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 14;
+    ctx.beginPath(); ctx.arc(lx, ly, lensR, 0, Math.PI * 2); ctx.fillStyle = '#0f172a'; ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.beginPath(); ctx.arc(lx, ly, lensR, 0, Math.PI * 2); ctx.clip();
+    const offX = (mag.snapX / sc.screenWidth) * offscreen.width;
+    const offY = (mag.snapY / sc.screenHeight) * offscreen.height;
+    const srcSpan = (lensR * 2) / (vp.scale * zoom) * (offscreen.width / sc.screenWidth);
+    ctx.drawImage(offscreen, offX - srcSpan / 2, offY - srcSpan / 2, srcSpan, srcSpan, lx - lensR, ly - lensR, lensR * 2, lensR * 2);
+
+    ctx.strokeStyle = 'rgba(15,23,42,0.75)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(lx - lensR, ly); ctx.lineTo(lx + lensR, ly); ctx.moveTo(lx, ly - lensR); ctx.lineTo(lx, ly + lensR); ctx.stroke();
+    ctx.strokeStyle = ringColor; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(lx - lensR, ly); ctx.lineTo(lx + lensR, ly); ctx.moveTo(lx, ly - lensR); ctx.lineTo(lx, ly + lensR); ctx.stroke();
+
+    const coordStr = `${isOffsetAim ? '落点' : '选点'} ${mag.snapX}, ${mag.snapY}`;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    roundRect(ctx, lx - 48, ly + lensR - 22, 96, 18, 9); ctx.fill();
+    ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(coordStr, lx, ly + lensR - 9.5);
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = ringColor; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(lx, ly, lensR, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(lx, ly, lensR + 2, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
+  let dragging = false;
+  function getCanvasCoords(ev) {
+    const rect = canvas.getBoundingClientRect();
+    return { cx: (ev.clientX - rect.left) * (canvas.width / rect.width), cy: (ev.clientY - rect.top) * (canvas.height / rect.height) };
+  }
+
+  function applyPointerPoint(cx, cy, commit) {
+    const sc = currentScenario();
+    const vp = getViewport(sc);
+    const snap = canvasToSnap(sc, vp, cx, cy);
+    state.magnifier = { canvasX: cx, canvasY: cy, snapX: snap.x, snapY: snap.y };
+
+    if (state.offsetEnabled && state.canvasIntent !== 'repick_anchor') {
+      state.offsetPixel = { x: snap.x, y: snap.y };
+      if (state.coordAnchor === 'custom') state.coordAnchor = 'node';
+      if (commit) state.magnifier = null;
+      renderAll();
+      return;
+    }
+
+    if (commit) {
+      state.magnifier = null;
+      state.lastAimPoint = { x: snap.x, y: snap.y };
+      state.anchorNodeId = pickSmallestNodeAt(sc, snap.x, snap.y).id;
+      if (state.offsetEnabled && state.canvasIntent === 'repick_anchor') {
+        state.canvasIntent = 'adjust_offset';
+      }
+      renderAll();
+    } else {
+      drawCanvas();
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (ev) => {
+    dragging = true; canvas.setPointerCapture(ev.pointerId);
+    const { cx, cy } = getCanvasCoords(ev); applyPointerPoint(cx, cy, false);
+  });
+  canvas.addEventListener('pointermove', (ev) => {
+    if (!dragging) return;
+    const { cx, cy } = getCanvasCoords(ev); applyPointerPoint(cx, cy, false);
+  });
+  canvas.addEventListener('pointerup', (ev) => {
+    if (!dragging) return;
+    dragging = false;
+    const { cx, cy } = getCanvasCoords(ev); applyPointerPoint(cx, cy, true);
+  });
+  canvas.addEventListener('pointercancel', () => { dragging = false; state.magnifier = null; drawCanvas(); });
+
+  function enableOffsetFromLastAim() {
+    state.offsetEnabled = true;
+    state.canvasIntent = 'adjust_offset';
+    if (!state.offsetPixel) state.offsetPixel = { ...state.lastAimPoint };
+    state.coordAnchor = 'node';
+    renderAll();
+  }
+
+  function disableOffset() {
+    state.offsetEnabled = false;
+    state.canvasIntent = 'normal';
+    state.sheetOpen = false;
+    renderAll();
+  }
+
+  function selectAnchorById(id) {
+    state.anchorNodeId = id;
+    if (state.offsetEnabled && state.canvasIntent === 'repick_anchor') state.canvasIntent = 'adjust_offset';
+    renderAll();
+  }
+
+  function switchCoordAnchor(next) { state.coordAnchor = next; renderAll(); }
+
+  function nudgeOffset(dx, dy) {
+    if (!state.offsetPixel) return;
+    const sc = currentScenario();
+    state.offsetPixel = {
+      x: Math.max(0, Math.min(sc.screenWidth, state.offsetPixel.x + dx)),
+      y: Math.max(0, Math.min(sc.screenHeight, state.offsetPixel.y + dy))
+    };
+    if (state.coordAnchor === 'custom') state.coordAnchor = 'node';
+    renderAll();
+  }
+
+  function setVariant(v) {
+    state.variant = v;
+    state.sheetOpen = false;
+    try {
+      const u = new URL(location.href);
+      u.searchParams.set('variant', v);
+      history.replaceState(null, '', u.toString());
+    } catch (_) {}
+    renderAll();
+  }
+
+  function loadScenario(key) {
+    state.scenarioKey = key;
+    const sc = SCENARIOS[key];
+    state.anchorNodeId = sc.defaultPick.nodeId;
+    state.lastAimPoint = { x: sc.defaultPick.x, y: sc.defaultPick.y };
+    state.offsetEnabled = false;
+    state.offsetPixel = null;
+    state.canvasIntent = 'normal';
+    state.coordAnchor = 'node';
+    state.advExpanded = false;
+    state.sheetOpen = false;
+    renderAll();
+  }
+
+  function renderAll() {
+    const sc = currentScenario();
+    const vMeta = VARIANTS.find(x => x.key === state.variant);
+    const anchor = currentAnchorNode();
+    const calc = getActivePositionCalc();
+
+    document.getElementById('v-title').textContent = vMeta.title;
+    document.getElementById('v-desc').textContent = vMeta.desc;
+    document.getElementById('sw-label').textContent = vMeta.short;
+    document.querySelectorAll('.vtab').forEach(btn => btn.classList.toggle('active', btn.dataset.v === state.variant));
+    document.getElementById('sc-kuaishou').classList.toggle('active', state.scenarioKey === 'kuaishou');
+    document.getElementById('sc-splash').classList.toggle('active', state.scenarioKey === 'splash');
+    document.getElementById('app-title').textContent = sc.appName;
+    document.getElementById('activity-caption').textContent = sc.activity;
+
+    const seg = document.getElementById('action-mode-seg');
+    if (state.variant === 'B') {
+      seg.innerHTML = `
+        <button type="button" class="${!state.offsetEnabled ? 'active' : ''}" data-m="click">点击</button>
+        <button type="button" class="${state.offsetEnabled ? 'active' : ''}" data-m="offset">偏移</button>
+        <button type="button" data-m="swipe">滑动</button>
+      `;
+      seg.querySelector('[data-m="click"]').onclick = disableOffset;
+      seg.querySelector('[data-m="offset"]').onclick = enableOffsetFromLastAim;
+    } else {
+      seg.innerHTML = `<button type="button" class="active" data-m="click">点击</button><button type="button" data-m="swipe">滑动</button>`;
+    }
+
+    const nudgeSlot = document.getElementById('context-nudge-slot');
+    if (!state.offsetEnabled && anchor.isFullscreen && (state.variant === 'D' || state.variant === 'A' || state.variant === 'C')) {
+      nudgeSlot.innerHTML = `
+        <div class="context-nudge">
+          <span>点中了全屏大容器？保留刚瞄准的 (${state.lastAimPoint.x}, ${state.lastAimPoint.y})</span>
+          <button type="button" class="nudge-btn" id="btn-nudge-offset">设为偏移落点</button>
+        </div>
+      `;
+      document.getElementById('btn-nudge-offset').onclick = enableOffsetFromLastAim;
+    } else {
+      nudgeSlot.innerHTML = '';
+    }
+
+    document.getElementById('canvas-legend').innerHTML = state.offsetEnabled
+      ? `<span class="legend-pill"><i class="dot dot-green"></i>锚点</span><span class="legend-pill"><i class="dot dot-rose"></i>偏移落点</span>`
+      : `<span class="legend-pill"><i class="dot dot-blue"></i>选点</span><span class="legend-pill"><i class="dot dot-green"></i>命中</span>`;
+
+    // 画布悬浮双模式胶囊（D 定稿开启偏移后显示；C 常驻显示）
+    const floatSlot = document.getElementById('canvas-float-slot');
+    if ((state.variant === 'D' && state.offsetEnabled) || state.variant === 'C') {
+      const isOffsetAim = state.offsetEnabled && state.canvasIntent !== 'repick_anchor';
+      floatSlot.innerHTML = `
+        <div class="canvas-float-bar">
+          <button type="button" class="float-pill ${!isOffsetAim ? 'active-anchor' : ''}" id="f-mode-anchor">◎ ${state.offsetEnabled ? '改锚点' : '选节点'}</button>
+          <button type="button" class="float-pill ${isOffsetAim ? 'active-offset' : ''}" id="f-mode-offset">⊕ 定偏移点</button>
+        </div>
+      `;
+      document.getElementById('f-mode-anchor').onclick = () => {
+        if (state.offsetEnabled) { state.canvasIntent = 'repick_anchor'; renderAll(); }
+      };
+      document.getElementById('f-mode-offset').onclick = () => {
+        if (!state.offsetEnabled) enableOffsetFromLastAim();
+        else { state.canvasIntent = 'adjust_offset'; renderAll(); }
+      };
+    } else {
+      floatSlot.innerHTML = '';
+    }
+
+    const ctrlSlot = document.getElementById('variant-controls-slot');
+    const quickAnchorsHtml = `
+      <div class="quick-anchor-row">
+        <span class="qa-lbl">快捷改选锚点（验证不跳准星）：</span>
+        ${sc.nodes.map(n => `<button type="button" class="qa-chip ${n.id === anchor.id ? 'active' : ''}" data-aid="${n.id}">${n.shortLabel}</button>`).join('')}
+      </div>
+    `;
+
+    if (state.variant === 'D') {
+      if (!state.offsetEnabled) {
+        ctrlSlot.innerHTML = `
+          <div class="ctrl-card">
+            <div class="ctrl-row">
+              <span class="ctrl-label">主目标：${anchor.shortLabel}</span>
+              <button type="button" class="tonal-btn" id="d-enable-offset">⊕ 点击偏移</button>
+              <button type="button" class="tonal-btn">+ 加特征</button>
+            </div>
+            ${quickAnchorsHtml}
+          </div>
+        `;
+        document.getElementById('d-enable-offset').onclick = enableOffsetFromLastAim;
+      } else {
+        const repick = state.canvasIntent === 'repick_anchor';
+        ctrlSlot.innerHTML = `
+          <div class="ctrl-card">
+            <div class="ctrl-row">
+              <span class="ctrl-label ${repick ? 'armed' : 'armed-offset'}">
+                ${repick ? '改锚点：拖动放大镜选稳定容器/文字（落点已锁）' : `锚点：${anchor.shortLabel}`}
+              </span>
+              <button type="button" class="tonal-btn">+ 加特征</button>
+              <button type="button" class="tonal-btn danger" id="d-close-offset">关闭偏移</button>
+            </div>
+            <div class="summary-pill">
+              <span style="flex:1">${calc.summary}</span>
+              <div class="app-seg" style="padding:1px">
+                <button type="button" class="${state.coordAnchor !== 'screen' ? 'active' : ''}" data-ca="node" style="padding:2px 7px;font-size:11px">按节点</button>
+                <button type="button" class="${state.coordAnchor === 'screen' ? 'active' : ''}" data-ca="screen" style="padding:2px 7px;font-size:11px">按屏幕</button>
+              </div>
+            </div>
+            <div class="ctrl-row">
+              <div class="nudge-pad" title="像素微调（±2px）">
+                <button type="button" class="nudge-key" data-nudge="-2,0">←</button>
+                <button type="button" class="nudge-key" data-nudge="0,-2">↑</button>
+                <button type="button" class="nudge-key" data-nudge="0,2">↓</button>
+                <button type="button" class="nudge-key" data-nudge="2,0">→</button>
+              </div>
+              <span class="mono" style="font-size:11px;color:#94a3b8">(${state.offsetPixel.x}, ${state.offsetPixel.y})</span>
+              <button type="button" class="tonal-btn" id="d-adv-toggle">${state.advExpanded ? '收起表达式 ▲' : '高级表达式 ▼'}</button>
+            </div>
+            ${state.advExpanded ? buildAdvHtml(calc) : ''}
+            ${quickAnchorsHtml}
+          </div>
+        `;
+        document.getElementById('d-close-offset').onclick = disableOffset;
+        document.getElementById('d-adv-toggle').onclick = () => { state.advExpanded = !state.advExpanded; renderAll(); };
+        ctrlSlot.querySelectorAll('[data-ca]').forEach(b => b.onclick = () => switchCoordAnchor(b.dataset.ca));
+        ctrlSlot.querySelectorAll('[data-nudge]').forEach(b => {
+          b.onclick = () => { const [dx, dy] = b.dataset.nudge.split(',').map(Number); nudgeOffset(dx, dy); };
+        });
+        bindAdvInputs(ctrlSlot, calc);
+      }
+    } else if (state.variant === 'A') {
+      if (!state.offsetEnabled) {
+        ctrlSlot.innerHTML = `<div class="ctrl-card"><div class="ctrl-row"><span class="ctrl-label">主目标：${anchor.shortLabel}</span><button type="button" class="tonal-btn" id="a-en">⊕ 开启点击偏移</button><button type="button" class="tonal-btn">+ 加特征</button></div>${quickAnchorsHtml}</div>`;
+        document.getElementById('a-en').onclick = enableOffsetFromLastAim;
+      } else {
+        const repick = state.canvasIntent === 'repick_anchor';
+        ctrlSlot.innerHTML = `
+          <div class="ctrl-card">
+            <div class="ctrl-row">
+              <span class="ctrl-label ${repick ? 'armed' : 'armed-offset'}">${repick ? '重选锚点中' : `锚点：${anchor.shortLabel}`}</span>
+              <button type="button" class="tonal-btn ${repick ? 'on' : ''}" id="a-rp">${repick ? '完成选锚点' : '改选锚点'}</button>
+              <button type="button" class="tonal-btn danger" id="a-cl">关闭偏移</button>
+            </div>
+            <div class="summary-pill"><span>${calc.summary}</span><div class="app-seg" style="padding:1px"><button type="button" class="${state.coordAnchor !== 'screen' ? 'active' : ''}" data-ca="node" style="padding:2px 7px;font-size:11px">按节点</button><button type="button" class="${state.coordAnchor === 'screen' ? 'active' : ''}" data-ca="screen" style="padding:2px 7px;font-size:11px">按屏幕</button></div></div>
+            ${quickAnchorsHtml}
+          </div>`;
+        document.getElementById('a-rp').onclick = () => { state.canvasIntent = repick ? 'adjust_offset' : 'repick_anchor'; renderAll(); };
+        document.getElementById('a-cl').onclick = disableOffset;
+        ctrlSlot.querySelectorAll('[data-ca]').forEach(b => b.onclick = () => switchCoordAnchor(b.dataset.ca));
+      }
+    } else if (state.variant === 'B') {
+      if (!state.offsetEnabled) {
+        ctrlSlot.innerHTML = `<div class="ctrl-card"><div class="ctrl-row"><span class="ctrl-label">主目标：${anchor.shortLabel}</span><button type="button" class="tonal-btn">+ 加特征</button></div><div style="font-size:11px;color:#94a3b8">点击顶部「偏移」分段切换至点击偏移模式。</div></div>`;
+      } else {
+        const repick = state.canvasIntent === 'repick_anchor';
+        ctrlSlot.innerHTML = `
+          <div class="ctrl-card">
+            <div class="ctrl-row"><span class="ctrl-label">锚点节点：${anchor.shortLabel}</span><button type="button" class="tonal-btn ${repick ? 'on' : ''}" id="b-rp">${repick ? '取消重选' : '重选锚点'}</button></div>
+            <div class="ctrl-row"><div class="nudge-pad"><button type="button" class="nudge-key" data-nudge="-2,0">←</button><button type="button" class="nudge-key" data-nudge="0,-2">↑</button><button type="button" class="nudge-key" data-nudge="0,2">↓</button><button type="button" class="nudge-key" data-nudge="2,0">→</button></div><div class="app-seg" style="padding:1px"><button type="button" class="${state.coordAnchor !== 'screen' ? 'active' : ''}" data-ca="node" style="padding:2px 7px;font-size:11px">按节点</button><button type="button" class="${state.coordAnchor === 'screen' ? 'active' : ''}" data-ca="screen" style="padding:2px 7px;font-size:11px">按屏幕</button></div></div>
+            <div class="summary-pill"><span>${calc.summary}</span><span class="mono">(${state.offsetPixel.x}, ${state.offsetPixel.y})</span></div>
+            ${quickAnchorsHtml}
+          </div>`;
+        document.getElementById('b-rp').onclick = () => { state.canvasIntent = repick ? 'adjust_offset' : 'repick_anchor'; renderAll(); };
+        ctrlSlot.querySelectorAll('[data-ca]').forEach(b => b.onclick = () => switchCoordAnchor(b.dataset.ca));
+        ctrlSlot.querySelectorAll('[data-nudge]').forEach(b => { b.onclick = () => { const [dx, dy] = b.dataset.nudge.split(',').map(Number); nudgeOffset(dx, dy); }; });
+      }
+    } else {
+      ctrlSlot.innerHTML = !state.offsetEnabled
+        ? `<div class="ctrl-card" style="padding:7px 10px"><div class="ctrl-row"><span class="ctrl-label">主目标：${anchor.shortLabel}</span><button type="button" class="tonal-btn">+ 加特征</button></div></div>`
+        : `<div class="ctrl-card" style="padding:7px 10px"><div class="ctrl-row"><span class="ctrl-label" style="font-size:11.5px">${calc.summary}</span><button type="button" class="tonal-btn on" id="c-sh">参数 / 表达式</button></div>${quickAnchorsHtml}</div>`;
+      const shBtn = document.getElementById('c-sh');
+      if (shBtn) shBtn.onclick = () => { state.sheetOpen = true; renderAll(); };
+    }
+
+    ctrlSlot.querySelectorAll('[data-aid]').forEach(b => { b.onclick = () => selectAnchorById(Number(b.dataset.aid)); });
+
+    const sheetSlot = document.getElementById('sheet-slot');
+    if (state.variant === 'C' && state.sheetOpen && state.offsetEnabled) {
+      sheetSlot.innerHTML = `
+        <div class="sheet-backdrop" id="sheet-bg"><div class="sheet-panel">
+          <div class="ctrl-row"><strong style="font-size:13px">偏移坐标设置（锚点：${anchor.shortLabel}）</strong><button type="button" class="tonal-btn" id="c-cs">完成</button></div>
+          <div class="ctrl-row"><span style="font-size:12px;color:#94a3b8">坐标基准</span><div class="app-seg"><button type="button" class="${state.coordAnchor !== 'screen' ? 'active' : ''}" data-ca="node">按节点</button><button type="button" class="${state.coordAnchor === 'screen' ? 'active' : ''}" data-ca="screen">按屏幕</button></div></div>
+          ${buildAdvHtml(calc)}
+          <button type="button" class="tonal-btn danger" id="c-dis">关闭点击偏移</button>
+        </div></div>`;
+      document.getElementById('sheet-bg').onclick = (e) => { if (e.target.id === 'sheet-bg') { state.sheetOpen = false; renderAll(); } };
+      document.getElementById('c-cs').onclick = () => { state.sheetOpen = false; renderAll(); };
+      document.getElementById('c-dis').onclick = disableOffset;
+      sheetSlot.querySelectorAll('[data-ca]').forEach(b => b.onclick = () => switchCoordAnchor(b.dataset.ca));
+      bindAdvInputs(sheetSlot, calc);
+    } else {
+      sheetSlot.innerHTML = '';
+    }
+
+    renderInspector(sc, anchor, calc);
+    drawCanvas();
+  }
+
+  function buildAdvHtml(calc) {
+    const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    return `<div class="adv-box"><div class="adv-grid"><div class="adv-field"><label>横轴键：${calc.hKey}</label><input type="text" class="mono" data-adv="h" value="${esc(calc.hVal)}" /></div><div class="adv-field"><label>纵轴键：${calc.vKey}</label><input type="text" class="mono" data-adv="v" value="${esc(calc.vVal)}" /></div></div></div>`;
+  }
+
+  function bindAdvInputs(root, calc) {
+    const hIn = root.querySelector('[data-adv="h"]'), vIn = root.querySelector('[data-adv="v"]');
+    if (!hIn || !vIn) return;
+    const onInput = () => {
+      state.coordAnchor = 'custom';
+      state.customExpr = { hKey: calc.hKey, hVal: hIn.value, vKey: calc.vKey, vVal: vIn.value };
+      renderInspector(currentScenario(), currentAnchorNode(), getActivePositionCalc());
+    };
+    hIn.oninput = onInput; vIn.oninput = onInput;
+  }
+
+  function renderInspector(sc, anchor, calc) {
+    const badge = document.getElementById('status-badge');
+    const stateKv = document.getElementById('state-kv');
+    const formulaTag = document.getElementById('formula-tag');
+    const formulaKv = document.getElementById('formula-kv');
+    const json5El = document.getElementById('json5-preview');
+
+    badge.className = 'badge-tag ' + (!state.offsetEnabled && anchor.isFullscreen ? 'tag-warn' : state.canvasIntent === 'repick_anchor' ? 'tag-warn' : 'tag-ok');
+    badge.textContent = !state.offsetEnabled ? (anchor.isFullscreen ? '命中全屏容器' : '普通点击') : state.canvasIntent === 'repick_anchor' ? '改锚点中（落点已锁）' : '偏移模式 · 落点精调';
+
+    stateKv.innerHTML = `
+      <div class="kv-k">当前变体</div><div class="kv-v">${state.variant === 'D' ? '★ D（定稿融合版）' : '变体 ' + state.variant}</div>
+      <div class="kv-k">画布意图</div><div class="kv-v mono">${state.canvasIntent}</div>
+      <div class="kv-k">锚点节点</div><div class="kv-v">${anchor.label}</div>
+      <div class="kv-k">偏移落点</div><div class="kv-v mono">${state.offsetEnabled && state.offsetPixel ? `(${state.offsetPixel.x}, ${state.offsetPixel.y})` : '未开启'}</div>
+    `;
+
+    if (!calc) {
+      formulaTag.className = 'badge-tag tag-warn'; formulaTag.textContent = '未开启偏移';
+      formulaKv.innerHTML = `<div class="kv-k">产物策略</div><div class="kv-v">普通点击规则（无 position 字段）</div>`;
+    } else {
+      const warns = [];
+      if (anchor.isFullscreen && state.coordAnchor === 'node') warns.push('全屏容器跨长宽比/平板易漂移，建议改选弹窗卡片');
+      if (calc.outsideNode) warns.push('落点在锚点框外（合法的锚点外偏移）');
+      if (calc.highMultiplier) warns.push('外推倍率 > 1.5×，大字体/DPI 易漂移');
+      formulaTag.className = 'badge-tag ' + (calc.highMultiplier || (anchor.isFullscreen && sc.id === 'kuaishou') ? 'tag-warn' : 'tag-ok');
+      formulaTag.textContent = state.coordAnchor === 'screen' ? '按屏幕' : state.coordAnchor === 'custom' ? '自定义' : (calc.stretchVertical ? '按节点 · 竖容器等比 width' : '按节点 · 常规 height');
+      formulaKv.innerHTML = `
+        <div class="kv-k">智能选边</div><div class="kv-v mono">${calc.hKey} + ${calc.vKey}</div>
+        <div class="kv-k">公式依据</div><div class="kv-v">${calc.reason}</div>
+        <div class="kv-k">护栏提示</div><div class="kv-v">${warns.length ? warns.join('；') : '无异常漂移风险（屏幕边界校验通过）'}</div>
+      `;
+    }
+
+    const ruleObj = { key: 0, fastQuery: true, activityIds: sc.activity, matches: anchor.selector };
+    if (state.offsetEnabled && calc) { ruleObj.action = 'clickCenter'; ruleObj.position = calc.position; }
+    else if (!anchor.clickable) { ruleObj.action = 'clickCenter'; }
+    json5El.textContent = JSON.stringify({ id: sc.appId, name: sc.appName, groups: [{ key: 1, name: sc.id === 'kuaishou' ? '局部广告-任务中心红包弹窗' : '开屏广告', rules: [ruleObj] }] }, null, 2);
+  }
+
+  document.querySelectorAll('.vtab').forEach(btn => { btn.onclick = () => setVariant(btn.dataset.v); });
+  document.getElementById('sw-prev').onclick = () => {
+    const idx = VARIANTS.findIndex(v => v.key === state.variant);
+    setVariant(VARIANTS[(idx + VARIANTS.length - 1) % VARIANTS.length].key);
+  };
+  document.getElementById('sw-next').onclick = () => {
+    const idx = VARIANTS.findIndex(v => v.key === state.variant);
+    setVariant(VARIANTS[(idx + 1) % VARIANTS.length].key);
+  };
+  document.getElementById('sc-kuaishou').onclick = () => loadScenario('kuaishou');
+  document.getElementById('sc-splash').onclick = () => loadScenario('splash');
+  document.getElementById('btn-reset').onclick = () => loadScenario(state.scenarioKey);
+
+  document.addEventListener('keydown', (ev) => {
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || (document.activeElement && document.activeElement.isContentEditable)) return;
+    if (ev.key === 'ArrowLeft') document.getElementById('sw-prev').click();
+    if (ev.key === 'ArrowRight') document.getElementById('sw-next').click();
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
