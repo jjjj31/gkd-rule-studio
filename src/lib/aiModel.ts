@@ -24,6 +24,7 @@ import {
   normalizeAuthoringFeedbackResult,
   type AuthoringFeedbackCategory,
 } from "./authoringFeedback";
+import { cleanPositionKeys } from "./clickPosition";
 import {
   assertValidAppRuleDraft,
   validateAppRuleDraft,
@@ -324,26 +325,6 @@ export interface CandidatePositionSummary {
   matchRoot: boolean | null;
 }
 
-function cleanCandidatePositionKeys(position: GkdPosition): GkdPosition {
-  const cleaned: GkdPosition = {};
-  const keys: readonly (keyof GkdPosition)[] = [
-    "left",
-    "top",
-    "right",
-    "bottom",
-    "x",
-    "y",
-  ];
-  for (let i = 0; i < keys.length; i += 1) {
-    const key = keys[i];
-    const value = position[key];
-    if (value !== undefined && value !== null) {
-      cleaned[key] = value;
-    }
-  }
-  return cleaned;
-}
-
 /** 抽取候选中所有非滑动点击偏移规则的有效 action / position / actionDelay / actionCd / matchRoot 摘要。 */
 export function collectCandidatePositionSummaries(
   candidate: AiRuleCandidate,
@@ -354,7 +335,7 @@ export function collectCandidatePositionSummaries(
       if (isSwipeRuleCandidate(group, rule)) continue;
       const rawPos = rule.position ?? group.position;
       if (!rawPos) continue;
-      const position = cleanCandidatePositionKeys(rawPos);
+      const position = cleanPositionKeys(rawPos);
       if (Object.keys(position).length === 0) continue;
       const actionDelay: number | null =
         rule.actionDelay ??
@@ -423,9 +404,9 @@ export function overrideAiCandidatePosition(
         ? group.position
         : undefined;
   const previousPosition = rawPrevious
-    ? cleanCandidatePositionKeys(rawPrevious)
+    ? cleanPositionKeys(rawPrevious)
     : undefined;
-  const cleanedNext = cleanCandidatePositionKeys(nextPosition);
+  const cleanedNext = cleanPositionKeys(nextPosition);
   const resolvedAction =
     originalRule.action === "longClickCenter" || group.action === "longClickCenter"
       ? "longClickCenter"
@@ -469,7 +450,7 @@ export function restoreAiCandidatePosition(
   if (!candidate.originalPosition) return candidate;
   const target = findPrimaryPositionRuleIndex(candidate);
   if (!target) return candidate;
-  const originalPosition = cleanCandidatePositionKeys(candidate.originalPosition);
+  const originalPosition = cleanPositionKeys(candidate.originalPosition);
   const group = candidate.app.groups[target.groupIndex];
   const originalRule = group.rules[target.ruleIndex];
   const resolvedAction =
@@ -1689,7 +1670,7 @@ function formatHistoryRuleParamsDetail(item: AiFeedbackHistoryItem): string {
   if (item.action) parts.push(`action=${item.action}`);
   if (item.swipeArg) parts.push(`swipeArg=${JSON.stringify(item.swipeArg)}`);
   if (item.position) {
-    parts.push(`position=${JSON.stringify(cleanCandidatePositionKeys(item.position))}`);
+    parts.push(`position=${JSON.stringify(cleanPositionKeys(item.position))}`);
   }
   if (typeof item.actionDelay === "number") parts.push(`actionDelay=${item.actionDelay}`);
   if (typeof item.actionCd === "number") parts.push(`actionCd=${item.actionCd}`);

@@ -780,4 +780,46 @@ describe("three-state mixed flow assembly, badges, transition hints and dual har
     expect(errors.length).toBeGreaterThan(0);
     expect(errors.some((msg) => msg.includes("越界"))).toBe(true);
   });
+
+  it("prefers fresh positionDraft over stale candidateRule.position during flow assembly", () => {
+    const popupSnap = buildPopupCardSnapshot("com.demo.PopupActivity");
+    const baseStep = buildConfiguredStep({
+      id: "step-stale-candidate",
+      title: "更新后偏移",
+      snapshot: popupSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        activityIds: "com.demo.PopupActivity",
+        positionDraft: {
+          enabled: true,
+          anchor: "node",
+          position: { left: "width * 0.1", top: "height * 0.1" },
+        },
+      },
+    });
+    // 模拟用户拖动准星更新了 ruleSettings.positionDraft，但 selectedCandidate.rule.position 还是旧值
+    const updatedStep: FlowRuleStep = {
+      ...baseStep,
+      ruleSettings: {
+        ...baseStep.ruleSettings,
+        positionDraft: {
+          enabled: true,
+          anchor: "node",
+          position: { right: "-width * 0.0563", top: "-height * 0.0571" },
+        },
+      },
+    };
+    const badge = formatFlowStepActionBadge(updatedStep);
+    expect(badge.label).toBe("偏移 · 右外 5.6%, 上外 5.7%");
+
+    const draft = createFlowAppRuleDraft({
+      flowName: "最新坐标优先流程",
+      steps: [updatedStep],
+    });
+    expect(draft?.groups[0].rules[0].position).toEqual({
+      right: "-width * 0.0563",
+      top: "-height * 0.0571",
+    });
+  });
 });

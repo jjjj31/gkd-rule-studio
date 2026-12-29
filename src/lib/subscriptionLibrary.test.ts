@@ -384,4 +384,38 @@ describe("click-position metadata, legacy group-level coord warning and sink-to-
     expect(afterInspect.legacyGroupLevelCoordFields).toEqual([]);
     expect(afterInspect.compatibilityWarnings).toEqual([]);
   });
+
+  it("does not sink legacy group-level swipeArg into child rules whose effective action is not swipe", () => {
+    const swipeArg = {
+      start: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+      end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+      duration: 280,
+    };
+    const rawGroup = {
+      key: 6,
+      name: "组级滑动混普通点击子规则",
+      action: "swipe",
+      swipeArg,
+      rules: [
+        { key: 0, matches: '[vid="feed_ad"]' },
+        { key: 1, matches: '[vid="btn_close"]', action: "clickCenter" },
+        { key: 2, matches: '[vid="btn_back"]', action: "back" },
+      ],
+    };
+    const inspected = inspectLibraryGroup(rawGroup);
+    expect(inspected.group).toBeDefined();
+    const migrated = migrateLegacyGroupCoordsToRules(inspected.group!);
+    expect("swipeArg" in migrated).toBe(false);
+    expect("action" in migrated).toBe(false);
+
+    // 规则 0 继承 action=swipe，应下沉 swipeArg
+    expect(migrated.rules[0].action).toBe("swipe");
+    expect(migrated.rules[0].swipeArg).toEqual(swipeArg);
+
+    // 规则 1 (clickCenter) 与规则 2 (back) 非滑动动作，绝不下沉 swipeArg
+    expect(migrated.rules[1].action).toBe("clickCenter");
+    expect("swipeArg" in migrated.rules[1]).toBe(false);
+    expect(migrated.rules[2].action).toBe("back");
+    expect("swipeArg" in migrated.rules[2]).toBe(false);
+  });
 });

@@ -976,4 +976,79 @@ describe("Slice 3: AI candidate position override/restore & root-cause-split fee
     expect(String(batchMessages[1].content)).toContain("允许保留已验证命中的原锚点 matches");
     expect(String(batchMessages[1].content)).toContain("轨迹提示");
   });
+
+  it("点击偏移模式下 AI 漏写 position 退化为普通点击时判硬失败并触发自动返修（非点击动作豁免）", () => {
+    const snapshot = buildModalSnapshot();
+    const fullscreenNode = snapshot.nodeById.get(1)!;
+    const desired = { x: 985, y: 604 };
+
+    // 退化为点击全屏容器中心 (540, 1200)，严重偏离目标 (985, 604)
+    const missingPosOffCenter: AiRuleCandidate = {
+      id: "missing-pos-off-center",
+      title: "测试版：漏写 position 点击全屏容器中心",
+      summary: "漏写了 position",
+      risk: "点偏",
+      app: {
+        id: snapshot.appId,
+        name: "Demo Modal",
+        groups: [
+          {
+            key: 0,
+            name: "弹窗广告",
+            activityIds: snapshot.activityId!,
+            rules: [
+              {
+                key: 0,
+                matches: ["ViewGroup[clickable=true][visibleToUser=true]"],
+                action: "clickCenter",
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    const options = { isClickPositionMode: true, desiredOffsetPoint: desired };
+    const [verifOff] = verifyAiCandidates(snapshot, [missingPosOffCenter], fullscreenNode, options);
+    expect(verifOff.status).toBe("fail");
+    expect(verifOff.failureCodes).toContain("wrong_position");
+    expect(verifOff.diagnostics.some((d) => d.includes("缺少 position 字段"))).toBe(true);
+
+    const rerankedOff = rerankAiCandidates(snapshot, [missingPosOffCenter], fullscreenNode, options);
+    expect(rerankedOff.bestPassed).toBe(false);
+    const assessmentOff = assessAiAutoRepairNeed(snapshot, rerankedOff, fullscreenNode, options);
+    expect(assessmentOff.needsRepair).toBe(true);
+    expect(assessmentOff.reasons.some((r) => r.includes("缺少 position 字段"))).toBe(true);
+
+    // 即使命中节点中心恰巧在目标 8% 内，偏移模式下漏写 position 也不静默 PASS
+    const nearTargetOptions = { isClickPositionMode: true, desiredOffsetPoint: { x: 540, y: 1200 } };
+    const [verifNear] = verifyAiCandidates(snapshot, [missingPosOffCenter], fullscreenNode, nearTargetOptions);
+    expect(verifNear.status).toBe("fail");
+    expect(verifNear.failureCodes.some((c) => c === "invalid_position" || c === "wrong_position")).toBe(true);
+    expect(verifNear.diagnostics.some((d) => d.includes("缺少 position 字段"))).toBe(true);
+
+    // back / none 非点击动作不受 missing position 拦截
+    const backRule: AiRuleCandidate = {
+      ...missingPosOffCenter,
+      id: "back-action-exempt",
+      app: {
+        ...missingPosOffCenter.app,
+        groups: [
+          {
+            ...missingPosOffCenter.app.groups[0],
+            rules: [
+              {
+                key: 0,
+                matches: ["ViewGroup[clickable=true][visibleToUser=true]"],
+                action: "back",
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const [verifBack] = verifyAiCandidates(snapshot, [backRule], fullscreenNode, options);
+    expect(verifBack.failureCodes).not.toContain("wrong_position");
+    expect(verifBack.failureCodes).not.toContain("invalid_position");
+  });
 });

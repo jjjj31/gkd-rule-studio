@@ -41,17 +41,29 @@ export function describeRulePreview(
   const primaryPosition = hasRules && isPositionEntry(ruleEntries[0]);
   const positionMode = !swipeMode && (allPosition || primaryPosition);
 
+  let hasLegacyGroupPosition = false;
   const summaries = app.groups.flatMap((group) => group.rules.map((rule) => {
     const effective = { ...group, ...rule };
     const isSwipe = effective.action === "swipe" || Boolean(effective.swipeArg);
-    const effectivePosition = !isSwipe ? (rule.position ?? group.position) : undefined;
+    const hasRulePosition =
+      !isSwipe && rule.position !== undefined && rule.position !== null;
+    const hasLegacyGroupOnlyPosition =
+      !isSwipe &&
+      !hasRulePosition &&
+      group.position !== undefined &&
+      group.position !== null;
+    if (hasLegacyGroupOnlyPosition) {
+      hasLegacyGroupPosition = true;
+    }
     const actionText = isSwipe
       ? effective.swipeArg
         ? `滑动（${formatSwipeSummary(effective.swipeArg, snapshot, validation.clickNodes[0])}）`
         : "滑动"
-      : effectivePosition
-        ? `偏移点击（${formatPositionSummary(effectivePosition, snapshot, validation.clickNodes[0])}）`
-        : RULE_ACTION_NAMES[effective.action ?? "click"] ?? `动作：${effective.action}`;
+      : hasRulePosition
+        ? `偏移点击（${formatPositionSummary(rule.position!, snapshot, validation.clickNodes[0])}）`
+        : hasLegacyGroupOnlyPosition
+          ? `偏移点击（${formatPositionSummary(group.position!, snapshot, validation.clickNodes[0])}；组级遗留，GKD 已忽略，请迁移）`
+          : RULE_ACTION_NAMES[effective.action ?? "click"] ?? `动作：${effective.action}`;
     const parts = [actionText];
     const activities = typeof effective.activityIds === "string"
       ? [effective.activityIds] : effective.activityIds ?? [];
@@ -85,6 +97,11 @@ export function describeRulePreview(
   }
   if (anyPosition) {
     unknowns.add("建议开启 GKD「轨迹提示」，真机核对点击红点是否落在关闭按钮上。");
+  }
+  if (hasLegacyGroupPosition) {
+    unknowns.add(
+      "检测到规则组级遗留 position，GKD v1.13.2 会静默忽略，请迁移至规则级 rules[].position。",
+    );
   }
 
   const stamp = typeof snapshot.id === "number" && snapshot.id > 1e11

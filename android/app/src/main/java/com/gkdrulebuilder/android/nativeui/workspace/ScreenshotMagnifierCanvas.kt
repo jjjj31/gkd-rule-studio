@@ -151,6 +151,7 @@ fun ScreenshotMagnifierCanvas(
     isClickPositionMode: Boolean = false,
     pickIntent: CanvasPickIntent = CanvasPickIntent.NORMAL,
     onOffsetPointChanged: ((PositionPixelPoint, Boolean) -> Unit)? = null,
+    onOffsetDragCancelled: (() -> Unit)? = null,
     onSelectCanvasIntent: ((CanvasPickIntent) -> Unit)? = null,
 ) {
     val tokens = GkdTheme.tokens
@@ -182,6 +183,7 @@ fun ScreenshotMagnifierCanvas(
     val currentIsClickPositionMode = rememberUpdatedState(isClickPositionMode)
     val currentPickIntent = rememberUpdatedState(pickIntent)
     val currentOnOffsetPointChanged = rememberUpdatedState(onOffsetPointChanged)
+    val currentOnOffsetDragCancelled = rememberUpdatedState(onOffsetDragCancelled)
 
     val resolvedSwipePixels = remember(swipeDraft, snapshot, pickResult?.pickedNode) {
         if (swipeDraft == null) {
@@ -437,6 +439,8 @@ fun ScreenshotMagnifierCanvas(
                                     activeOffsetDrag = null
                                     if (committed) {
                                         currentOnOffsetPointChanged.value?.invoke(latestPoint, true)
+                                    } else {
+                                        currentOnOffsetDragCancelled.value?.invoke()
                                     }
                                 }
                                 return@awaitEachGesture
@@ -945,7 +949,7 @@ private fun DrawScope.drawClickPositionOverlay(
     if (viewport.scale <= 0f) return
     val anchorNode = overlay.anchorNode ?: fallbackAnchorNode
     val anchorBounds = anchorNode?.let { node ->
-        ScreenRect(
+        NodeBounds(
             left = minOf(node.attr.left, node.attr.right).toFloat(),
             top = minOf(node.attr.top, node.attr.bottom).toFloat(),
             right = maxOf(node.attr.left, node.attr.right).toFloat(),

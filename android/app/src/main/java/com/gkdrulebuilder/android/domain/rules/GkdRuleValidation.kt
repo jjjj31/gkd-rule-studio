@@ -264,7 +264,14 @@ private fun validateGroup(
     if (context.strict) {
         for (field in GROUP_RULE_ONLY_FIELDS) {
             val fieldValue = group[field]
-            if (fieldValue != null && fieldValue !is JsonNull) {
+            if (field == "position" && group.containsKey(field) && fieldValue is JsonNull) {
+                issue(
+                    "$path.$field",
+                    "position 不能显式为 null，未使用的字段必须省略",
+                    GkdRuleValidationCode.VALUE,
+                    context.issues,
+                )
+            } else if (fieldValue != null && fieldValue !is JsonNull) {
                 issue(
                     "$path.$field",
                     "GKD v1.13.2 仅支持规则级 $field，规则组级会被静默丢弃，请移至 rules[i]",
@@ -737,7 +744,18 @@ private fun checkOptionalPosition(
     issues: MutableList<GkdRuleValidationIssue>,
     strict: Boolean,
 ) {
-    if (value == null || value is JsonNull) return
+    if (value == null) return
+    if (value is JsonNull) {
+        if (strict) {
+            issue(
+                path,
+                "position 不能显式为 null，未使用的字段必须省略",
+                GkdRuleValidationCode.VALUE,
+                issues,
+            )
+        }
+        return
+    }
     val obj = value as? JsonObject
         ?: run {
             issue(path, "必须是对象", GkdRuleValidationCode.TYPE, issues)

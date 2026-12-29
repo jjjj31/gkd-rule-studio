@@ -336,7 +336,7 @@ fun FlowStepsTabContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = "${exportGate.message ?: "流程尚未准备完成"}。修正前「复制流程 JSON5」与「写入 GKD 本地规则」已停用。",
+                text = "${exportGate.message ?: "流程尚未准备完成"}。点击下方操作将自动定位到首个待修正字段，修正后即可复制、测试或写入 GKD。",
                 color = tokens.danger,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,

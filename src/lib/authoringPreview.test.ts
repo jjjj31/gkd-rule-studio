@@ -113,4 +113,30 @@ describe("rule preview shown before device testing", () => {
     expect(preview.unknowns.join(" ")).toContain("轨迹提示");
     expect(preview.unknowns.join(" ")).toContain("红点");
   });
+
+  it("explicitly marks legacy group-level position as ignored by GKD and prompts migration", () => {
+    const app: AppRuleDraft = {
+      id: "com.demo",
+      name: "Demo",
+      groups: [{
+        key: 0,
+        name: "遗留组级偏移",
+        action: "clickCenter",
+        position: { right: "-width * 0.0557", top: "-height * 0.0569" },
+        rules: [{
+          key: 0,
+          matches: ['[text="弹窗"][visibleToUser=true]'],
+        }],
+      }],
+    };
+    const preview = describeRulePreview(app, snapshot, {
+      hitCount: 1,
+      clickNodes: [],
+      supportNodes: [],
+    });
+    expect(preview.summaries[0]).toContain("组级遗留");
+    expect(preview.summaries[0]).toContain("已忽略");
+    expect(preview.summaries[0]).toContain("请迁移");
+    expect(preview.unknowns.some((u) => u.includes("组级") && u.includes("忽略"))).toBe(true);
+  });
 });

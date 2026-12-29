@@ -2,10 +2,15 @@ package com.gkdrulebuilder.android.domain.rules
 
 import com.gkdrulebuilder.android.domain.ai.AiCandidateVerification
 import com.gkdrulebuilder.android.domain.ai.AiCandidateVerificationOptions
+import com.gkdrulebuilder.android.domain.ai.AiRuleCandidate
 import com.gkdrulebuilder.android.domain.ai.AiRuleVerification
+import com.gkdrulebuilder.android.domain.ai.AiVerificationFailureCode
+import com.gkdrulebuilder.android.domain.ai.AiVerificationStatus
+import com.gkdrulebuilder.android.domain.ai.analyzeRuleClickPosition
 import com.gkdrulebuilder.android.domain.ai.assessAiAutoRepairNeed
 import com.gkdrulebuilder.android.domain.ai.decodeAiRuleCandidateElement
 import com.gkdrulebuilder.android.domain.ai.overrideAiCandidatePosition
+import com.gkdrulebuilder.android.domain.ai.parseAiCandidates
 import com.gkdrulebuilder.android.domain.ai.rerankAiCandidates
 import com.gkdrulebuilder.android.domain.ai.restoreAiCandidatePosition
 import com.gkdrulebuilder.android.domain.ai.retrieveOnDeviceFewShot
@@ -59,6 +64,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -1365,5 +1371,430 @@ class ClickPositionContractsTest {
         )
         assertTrue(validateAppRuleDraft(app, strict = true).valid)
         assertEquals(emptyList<String>(), collectAppDraftPositionHardErrors(app))
+    }
+
+    @Test
+    fun missingPositionInClickPositionModeFailsVerificationAndTriggersAutoRepair() {
+        val snapshot = normalizeSnapshot(
+            RawGkdSnapshot(
+                id = 9101L,
+                appId = "com.demo.offset",
+                activityId = "com.demo.offset.MainActivity",
+                screenWidth = 1080,
+                screenHeight = 2400,
+                isLandscape = false,
+                nodes = listOf(
+                    com.gkdrulebuilder.android.domain.core.SnapshotNode(
+                        id = 0,
+                        pid = -1,
+                        idQf = false,
+                        textQf = false,
+                        attr = com.gkdrulebuilder.android.domain.core.SnapshotNodeAttr(
+                            name = "android.widget.FrameLayout",
+                            left = 0,
+                            top = 0,
+                            right = 1080,
+                            bottom = 2400,
+                            width = 1080,
+                            height = 2400,
+                            childCount = 1,
+                            index = 0,
+                            depth = 0,
+                            visibleToUser = true,
+                        ),
+                    ),
+                    com.gkdrulebuilder.android.domain.core.SnapshotNode(
+                        id = 1,
+                        pid = 0,
+                        idQf = true,
+                        textQf = false,
+                        attr = com.gkdrulebuilder.android.domain.core.SnapshotNodeAttr(
+                            name = "android.view.ViewGroup",
+                            id = "com.demo.offset:id/ad_card",
+                            vid = "ad_card",
+                            left = 100,
+                            top = 400,
+                            right = 980,
+                            bottom = 1600,
+                            width = 880,
+                            height = 1200,
+                            childCount = 0,
+                            index = 0,
+                            depth = 1,
+                            clickable = true,
+                            visibleToUser = true,
+                        ),
+                    ),
+                ),
+            ),
+            "missing-position-regression",
+        )
+        val anchor = snapshot.nodeById.getValue(1)
+        val desiredFar = PositionPixelPoint(940.0, 440.0)
+        val desiredNearCenter = PositionPixelPoint(540.0, 1000.0)
+
+        val missingPosCandidate = AiRuleCandidate(
+            id = "missing-pos",
+            title = "缺 position 候选",
+            summary = "",
+            risk = "",
+            app = AppRuleDraft(
+                id = snapshot.appId,
+                name = "Demo",
+                groups = listOf(
+                    AppRuleGroupDraft(
+                        key = 0,
+                        name = "弹窗",
+                        rules = listOf(
+                            RuleDraft(
+                                key = 0,
+                                matches = listOf("[vid=\"ad_card\"][visibleToUser=true]"),
+                                activityIds = StringOrList.Single("com.demo.offset.MainActivity"),
+                                action = "clickCenter",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val farOpts = AiCandidateVerificationOptions(
+            desiredOffsetPoint = desiredFar,
+            isClickPositionMode = true,
+        )
+        val farVerifications = verifyAiCandidates(snapshot, listOf(missingPosCandidate), anchor, farOpts)
+        assertEquals(AiVerificationStatus.FAIL, farVerifications.single().status)
+        assertTrue(farVerifications.single().failureCodes.contains(AiVerificationFailureCode.WRONG_POSITION))
+        assertTrue(farVerifications.single().diagnostics.any { it.contains("缺少 position") })
+
+        val reranked = rerankAiCandidates(snapshot, listOf(missingPosCandidate), anchor, farOpts)
+        val repair = assessAiAutoRepairNeed(snapshot, reranked, anchor, farOpts)
+        assertTrue("缺少 position 应触发自动修复", repair.needsRepair)
+
+        val nearOpts = AiCandidateVerificationOptions(
+            desiredOffsetPoint = desiredNearCenter,
+            isClickPositionMode = true,
+        )
+        val nearAnalysis = analyzeRuleClickPosition(
+            snapshot = snapshot,
+            group = missingPosCandidate.app.groups[0],
+            rule = missingPosCandidate.app.groups[0].rules[0],
+            hitNodes = listOf(anchor),
+            options = nearOpts,
+        )
+        assertTrue(nearAnalysis.isPositionRule)
+        assertTrue(nearAnalysis.failureCodes.contains(AiVerificationFailureCode.INVALID_POSITION))
+
+        // back / none / swipe 豁免
+        val backRule = missingPosCandidate.app.groups[0].rules[0].copy(action = "back")
+        val backAnalysis = analyzeRuleClickPosition(
+            snapshot = snapshot,
+            group = missingPosCandidate.app.groups[0],
+            rule = backRule,
+            hitNodes = listOf(anchor),
+            options = farOpts,
+        )
+        assertFalse(backAnalysis.isPositionRule)
+        assertTrue(backAnalysis.failureCodes.isEmpty())
+    }
+
+    @Test
+    fun parseAiCandidatesRejectsInvalidPositionAndSwipeArgNullUnknownAndWrongTypes() {
+        val invalidPayloads = listOf(
+            // position null key
+            """{ candidates: [{ id: "c1", title: "A", app: { id: "com.demo", groups: [{ key: 0, name: "g", rules: [{ key: 0, matches: "[text='X']", action: "clickCenter", position: { left: null, right: "width * 0.2", top: "height * 0.5" } }] }] } }] }""",
+            // position unknown key
+            """{ candidates: [{ id: "c2", title: "A", app: { id: "com.demo", groups: [{ key: 0, name: "g", rules: [{ key: 0, matches: "[text='X']", action: "clickCenter", position: { unknownKey: 1, left: "width * 0.5", top: "height * 0.5" } }] }] } }] }""",
+            // position non-object string
+            """{ candidates: [{ id: "c3", title: "A", app: { id: "com.demo", groups: [{ key: 0, name: "g", rules: [{ key: 0, matches: "[text='X']", action: "clickCenter", position: "width * 0.5" }] }] } }] }""",
+            // position boolean value
+            """{ candidates: [{ id: "c4", title: "A", app: { id: "com.demo", groups: [{ key: 0, name: "g", rules: [{ key: 0, matches: "[text='X']", action: "clickCenter", position: { left: true, top: "height * 0.5" } }] }] } }] }""",
+            // explicit position: null
+            """{ candidates: [{ id: "c5", title: "A", app: { id: "com.demo", groups: [{ key: 0, name: "g", rules: [{ key: 0, matches: "[text='X']", action: "clickCenter", position: null }] }] } }] }""",
+            // swipeArg.end: null
+            """{ candidates: [{ id: "c6", title: "A", app: { id: "com.demo", groups: [{ key: 0, name: "g", rules: [{ key: 0, matches: "[text='X']", action: "swipe", swipeArg: { start: { x: "screenWidth * 0.5", y: "screenHeight * 0.8" }, end: null, duration: 280 } }] }] } }] }""",
+        )
+
+        for ((idx, raw) in invalidPayloads.withIndex()) {
+            var threw = false
+            try {
+                parseAiCandidates(raw)
+            } catch (_: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("非法载荷 #$idx 应被 parseAiCandidates 严格拦截：$raw", threw)
+        }
+    }
+
+    @Test
+    fun collectAppDraftPositionHardErrorsBlocksExplicitNullPosition() {
+        val ruleNullJson = CONTRACT_JSON.parseToJsonElement(
+            """{"id":"com.demo","name":"Demo","groups":[{"key":0,"name":"g","rules":[{"key":0,"matches":["[text=\"关闭\"]"],"position":null}]}]}""",
+        )
+        val ruleErrors = collectAppDraftPositionHardErrors(ruleNullJson)
+        assertTrue("显式 rule.position=null 应被硬错误拦截", ruleErrors.any { it.contains("null") })
+
+        val groupNullJson = CONTRACT_JSON.parseToJsonElement(
+            """{"id":"com.demo","name":"Demo","groups":[{"key":0,"name":"g","position":null,"rules":[{"key":0,"matches":["[text=\"关闭\"]"]}]}]}""",
+        )
+        val groupErrors = collectAppDraftPositionHardErrors(groupNullJson)
+        assertTrue("显式 group.position=null 应被硬错误拦截", groupErrors.any { it.contains("null") })
+    }
+
+    @Test
+    fun extraFeatureClearsBareLargeContainerRiskNoteAndRestoresWhenCleared() {
+        val snapshot = normalizeSnapshot(
+            RawGkdSnapshot(
+                id = 9102L,
+                appId = "com.demo.bare",
+                activityId = "com.demo.bare.HomeActivity",
+                screenWidth = 1080,
+                screenHeight = 2400,
+                isLandscape = false,
+                nodes = listOf(
+                    com.gkdrulebuilder.android.domain.core.SnapshotNode(
+                        id = 0,
+                        pid = -1,
+                        idQf = false,
+                        textQf = false,
+                        attr = com.gkdrulebuilder.android.domain.core.SnapshotNodeAttr(
+                            name = "android.widget.FrameLayout",
+                            left = 0,
+                            top = 0,
+                            right = 1080,
+                            bottom = 2400,
+                            width = 1080,
+                            height = 2400,
+                            childCount = 1,
+                            index = 0,
+                            depth = 0,
+                            visibleToUser = true,
+                        ),
+                    ),
+                    com.gkdrulebuilder.android.domain.core.SnapshotNode(
+                        id = 1,
+                        pid = 0,
+                        idQf = false,
+                        textQf = false,
+                        attr = com.gkdrulebuilder.android.domain.core.SnapshotNodeAttr(
+                            name = "android.view.ViewGroup",
+                            left = 0,
+                            top = 0,
+                            right = 1080,
+                            bottom = 2400,
+                            width = 1080,
+                            height = 2400,
+                            childCount = 1,
+                            index = 0,
+                            depth = 1,
+                            visibleToUser = true,
+                        ),
+                    ),
+                    com.gkdrulebuilder.android.domain.core.SnapshotNode(
+                        id = 2,
+                        pid = 1,
+                        idQf = false,
+                        textQf = true,
+                        attr = com.gkdrulebuilder.android.domain.core.SnapshotNodeAttr(
+                            name = "android.widget.TextView",
+                            text = "限时福利弹窗",
+                            left = 200,
+                            top = 800,
+                            right = 880,
+                            bottom = 900,
+                            width = 680,
+                            height = 100,
+                            childCount = 0,
+                            index = 0,
+                            depth = 2,
+                            visibleToUser = true,
+                        ),
+                    ),
+                ),
+            ),
+            "bare-container-extra-feature",
+        )
+        val bareNode = snapshot.nodeById.getValue(1)
+        val featureNode = snapshot.nodeById.getValue(2)
+        val pick = pickExistingNode(snapshot, bareNode)
+        val settings = RuleSettings(
+            groupName = "弹窗",
+            activityIds = "com.demo.bare.HomeActivity",
+            positionDraft = ClickPositionDraftConfig(
+                enabled = true,
+                anchor = ClickPositionAnchor.NODE,
+                position = GkdPosition(
+                    right = GkdCoordValue.Text("width * 0.1"),
+                    top = GkdCoordValue.Text("width * 0.12"),
+                ),
+            ),
+        )
+
+        val bareCandidates = generateRegionSelectorCandidates(snapshot, settings, pick, emptyList())
+        assertTrue(bareCandidates.isNotEmpty())
+        assertTrue(
+            "裸大容器未加特征时应有裸大容器提示",
+            bareCandidates.first().riskNotes.any { it.contains("裸大容器锚点") },
+        )
+
+        val withFeature = generateRegionSelectorCandidates(snapshot, settings, pick, listOf(featureNode))
+        assertTrue(withFeature.isNotEmpty())
+        assertFalse(
+            "补充语义特征后不应残留裸大容器提示",
+            withFeature.first().riskNotes.any { it.contains("裸大容器锚点") },
+        )
+        assertFalse(
+            withFeature.first().actionPlan.riskNotes.any { it.contains("裸大容器锚点") },
+        )
+
+        val clearedAgain = generateRegionSelectorCandidates(snapshot, settings, pick, emptyList())
+        assertTrue(
+            "清空特征后应重新出现裸大容器提示",
+            clearedAgain.first().riskNotes.any { it.contains("裸大容器锚点") },
+        )
+    }
+
+    @Test
+    fun createFlowAppRuleDraftPrefersFreshPositionDraftOverStaleCandidatePosition() {
+        val snapshot = normalizeSnapshot(
+            RawGkdSnapshot(
+                id = 9103L,
+                appId = "com.demo.flowpos",
+                activityId = "com.demo.flowpos.MainActivity",
+                screenWidth = 1080,
+                screenHeight = 2400,
+                isLandscape = false,
+                nodes = listOf(
+                    com.gkdrulebuilder.android.domain.core.SnapshotNode(
+                        id = 0,
+                        pid = -1,
+                        idQf = false,
+                        textQf = false,
+                        attr = com.gkdrulebuilder.android.domain.core.SnapshotNodeAttr(
+                            name = "android.widget.FrameLayout",
+                            left = 0,
+                            top = 0,
+                            right = 1080,
+                            bottom = 2400,
+                            width = 1080,
+                            height = 2400,
+                            childCount = 1,
+                            index = 0,
+                            depth = 0,
+                            visibleToUser = true,
+                        ),
+                    ),
+                    com.gkdrulebuilder.android.domain.core.SnapshotNode(
+                        id = 1,
+                        pid = 0,
+                        idQf = true,
+                        textQf = false,
+                        attr = com.gkdrulebuilder.android.domain.core.SnapshotNodeAttr(
+                            name = "android.view.ViewGroup",
+                            vid = "card_box",
+                            left = 100,
+                            top = 600,
+                            right = 980,
+                            bottom = 1600,
+                            width = 880,
+                            height = 1000,
+                            childCount = 0,
+                            index = 0,
+                            depth = 1,
+                            visibleToUser = true,
+                        ),
+                    ),
+                ),
+            ),
+            "flow-fresh-position",
+        )
+        val pick = pickExistingNode(snapshot, snapshot.nodeById.getValue(1))
+        val oldPos = GkdPosition(
+            left = GkdCoordValue.Text("width * 0.2"),
+            top = GkdCoordValue.Text("height * 0.2"),
+        )
+        val freshPos = GkdPosition(
+            right = GkdCoordValue.Text("width * 0.1"),
+            top = GkdCoordValue.Text("height * 0.15"),
+        )
+        val oldSettings = RuleSettings(
+            groupName = "流程",
+            positionDraft = ClickPositionDraftConfig(
+                enabled = true,
+                anchor = ClickPositionAnchor.NODE,
+                position = oldPos,
+            ),
+        )
+        val staleCandidate = generateRegionSelectorCandidates(snapshot, oldSettings, pick).first()
+        assertEquals(oldPos, staleCandidate.rule.position)
+
+        val freshSettings = oldSettings.copy(
+            positionDraft = ClickPositionDraftConfig(
+                enabled = true,
+                anchor = ClickPositionAnchor.NODE,
+                position = freshPos,
+            ),
+        )
+        val flowDraft = createFlowAppRuleDraft(
+            FlowDraftInput(
+                flowName = "新鲜坐标流程",
+                steps = listOf(
+                    FlowStepInput(
+                        id = "s1",
+                        title = "偏移点击",
+                        ruleSettings = freshSettings,
+                        snapshot = snapshot,
+                        pickResult = pick,
+                        candidates = listOf(staleCandidate),
+                        selectedCandidate = staleCandidate,
+                    ),
+                ),
+            ),
+        )
+        assertEquals(freshPos, flowDraft!!.groups[0].rules[0].position)
+    }
+
+    @Test
+    fun formatPositionSummaryUsesRealAnchorNodeDimensionsWhenSnapshotIsNull() {
+        val snapshot = normalizeSnapshot(
+            RawGkdSnapshot(
+                id = 9104L,
+                appId = "com.demo.summary",
+                screenWidth = 1080,
+                screenHeight = 2400,
+                isLandscape = false,
+                nodes = listOf(
+                    com.gkdrulebuilder.android.domain.core.SnapshotNode(
+                        id = 0,
+                        pid = -1,
+                        idQf = false,
+                        textQf = false,
+                        attr = com.gkdrulebuilder.android.domain.core.SnapshotNodeAttr(
+                            name = "android.view.ViewGroup",
+                            left = 100,
+                            top = 200,
+                            right = 500,
+                            bottom = 400,
+                            width = 400,
+                            height = 200,
+                            childCount = 0,
+                            index = 0,
+                            depth = 0,
+                            visibleToUser = true,
+                        ),
+                    ),
+                ),
+            ),
+            "summary-null-snapshot",
+        )
+        val realAnchor = snapshot.nodeById.getValue(0)
+        val pos = GkdPosition(
+            left = GkdCoordValue.Number(40.0),
+            top = GkdCoordValue.Number(20.0),
+        )
+        assertEquals(
+            "按节点 · 左 10%, 上 10%",
+            formatPositionSummary(pos, snapshot = null, anchorNode = realAnchor),
+        )
     }
 }

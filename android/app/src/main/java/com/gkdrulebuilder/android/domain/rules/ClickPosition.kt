@@ -172,7 +172,7 @@ fun formatPositionRatio(ratio: Double): String {
     return normalized.toPlainString()
 }
 
-private fun formatScaledExpression(base: String, ratio: Double): String {
+internal fun formatScaledExpression(base: String, ratio: Double): String {
     val formatted = formatPositionRatio(ratio)
     return if (formatted.startsWith("-")) {
         "-$base * ${formatted.substring(1)}"
@@ -952,10 +952,20 @@ fun formatPositionSummary(
     val vRaw = position.value(vKey) ?: return "自定义表达式"
 
     val hasRealAnchor = anchorNode != null && anchorNode.attr.width > 0 && anchorNode.attr.height > 0
-    val env = if (snapshot != null && hasRealAnchor) {
-        buildSnapshotCoordinateEnv(snapshot, anchorNode)
-    } else {
-        syntheticPositionEnv(ClickPositionAnchor.NODE)
+    val env = when {
+        snapshot != null && hasRealAnchor -> buildSnapshotCoordinateEnv(snapshot, anchorNode)
+        hasRealAnchor -> SwipeCoordinateEnv(
+            left = anchorNode!!.attr.left.toDouble(),
+            top = anchorNode.attr.top.toDouble(),
+            right = anchorNode.attr.right.toDouble(),
+            bottom = anchorNode.attr.bottom.toDouble(),
+            width = anchorNode.attr.width.toDouble(),
+            height = anchorNode.attr.height.toDouble(),
+            screenWidth = 1000.0,
+            screenHeight = 1000.0,
+            random = 0.5,
+        )
+        else -> syntheticPositionEnv(ClickPositionAnchor.NODE)
     }
 
     val evalH = evaluateGkdCoordinateExpression(hRaw, env)
@@ -1034,16 +1044,14 @@ fun collectAppDraftPositionHardErrors(
     var hasPosition = false
     for (groupElement in groups) {
         val group = groupElement as? JsonObject ?: continue
-        val groupPos = group["position"]
-        if (groupPos != null && groupPos !is JsonNull) {
+        if (group.containsKey("position")) {
             hasPosition = true
             break
         }
         val rules = group["rules"] as? JsonArray ?: continue
         for (ruleElement in rules) {
             val rule = ruleElement as? JsonObject ?: continue
-            val rulePos = rule["position"]
-            if (rulePos != null && rulePos !is JsonNull) {
+            if (rule.containsKey("position")) {
                 hasPosition = true
                 break
             }
@@ -1074,10 +1082,8 @@ fun collectAppDraftPositionHardErrors(
             val groupContext = PositionRuleContext.fromJsonObject(group)
             for (ruleElement in rules) {
                 val rule = ruleElement as? JsonObject ?: continue
-                val posElement = rule["position"]
-                if (posElement == null || posElement is JsonNull) continue
-                val position = (posElement as? JsonObject)?.let(GkdPosition::fromJsonObject)
-                    ?: GkdPosition()
+                val posElement = rule["position"] as? JsonObject ?: continue
+                val position = GkdPosition.fromJsonObject(posElement)
                 val report = evaluatePositionGuardrails(
                     position = position,
                     snapshot = snapshot,

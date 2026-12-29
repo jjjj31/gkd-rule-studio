@@ -114,8 +114,10 @@ import {
 import {
   buildFlowHelpPrompt,
   createFlowAppRuleDraft,
+  formatFlowStepActionBadge,
   stringifyFlowRuleDraft,
 } from "../lib/flowDraft";
+import { collectAppDraftPositionHardErrors } from "../lib/clickPosition";
 import { buildHelpPrompt } from "../lib/helpPrompt";
 import {
   applyAiProfileAutoTune,
@@ -1892,11 +1894,10 @@ export function AndroidLiteApp() {
     targetNode: NormalizedSnapshotNode | null = activeTriggerNode,
     reportError: (msg: string) => void = setMessage,
   ): boolean {
-    const hardErrors = collectAppDraftSwipeHardErrors(
-      app,
-      targetSnapshot,
-      targetNode,
-    );
+    const hardErrors = [
+      ...collectAppDraftSwipeHardErrors(app, targetSnapshot, targetNode),
+      ...collectAppDraftPositionHardErrors(app, targetSnapshot, targetNode),
+    ];
     if (hardErrors.length === 0) return true;
     if (actionMode === "swipe") {
       triggerSwipeFormErrorFocus();
@@ -3354,23 +3355,39 @@ export function AndroidLiteApp() {
           pickResult?.pickedNode ??
           null
         : null;
-    const swipeHardErrors = collectAppDraftSwipeHardErrors(
-      candidate.app,
-      snapshotMatches ? snapshot : null,
-      targetNode,
-    );
-    if (swipeHardErrors.length > 0) {
+    const verification =
+      snapshot && snapshotMatches
+        ? verifyAiCandidates(snapshot, [candidate], targetNode)[0] ?? null
+        : null;
+    const positionAnchorNode =
+      snapshot &&
+      snapshotMatches &&
+      verification?.matchedNodeIds[0] !== undefined
+        ? snapshot.nodeById.get(verification.matchedNodeIds[0]) ?? targetNode
+        : targetNode;
+    const actionHardErrors = [
+      ...collectAppDraftSwipeHardErrors(
+        candidate.app,
+        snapshotMatches ? snapshot : null,
+        targetNode,
+      ),
+      ...collectAppDraftPositionHardErrors(
+        candidate.app,
+        snapshotMatches ? snapshot : null,
+        positionAnchorNode,
+      ),
+    ];
+    if (actionHardErrors.length > 0) {
       if (actionMode === "swipe") {
         triggerSwipeFormErrorFocus();
       }
-      reportError(`无法加入测试：${candidate.title} ${swipeHardErrors[0]}`);
+      reportError(`无法加入测试：${candidate.title} ${actionHardErrors[0]}`);
       return false;
     }
     if (effectiveMode !== "single" || !snapshot) return true;
     if (!snapshotMatches) {
       return true;
     }
-    const verification = verifyAiCandidates(snapshot, [candidate], targetNode)[0];
     if (!verification) return true;
     if (verification.failureCodes.includes("invalid_selector")) {
       reportError(
@@ -6349,23 +6366,6 @@ const FlowStepChipContent = forwardRef<
     </button>
   );
 });
-
-function formatFlowStepActionBadge(step: FlowRuleStep): {
-  label: string;
-  isSwipe: boolean;
-} {
-  if (step.ruleSettings.action !== "swipe") {
-    return { label: "点击", isSwipe: false };
-  }
-  const resolved = resolveSwipeDraftToArg(step.ruleSettings.swipeDraft);
-  if (!resolved.ok) {
-    return { label: "滑动 · 轨迹待修正", isSwipe: true };
-  }
-  return {
-    label: `滑动 · ${formatSwipeSummary(resolved.swipeArg)}`,
-    isSwipe: true,
-  };
-}
 
 const restrictDragToHorizontalAxis: Modifier = ({ transform }) => ({
   ...transform,

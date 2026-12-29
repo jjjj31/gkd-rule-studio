@@ -1,6 +1,9 @@
 import type { ParsedGkdSnapshot } from "../types/gkdSnapshot";
 import type { AppRuleDraft, RuleDraft, SelectorValidation } from "../types/ruleDraft";
-import { evaluatePositionGuardrails } from "./clickPosition";
+import {
+  evaluatePositionGuardrails,
+  withDeterministicRandom,
+} from "./clickPosition";
 import {
   validateAiCandidateAgainstSnapshot,
   validateAppRuleAgainstSnapshot,
@@ -254,7 +257,7 @@ function findClickPositionFailure(
     if (!position) continue;
 
     const anchorNode = result.clickNodes[0];
-    const env = buildCoordinateEnv(snapshot, anchorNode);
+    const env = withDeterministicRandom(buildCoordinateEnv(snapshot, anchorNode));
     const evaluation = evaluateGkdPosition(position, env);
     if (!evaluation.ok) {
       return {

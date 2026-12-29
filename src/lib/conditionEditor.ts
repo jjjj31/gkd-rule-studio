@@ -159,10 +159,29 @@ const POSITION_SILENT_NODE_OVERRIDE_ACTIONS = new Set(["click", "longClick"]);
  * click / clickNode / longClick / longClickNode / back / none / swipe 均会静默忽略或互斥。
  */
 export function detectPositionActionConflict(
-  rule: Pick<RuleDraft, "action" | "position">,
+  rule: Pick<RuleDraft, "action" | "position" | "swipeArg">,
 ): PositionActionConflict | null {
   if (rule.position === undefined || rule.position === null) return null;
   const action = rule.action;
+  const hasSwipeArg = rule.swipeArg !== undefined && rule.swipeArg !== null;
+  if (hasSwipeArg) {
+    const recommendedAction: "clickCenter" | "longClickCenter" =
+      action === "longClick" ||
+      action === "longClickNode" ||
+      action === "longClickCenter"
+        ? "longClickCenter"
+        : "clickCenter";
+    const message =
+      action === "swipe"
+        ? '当前动作 "swipe" 与滑动轨迹（swipeArg）不能与偏移坐标（position）同时生效；请切回 "clickCenter"（清除 swipeArg）或清除偏移坐标。'
+        : `规则不能同时携带偏移坐标（position）与滑动轨迹（swipeArg）；请切回 "${recommendedAction}"（清除 swipeArg）或清除偏移坐标。`;
+    return {
+      action: action ?? "clickCenter",
+      position: rule.position,
+      recommendedAction,
+      message,
+    };
+  }
   if (action === undefined || action === "" || POSITION_ALLOWED_ACTIONS.has(action)) {
     return null;
   }

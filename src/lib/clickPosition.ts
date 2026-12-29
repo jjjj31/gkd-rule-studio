@@ -293,7 +293,7 @@ export function detectPositionAnchor(position: GkdPosition): ClickPositionAnchor
   return "custom";
 }
 
-function withDeterministicRandom(env: GkdCoordinateEnv): GkdCoordinateEnv {
+export function withDeterministicRandom(env: GkdCoordinateEnv): GkdCoordinateEnv {
   return {
     left: env.left,
     top: env.top,
@@ -951,10 +951,21 @@ export function formatPositionSummary(
   const hasRealAnchor = Boolean(
     anchorNode && anchorNode.attr.width > 0 && anchorNode.attr.height > 0,
   );
-  const env =
-    snapshot && hasRealAnchor
+  const env: GkdCoordinateEnv = hasRealAnchor
+    ? snapshot
       ? withDeterministicRandom(buildCoordinateEnv(snapshot, anchorNode))
-      : syntheticPositionEnv("node");
+      : {
+          left: anchorNode!.attr.left,
+          top: anchorNode!.attr.top,
+          right: anchorNode!.attr.right,
+          bottom: anchorNode!.attr.bottom,
+          width: anchorNode!.attr.width,
+          height: anchorNode!.attr.height,
+          screenWidth: 1000,
+          screenHeight: 1000,
+          random: 0.5,
+        }
+    : syntheticPositionEnv("node");
 
   const evalH = evaluateGkdCoordinateExpression(hRaw, env);
   const evalV = evaluateGkdCoordinateExpression(vRaw, env);
@@ -1007,7 +1018,8 @@ export function formatPositionSummary(
   return `按节点 · ${hText}, ${vText}`;
 }
 
-function stripNullCoordKeys(position: GkdPosition): GkdPosition {
+/** 清洗 GkdPosition：仅保留 6 个坐标键中的非空值，去除 undefined / null 键。 */
+export function cleanPositionKeys(position: GkdPosition): GkdPosition {
   const cleaned: GkdPosition = {};
   for (let i = 0; i < POSITION_KEYS.length; i += 1) {
     const key = POSITION_KEYS[i];
@@ -1029,9 +1041,16 @@ export function collectAppDraftPositionHardErrors(
   anchorNode?: NormalizedSnapshotNode | null,
 ): string[] {
   const hasPosition = app.groups.some((group) => {
-    if (group.position !== undefined && group.position !== null) return true;
+    if (
+      Object.prototype.hasOwnProperty.call(group, "position") &&
+      group.position !== undefined
+    ) {
+      return true;
+    }
     return group.rules.some(
-      (rule) => rule.position !== undefined && rule.position !== null,
+      (rule) =>
+        Object.prototype.hasOwnProperty.call(rule, "position") &&
+        rule.position !== undefined,
     );
   });
   if (!hasPosition) return [];
@@ -1055,9 +1074,15 @@ export function collectAppDraftPositionHardErrors(
       const group = app.groups[g];
       for (let r = 0; r < group.rules.length; r += 1) {
         const rule = group.rules[r];
-        if (rule.position === undefined || rule.position === null) continue;
+        if (
+          !rule.position ||
+          typeof rule.position !== "object" ||
+          Array.isArray(rule.position)
+        ) {
+          continue;
+        }
         const report = evaluatePositionGuardrails({
-          position: stripNullCoordKeys(rule.position),
+          position: cleanPositionKeys(rule.position),
           snapshot,
           anchorNode: anchorNode ?? null,
           rule,

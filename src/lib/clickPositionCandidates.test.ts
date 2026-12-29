@@ -679,6 +679,57 @@ describe("local click-position candidate generation, scoring split, and exporter
     );
     expect("positionDraft" in plain.settings).toBe(false);
   });
+
+  it("refreshes bare-fullscreen-anchor risk notes when extra features are added and removed", () => {
+    const snapshot = buildKuaishouModalSnapshot();
+    const fullscreenNode = snapshot.nodeById.get(1)!;
+    const titleFeatureNode = snapshot.nodeById.get(3)!;
+    const pick = pickExistingNode(snapshot, fullscreenNode);
+    const offsetSettings: RuleSettings = {
+      ...DEFAULT_RULE_SETTINGS,
+      activityIds: snapshot.activityId!,
+      positionDraft: {
+        enabled: true,
+        anchor: "node",
+        position: { right: "width * 0.088", top: "width * 0.148" },
+      },
+    };
+
+    const bareCandidates = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: offsetSettings,
+      pickResult: pick,
+    });
+    const bareAnchor = bareCandidates.find(
+      (c) => c.validation.clickNodes[0]?.id === fullscreenNode.id && c.rule.matches.length === 1,
+    );
+    expect(bareAnchor).toBeDefined();
+    expect(bareAnchor!.riskNotes.some((n) => n.includes("裸大容器锚点"))).toBe(true);
+    expect(bareAnchor!.actionPlan.riskNotes.some((n) => n.includes("裸大容器锚点"))).toBe(true);
+
+    const withFeature = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: offsetSettings,
+      pickResult: pick,
+      extraFeatureNodes: [titleFeatureNode],
+    });
+    const featuredAnchor = withFeature.find((c) => c.id === bareAnchor!.id);
+    expect(featuredAnchor).toBeDefined();
+    expect(featuredAnchor!.rule.matches.length).toBeGreaterThan(1);
+    expect(featuredAnchor!.riskNotes.some((n) => n.includes("裸大容器锚点"))).toBe(false);
+    expect(featuredAnchor!.actionPlan.riskNotes.some((n) => n.includes("裸大容器锚点"))).toBe(false);
+
+    // 清空特征后若仍为裸大容器，应重新包含裸大容器锚点提示
+    const afterCleared = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: offsetSettings,
+      pickResult: pick,
+      extraFeatureNodes: [],
+    });
+    const clearedAnchor = afterCleared.find((c) => c.id === bareAnchor!.id);
+    expect(clearedAnchor).toBeDefined();
+    expect(clearedAnchor!.riskNotes.some((n) => n.includes("裸大容器锚点"))).toBe(true);
+  });
 });
 
 function buildKuaishouModalSnapshot() {

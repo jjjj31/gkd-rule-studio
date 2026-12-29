@@ -197,7 +197,7 @@ function applyExtraFeaturesToCandidates({
     ruleSettings.actionMaximum === 1;
   const extraLabels = extraFeatureNodes.map((n) => `#${n.id}`).join("、");
 
-  return candidates.map((candidate) => {
+  const updated = candidates.map((candidate) => {
     const mergedMatches: string[] = [];
     const seenSel = new Set<string>();
     for (let i = 0; i < extraSelectors.length; i += 1) {
@@ -266,6 +266,15 @@ function applyExtraFeaturesToCandidates({
       ],
     };
   });
+
+  if (isClickPositionEnabled(ruleSettings)) {
+    return reapplyPositionDraftToCandidates({
+      candidates: updated,
+      snapshot,
+      ruleSettings,
+    });
+  }
+  return updated;
 }
 
 function isSwipeRiskNote(note: string): boolean {

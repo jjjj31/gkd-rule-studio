@@ -479,8 +479,8 @@ private fun createFlowRule(
             preKeys = preKeys,
         )
         FlowStepActionKind.POSITION -> {
-            val nextPosition = candidateRule.position?.takeUnless { it.isEmpty() }
-                ?: resolveStepPosition(step.step)
+            val nextPosition = resolveStepPosition(step.step)
+                ?: candidateRule.position?.takeUnless { it.isEmpty() }
             val preserveLongClick =
                 candidateRule.action == "longClickCenter" ||
                     step.step.ruleSettings.action == "longClickCenter"

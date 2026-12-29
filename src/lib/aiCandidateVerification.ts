@@ -11,6 +11,7 @@ import type {
   RuleDraft,
 } from "../types/ruleDraft";
 import {
+  cleanPositionKeys,
   detectPositionAnchor,
   evaluatePositionGuardrails,
   resolvePositionDraft,
@@ -180,26 +181,6 @@ function hasNullPositionKey(position: GkdPosition): boolean {
   return false;
 }
 
-function stripNullPositionKeys(position: GkdPosition): GkdPosition {
-  const out: GkdPosition = {};
-  const keys: readonly (keyof GkdPosition)[] = [
-    "left",
-    "top",
-    "right",
-    "bottom",
-    "x",
-    "y",
-  ];
-  for (let i = 0; i < keys.length; i += 1) {
-    const key = keys[i];
-    const value = position[key];
-    if (value !== undefined && value !== null) {
-      out[key] = value;
-    }
-  }
-  return out;
-}
-
 interface RulePositionDeviation {
   tier: "exact" | "soft_drift" | "wrong_position";
   evalX: number;
@@ -257,6 +238,80 @@ function analyzeRuleClickPosition(input: {
   const hasGroupPosition = group.position !== undefined && group.position !== null;
   const hasRulePosition = rule.position !== undefined && rule.position !== null;
   if (!hasGroupPosition && !hasRulePosition) {
+    const effectiveAction = getEffectiveAction(group, rule);
+    const isNonClickAction = Boolean(
+      effectiveAction && NON_CLICK_ACTIONS.has(effectiveAction),
+    );
+    const desired = options?.desiredOffsetPoint ?? null;
+    if (
+      options?.isClickPositionMode &&
+      desired &&
+      Number.isFinite(desired.x) &&
+      Number.isFinite(desired.y) &&
+      !isNonClickAction
+    ) {
+      const anchorNode = hitNodes[0] ?? null;
+      if (anchorNode) {
+        const cx = (anchorNode.attr.left + anchorNode.attr.right) / 2;
+        const cy = (anchorNode.attr.top + anchorNode.attr.bottom) / 2;
+        const shortSide = Math.max(
+          1,
+          Math.min(snapshot.screenWidth, snapshot.screenHeight),
+        );
+        const dx = cx - desired.x;
+        const dy = cy - desired.y;
+        const distPx = Math.hypot(dx, dy);
+        const tier2Max = shortSide * 0.08;
+        if (distPx > tier2Max) {
+          const centerXR = Math.round(cx);
+          const centerYR = Math.round(cy);
+          const targetXR = Math.round(desired.x);
+          const targetYR = Math.round(desired.y);
+          const dxR = Math.round(dx);
+          const dyR = Math.round(dy);
+          const distR = Math.round(distPx);
+          const hardDiagnostic = `点击偏移模式下缺少 position 字段，退化为点击节点中心 (${centerXR}, ${centerYR})，距目标落点 (${targetXR}, ${targetYR}) 偏差 (Δx=${formatSignedPx(dxR)}px, Δy=${formatSignedPx(dyR)}px)，距离约 ${distR}px（超出短边 8% 阈值 ${Math.round(tier2Max)}px），请补充相对 position 坐标。`;
+          return {
+            isPositionRule: true,
+            hasGroupPosition: false,
+            hasRulePosition: false,
+            hasValidRulePosition: false,
+            failureCodes: ["wrong_position"],
+            hardDiagnostics: [hardDiagnostic],
+            softDiagnostics: [],
+            report: null,
+            targetDeviation: {
+              tier: "wrong_position",
+              evalX: cx,
+              evalY: cy,
+              targetX: desired.x,
+              targetY: desired.y,
+              dx,
+              dy,
+              distPx,
+              shortSide,
+              hardDiagnostic,
+            },
+            positionTargetAccepted: false,
+          };
+        }
+      }
+      return {
+        isPositionRule: true,
+        hasGroupPosition: false,
+        hasRulePosition: false,
+        hasValidRulePosition: false,
+        failureCodes: ["invalid_position"],
+        hardDiagnostics: [
+          "点击偏移模式下缺少 position 字段，退化为点击节点中心，请补充相对 position 坐标。",
+        ],
+        softDiagnostics: [],
+        report: null,
+        targetDeviation: null,
+        positionTargetAccepted: false,
+      };
+    }
+
     return {
       isPositionRule: false,
       hasGroupPosition: false,
@@ -319,7 +374,7 @@ function analyzeRuleClickPosition(input: {
       addCode("invalid_position");
       hardDiagnostics.push("position 严禁包含 null 键，未使用的键必须直接省略。");
     }
-    const cleanPos = stripNullPositionKeys(rule.position);
+    const cleanPos = cleanPositionKeys(rule.position);
     const resolved = resolvePositionDraft({
       enabled: true,
       anchor: "custom",

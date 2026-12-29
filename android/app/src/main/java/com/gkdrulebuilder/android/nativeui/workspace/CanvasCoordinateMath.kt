@@ -107,6 +107,24 @@ fun screenToSnapshotPoint(
     return NodePoint(x = x, y = y)
 }
 
+/**
+ * 快照像素坐标系下的节点包围盒（区别于画布屏幕坐标 [ScreenRect]，避免二次缩放）。
+ */
+data class NodeBounds(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    val width: Float get() = right - left
+
+    val height: Float get() = bottom - top
+
+    val centerX: Float get() = (left + right) / 2f
+
+    val centerY: Float get() = (top + bottom) / 2f
+}
+
 data class ScreenRect(
     val left: Float,
     val top: Float,
@@ -344,7 +362,7 @@ fun clampPixelToSnapshotBounds(
 }
 
 fun computeOffsetConnectorGeometry(
-    anchorBounds: ScreenRect?,
+    anchorBounds: NodeBounds?,
     targetPixel: PositionPixelPoint,
     snapshotWidth: Int,
     snapshotHeight: Int,

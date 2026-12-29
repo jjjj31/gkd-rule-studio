@@ -283,7 +283,7 @@ private fun applyExtraFeaturesToCandidates(
         ruleSettings.actionMaximum == 1
     val extraLabels = extraFeatureNodes.joinToString("、") { "#${it.id}" }
 
-    return candidates.map { candidate ->
+    val updated = candidates.map { candidate ->
         val mergedMatches = mutableListOf<String>()
         val seenSelector = linkedSetOf<String>()
         for (selector in extraSelectors) {
@@ -338,6 +338,11 @@ private fun applyExtraFeaturesToCandidates(
             debugReasons = listOf("联合补充特征 $extraLabels（AND 必须同时出现）") +
                 candidate.debugReasons,
         )
+    }
+    return if (isClickPositionEnabled(ruleSettings)) {
+        reapplyPositionDraftToCandidates(updated, snapshot, ruleSettings)
+    } else {
+        updated
     }
 }
 

@@ -291,6 +291,17 @@ function validateGroup(
           "value",
           context.issues,
         );
+      } else if (
+        field === "position" &&
+        Object.prototype.hasOwnProperty.call(value, "position") &&
+        value.position === null
+      ) {
+        issue(
+          `${path}.position`,
+          "position 不能显式为 null，未使用的字段必须省略",
+          "value",
+          context.issues,
+        );
       }
     }
   } else {
@@ -746,7 +757,18 @@ function checkOptionalPosition(
   issues: GkdRuleValidationIssue[],
   strict: boolean,
 ): void {
-  if (value === undefined || value === null) return;
+  if (value === undefined) return;
+  if (value === null) {
+    if (strict) {
+      issue(
+        path,
+        "position 不能显式为 null，未使用的字段必须省略",
+        "value",
+        issues,
+      );
+    }
+    return;
+  }
   if (!isRecord(value)) {
     issue(path, "必须是对象", "type", issues);
     return;

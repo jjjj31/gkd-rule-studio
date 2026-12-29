@@ -190,6 +190,75 @@ fun analyzeRuleClickPosition(
     val hasGroupPosition = group.position != null
     val hasRulePosition = rule.position != null
     if (!hasGroupPosition && !hasRulePosition) {
+        val effectiveAction = getEffectiveAction(group, rule)
+        val isNonClickAction = effectiveAction != null && effectiveAction in NON_CLICK_ACTIONS
+        val desired = options.desiredOffsetPoint
+        if (
+            options.isClickPositionMode &&
+            desired != null &&
+            desired.x.isFinite() &&
+            desired.y.isFinite() &&
+            !isNonClickAction
+        ) {
+            val anchorNode = hitNodes.firstOrNull()
+            if (anchorNode != null) {
+                val cx = (anchorNode.attr.left + anchorNode.attr.right) / 2.0
+                val cy = (anchorNode.attr.top + anchorNode.attr.bottom) / 2.0
+                val shortSide = max(1, min(snapshot.screenWidth, snapshot.screenHeight)).toDouble()
+                val dx = cx - desired.x
+                val dy = cy - desired.y
+                val distPx = hypot(dx, dy)
+                val tier2Max = shortSide * 0.08
+                if (distPx > tier2Max) {
+                    val centerXR = Math.round(cx)
+                    val centerYR = Math.round(cy)
+                    val targetXR = Math.round(desired.x)
+                    val targetYR = Math.round(desired.y)
+                    val dxR = Math.round(dx)
+                    val dyR = Math.round(dy)
+                    val distR = Math.round(distPx)
+                    val hardDiagnostic =
+                        "点击偏移模式下缺少 position 字段，退化为点击节点中心 ($centerXR, $centerYR)，距目标落点 ($targetXR, $targetYR) 偏差 (Δx=${formatSignedPx(dxR)}px, Δy=${formatSignedPx(dyR)}px)，距离约 ${distR}px（超出短边 8% 阈值 ${Math.round(tier2Max)}px），请补充相对 position 坐标。"
+                    return RuleClickPositionAnalysis(
+                        isPositionRule = true,
+                        hasGroupPosition = false,
+                        hasRulePosition = false,
+                        hasValidRulePosition = false,
+                        failureCodes = listOf(AiVerificationFailureCode.WRONG_POSITION),
+                        hardDiagnostics = listOf(hardDiagnostic),
+                        softDiagnostics = emptyList(),
+                        report = null,
+                        targetDeviation = RulePositionDeviation(
+                            tier = "wrong_position",
+                            evalX = cx,
+                            evalY = cy,
+                            targetX = desired.x,
+                            targetY = desired.y,
+                            dx = dx,
+                            dy = dy,
+                            distPx = distPx,
+                            shortSide = shortSide,
+                            hardDiagnostic = hardDiagnostic,
+                        ),
+                        positionTargetAccepted = false,
+                    )
+                }
+            }
+            return RuleClickPositionAnalysis(
+                isPositionRule = true,
+                hasGroupPosition = false,
+                hasRulePosition = false,
+                hasValidRulePosition = false,
+                failureCodes = listOf(AiVerificationFailureCode.INVALID_POSITION),
+                hardDiagnostics = listOf(
+                    "点击偏移模式下缺少 position 字段，退化为点击节点中心，请补充相对 position 坐标。",
+                ),
+                softDiagnostics = emptyList(),
+                report = null,
+                targetDeviation = null,
+                positionTargetAccepted = false,
+            )
+        }
         return RuleClickPositionAnalysis(
             isPositionRule = false,
             hasGroupPosition = false,

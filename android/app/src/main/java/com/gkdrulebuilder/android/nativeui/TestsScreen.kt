@@ -126,9 +126,11 @@ fun inlineTestItemPositionSummary(item: InlineRuleTestItem): String? {
                 return formatPositionSummary(pos)
             }
         }
+    }
+    for (group in item.app.groups) {
         val groupPos = group.position
         if (groupPos != null && !groupPos.isEmpty()) {
-            return formatPositionSummary(groupPos)
+            return "${formatPositionSummary(groupPos)}（组级遗留，GKD 已忽略，请迁移）"
         }
     }
     return null
@@ -791,7 +793,11 @@ private fun InlineTestCard(
                     if (positionSummary != null) {
                         GkdStatusPill(
                             text = "偏移 · $positionSummary",
-                            tone = GkdPillTone.PRIMARY,
+                            tone = if (positionSummary.contains("组级遗留")) {
+                                GkdPillTone.WARN
+                            } else {
+                                GkdPillTone.PRIMARY
+                            },
                         )
                     }
                     if (syncError != null && testing) {

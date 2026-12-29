@@ -85,7 +85,6 @@ data class StudioNavigationState(
     val route: StudioRoute = StudioRoute.MainShell(MainTab.HOME),
     val overlayStack: List<StudioOverlay> = emptyList(),
     val canvasPickIntent: CanvasPickIntent = CanvasPickIntent.NORMAL,
-    val positionOffsetActive: Boolean = false,
     val deletingSnapshots: Boolean = false,
     val cancellableLoading: Boolean = false,
     val selectedSnapshotIds: Set<Long> = emptySet(),
@@ -138,14 +137,12 @@ fun StudioNavigationState.openMainTab(tab: MainTab): StudioNavigationState =
     copy(
         route = StudioRoute.MainShell(tab),
         canvasPickIntent = CanvasPickIntent.NORMAL,
-        positionOffsetActive = false,
     )
 
 fun StudioNavigationState.openLibraryDetail(appId: String): StudioNavigationState =
     copy(
         route = StudioRoute.LibraryDetail(appId),
         canvasPickIntent = CanvasPickIntent.NORMAL,
-        positionOffsetActive = false,
     )
 
 fun StudioNavigationState.openWorkspace(
@@ -154,7 +151,6 @@ fun StudioNavigationState.openWorkspace(
 ): StudioNavigationState = copy(
     route = StudioRoute.Workspace(snapshotIds = snapshotIds, mode = mode),
     canvasPickIntent = CanvasPickIntent.NORMAL,
-    positionOffsetActive = false,
     selectedSnapshotIds = snapshotIds.toSet(),
 )
 
@@ -162,7 +158,6 @@ fun StudioNavigationState.exitWorkspace(): StudioNavigationState =
     copy(
         route = StudioRoute.MainShell(MainTab.HOME),
         canvasPickIntent = CanvasPickIntent.NORMAL,
-        positionOffsetActive = false,
     )
 
 fun StudioNavigationState.pushOverlay(overlay: StudioOverlay): StudioNavigationState =
@@ -176,9 +171,6 @@ fun StudioNavigationState.popOverlayIfTop(overlay: StudioOverlay): StudioNavigat
 
 fun StudioNavigationState.withCanvasPickIntent(intent: CanvasPickIntent): StudioNavigationState =
     copy(canvasPickIntent = intent)
-
-fun StudioNavigationState.withPositionOffsetActive(active: Boolean): StudioNavigationState =
-    copy(positionOffsetActive = active)
 
 fun StudioNavigationState.withDeleting(deleting: Boolean): StudioNavigationState =
     copy(deletingSnapshots = deleting)
@@ -222,7 +214,7 @@ fun reduceBackPress(state: StudioNavigationState): BackDecision {
     if (route is StudioRoute.Workspace && hasActivePickSubmode(state.canvasPickIntent)) {
         val nextIntent = unwindCanvasPickIntent(
             intent = state.canvasPickIntent,
-            positionOffsetEnabled = state.positionOffsetActive,
+            positionOffsetEnabled = false,
         )
         return BackDecision.ExitCanvasPick(state.copy(canvasPickIntent = nextIntent))
     }
@@ -232,7 +224,6 @@ fun reduceBackPress(state: StudioNavigationState): BackDecision {
             state.copy(
                 route = StudioRoute.MainShell(MainTab.HOME),
                 canvasPickIntent = CanvasPickIntent.NORMAL,
-                positionOffsetActive = false,
             ),
         )
     }

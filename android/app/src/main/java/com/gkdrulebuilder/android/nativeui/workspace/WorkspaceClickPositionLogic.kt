@@ -23,8 +23,8 @@ import com.gkdrulebuilder.android.domain.rules.SelectorCandidate
 import com.gkdrulebuilder.android.domain.rules.collectAppDraftPositionHardErrors
 import com.gkdrulebuilder.android.domain.rules.detectPositionAnchor
 import com.gkdrulebuilder.android.domain.rules.evaluatePositionGuardrails
-import com.gkdrulebuilder.android.domain.rules.formatPositionRatio
 import com.gkdrulebuilder.android.domain.rules.formatPositionSummary
+import com.gkdrulebuilder.android.domain.rules.formatScaledExpression
 import com.gkdrulebuilder.android.domain.rules.isClickPositionEnabled
 import com.gkdrulebuilder.android.domain.rules.parseActivityIdsSetting
 import com.gkdrulebuilder.android.domain.rules.pixelToAdaptivePosition
@@ -37,6 +37,7 @@ import com.gkdrulebuilder.android.domain.swipe.SwipeCoordinateEnv
 import com.gkdrulebuilder.android.domain.swipe.SwipeScreenSize
 import com.gkdrulebuilder.android.domain.swipe.SwipeTriggerBounds
 import com.gkdrulebuilder.android.domain.swipe.buildCoordinateEnv
+import com.gkdrulebuilder.android.domain.swipe.collectAppDraftSwipeHardErrors
 import com.gkdrulebuilder.android.domain.swipe.evaluateGkdPosition
 import com.gkdrulebuilder.android.domain.swipe.validateGkdCoordinateExpression
 import kotlin.math.abs
@@ -79,7 +80,21 @@ data class AiCandidatePositionPreview(
     val deviationTier: String?,
     val deviationText: String?,
     val isOverridden: Boolean,
+    val preservesLongClickAction: Boolean = false,
 )
+
+data class AiPositionDragPreview(
+    val candidateId: String,
+    val position: GkdPosition,
+    val evaluation: GkdPositionEvaluation,
+)
+
+data class CandidateActionHardErrors(
+    val swipeErrors: List<String> = emptyList(),
+    val positionErrors: List<String> = emptyList(),
+) {
+    val allErrors: List<String> get() = (swipeErrors + positionErrors).distinct()
+}
 
 fun isLargeOrFullscreenContainer(
     snapshot: NormalizedSnapshot,
@@ -422,54 +437,44 @@ private fun computeSingleAxisExpression(
     key: String,
     pixel: PositionPixelPoint,
     env: SwipeCoordinateEnv,
-): String? {
-    fun formatScaled(base: String, ratio: Double): String {
-        val formatted = formatPositionRatio(ratio)
-        return if (formatted.startsWith("-")) {
-            "-$base * ${formatted.substring(1)}"
-        } else {
-            "$base * $formatted"
-        }
+): String? = when (key) {
+    "x" -> if (env.screenWidth > 0.0) {
+        formatScaledExpression("screenWidth", pixel.x / env.screenWidth)
+    } else {
+        null
     }
-    return when (key) {
-        "x" -> if (env.screenWidth > 0.0) {
-            formatScaled("screenWidth", pixel.x / env.screenWidth)
-        } else {
-            null
-        }
 
-        "y" -> if (env.screenHeight > 0.0) {
-            formatScaled("screenHeight", pixel.y / env.screenHeight)
-        } else {
-            null
-        }
-
-        "left" -> if (env.width > 0.0) {
-            formatScaled("width", (pixel.x - env.left) / env.width)
-        } else {
-            null
-        }
-
-        "right" -> if (env.width > 0.0) {
-            formatScaled("width", (env.right - pixel.x) / env.width)
-        } else {
-            null
-        }
-
-        "top" -> if (env.height > 0.0) {
-            formatScaled("height", (pixel.y - env.top) / env.height)
-        } else {
-            null
-        }
-
-        "bottom" -> if (env.height > 0.0) {
-            formatScaled("height", (env.bottom - pixel.y) / env.height)
-        } else {
-            null
-        }
-
-        else -> null
+    "y" -> if (env.screenHeight > 0.0) {
+        formatScaledExpression("screenHeight", pixel.y / env.screenHeight)
+    } else {
+        null
     }
+
+    "left" -> if (env.width > 0.0) {
+        formatScaledExpression("width", (pixel.x - env.left) / env.width)
+    } else {
+        null
+    }
+
+    "right" -> if (env.width > 0.0) {
+        formatScaledExpression("width", (env.right - pixel.x) / env.width)
+    } else {
+        null
+    }
+
+    "top" -> if (env.height > 0.0) {
+        formatScaledExpression("height", (pixel.y - env.top) / env.height)
+    } else {
+        null
+    }
+
+    "bottom" -> if (env.height > 0.0) {
+        formatScaledExpression("height", (env.bottom - pixel.y) / env.height)
+    } else {
+        null
+    }
+
+    else -> null
 }
 
 fun buildPositionRuleContext(
@@ -585,8 +590,14 @@ fun validateClickPositionDraft(
     val eval = report.evaluation
     if (eval == null) {
         val reason = report.hardErrors.firstOrNull() ?: "坐标无法求值（可能除数为 0），请检查锚点尺寸或改用按屏幕定位"
-        if ("horizontal" !in fieldErrors) {
-            fieldErrors["horizontal"] = reason
+        val rawEval = evaluateGkdPosition(position, buildPositionCoordinateEnv(snapshot, anchorNode))
+        val failingAxis = when (rawEval.field) {
+            in POSITION_VERTICAL_KEYS -> "vertical"
+            in POSITION_HORIZONTAL_KEYS -> "horizontal"
+            else -> "horizontal"
+        }
+        if (failingAxis !in fieldErrors) {
+            fieldErrors[failingAxis] = reason
         }
         hardErrors.addAll(report.hardErrors)
     } else if (!eval.inBounds) {
@@ -669,6 +680,67 @@ fun positionHardErrorsFor(
     anchorNode = anchorNode,
 )
 
+fun collectCandidateActionHardErrors(
+    result: WorkspaceAiCandidateResult,
+    snapshot: NormalizedSnapshot?,
+    fallbackNode: NormalizedSnapshotNode?,
+): CandidateActionHardErrors {
+    val appDraft = result.candidate.app
+    val appJson = appDraft.toJsonObject()
+    val candidateFallbackAnchor = snapshot?.let { snap ->
+        result.hitNodeIds.firstOrNull()?.let(snap.nodeById::get)
+    } ?: fallbackNode
+
+    val swipeErrors = collectAppDraftSwipeHardErrors(
+        app = appJson,
+        screenSize = snapshot?.let(::swipeScreenSize),
+        triggerBounds = swipeTriggerBounds(candidateFallbackAnchor),
+    )
+
+    val positionErrors = ArrayList<String>()
+    fun pushPositionError(message: String) {
+        val trimmed = message.trim()
+        if (trimmed.isNotEmpty() && trimmed !in positionErrors) {
+            positionErrors.add(trimmed)
+        }
+    }
+
+    for (err in collectAppDraftPositionHardErrors(app = appJson, snapshot = null, anchorNode = null)) {
+        pushPositionError(err)
+    }
+
+    if (snapshot != null) {
+        val perRuleAnchor = LinkedHashMap<Pair<Int, Int>, NormalizedSnapshotNode>()
+        result.verification?.rules?.forEach { ruleVer ->
+            val hit = ruleVer.hitNodeIds.firstOrNull()?.let(snapshot.nodeById::get)
+            if (hit != null) {
+                perRuleAnchor[ruleVer.groupIndex to ruleVer.ruleIndex] = hit
+            }
+        }
+        appDraft.groups.forEachIndexed { gIdx, group ->
+            group.rules.forEachIndexed { rIdx, rule ->
+                val position = rule.position ?: return@forEachIndexed
+                val ruleAnchor = perRuleAnchor[gIdx to rIdx] ?: candidateFallbackAnchor
+                val report = evaluatePositionGuardrails(
+                    position = position,
+                    snapshot = snapshot,
+                    anchorNode = ruleAnchor,
+                    rule = rule,
+                    group = group,
+                )
+                for (err in report.hardErrors) {
+                    pushPositionError(err)
+                }
+            }
+        }
+    }
+
+    return CandidateActionHardErrors(
+        swipeErrors = swipeErrors.distinct(),
+        positionErrors = positionErrors,
+    )
+}
+
 fun resolveAiCandidatePositionPreview(
     snapshot: NormalizedSnapshot?,
     result: WorkspaceAiCandidateResult?,
@@ -679,13 +751,17 @@ fun resolveAiCandidatePositionPreview(
     val candidate = result.candidate
     if (!candidateHasPositionRule(candidate)) return null
 
+    var targetGroupIndex = -1
+    var targetRuleIndex = -1
     var targetGroup: com.gkdrulebuilder.android.domain.rules.AppRuleGroupDraft? = null
     var targetRule: com.gkdrulebuilder.android.domain.rules.RuleDraft? = null
     var targetPosition: GkdPosition? = null
-    outer@ for (group in candidate.app.groups) {
-        for (rule in group.rules) {
+    outer@ for ((gIdx, group) in candidate.app.groups.withIndex()) {
+        for ((rIdx, rule) in group.rules.withIndex()) {
             val pos = rule.position ?: group.position
             if (pos != null && !pos.isEmpty()) {
+                targetGroupIndex = gIdx
+                targetRuleIndex = rIdx
                 targetGroup = group
                 targetRule = rule
                 targetPosition = pos
@@ -697,7 +773,12 @@ fun resolveAiCandidatePositionPreview(
     val rule = targetRule ?: return null
     val position = targetPosition ?: return null
 
-    val matchedAnchorNodes = result.hitNodeIds.mapNotNull { snapshot.nodeById[it] }
+    val matchedRuleHitIds = result.verification?.rules
+        ?.firstOrNull { it.groupIndex == targetGroupIndex && it.ruleIndex == targetRuleIndex }
+        ?.hitNodeIds
+        ?.takeIf { it.isNotEmpty() }
+        ?: result.hitNodeIds
+    val matchedAnchorNodes = matchedRuleHitIds.mapNotNull { snapshot.nodeById[it] }
     val anchorNode = matchedAnchorNodes.firstOrNull() ?: fallbackAnchorNode
     val analysis = analyzeRuleClickPosition(
         snapshot = snapshot,
@@ -726,6 +807,8 @@ fun resolveAiCandidatePositionPreview(
     }
     val isOverridden = candidate.originalPosition != null &&
         candidate.originalPosition != position
+    val preservesLongClickAction = rule.action == "longClickCenter" ||
+        (rule.action == null && group.action == "longClickCenter")
 
     return AiCandidatePositionPreview(
         candidateId = candidate.id,
@@ -736,6 +819,7 @@ fun resolveAiCandidatePositionPreview(
         deviationTier = deviation?.tier,
         deviationText = deviationText,
         isOverridden = isOverridden,
+        preservesLongClickAction = preservesLongClickAction,
     )
 }
 

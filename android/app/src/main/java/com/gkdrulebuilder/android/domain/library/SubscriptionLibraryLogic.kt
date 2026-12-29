@@ -415,7 +415,12 @@ fun migrateLegacyGroupCoordsToRules(group: SubscriptionGroup): SubscriptionGroup
 
         val hasPositionAfterSink =
             nextRule["position"] != null && nextRule["position"] !is JsonNull
-        if (!hasOwnSwipeArg && groupSwipeArg != null && !hasPositionAfterSink) {
+        if (
+            !hasOwnSwipeArg &&
+            groupSwipeArg != null &&
+            !hasPositionAfterSink &&
+            effectiveAction == "swipe"
+        ) {
             nextRule["swipeArg"] = groupSwipeArg
         }
 

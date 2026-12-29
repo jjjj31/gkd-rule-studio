@@ -741,12 +741,65 @@ describe("formatPositionSummary", () => {
     expect(
       formatPositionSummary({ left: "width * 0.5 + 12", top: "height * 0.5" }, snapshot, cardNode),
     ).toBe("自定义表达式");
+
+    // 传入真实 anchorNode 但 snapshot=null 时，按 anchorNode 真实宽高（800×980）算比例而非 1000×1000
+    expect(
+      formatPositionSummary({ left: 400, top: 490 }, null, cardNode),
+    ).toBe("按节点 · 左 50%, 上 50%");
+    expect(
+      formatPositionSummary({ right: "-width * 0.0563", top: "-height * 0.0571" }, null, cardNode),
+    ).toBe("按节点 · 右外 5.6%, 上外 5.7%");
   });
 });
 
 describe("collectAppDraftPositionHardErrors", () => {
   const snapshot = makeModalSnapshot();
   const cardNode = snapshot.nodeById.get(2)!;
+
+  it("blocks explicit position: null on rule or group instead of skipping validation", () => {
+    const ruleNullPos = {
+      id: "com.demo.modal",
+      name: "Demo Modal",
+      groups: [
+        {
+          key: 0,
+          name: "规则级 null position",
+          rules: [
+            {
+              key: 0,
+              matches: ['@ViewGroup[visibleToUser=true] > [text="限时邀1位好友立得"]'],
+              action: "clickCenter",
+              position: null,
+            },
+          ],
+        },
+      ],
+    } as unknown as AppRuleDraft;
+    const ruleNullErrors = collectAppDraftPositionHardErrors(ruleNullPos, snapshot, cardNode);
+    expect(ruleNullErrors.length).toBeGreaterThan(0);
+    expect(ruleNullErrors.some((e) => e.includes("position") && e.includes("null"))).toBe(true);
+
+    const groupNullPos = {
+      id: "com.demo.modal",
+      name: "Demo Modal",
+      groups: [
+        {
+          key: 0,
+          name: "组级 null position",
+          position: null,
+          rules: [
+            {
+              key: 0,
+              matches: ['@ViewGroup[visibleToUser=true] > [text="限时邀1位好友立得"]'],
+            },
+          ],
+        },
+      ],
+    } as unknown as AppRuleDraft;
+    const groupNullErrors = collectAppDraftPositionHardErrors(groupNullPos, snapshot, cardNode);
+    expect(groupNullErrors.length).toBeGreaterThan(0);
+    expect(groupNullErrors.some((e) => e.includes("position") && e.includes("null"))).toBe(true);
+  });
 
   it("passes valid outside-node click-position drafts and ordinary non-position drafts", () => {
     const validApp: AppRuleDraft = {

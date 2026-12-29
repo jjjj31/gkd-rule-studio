@@ -10,6 +10,7 @@ import {
   type AiRuleCandidate,
 } from "../lib/aiModel";
 import { SWIPE_FEEDBACK_OPTIONS } from "../lib/authoringFeedback";
+import { collectAppDraftPositionHardErrors } from "../lib/clickPosition";
 import { copyTextToClipboard } from "../lib/clipboard";
 import {
   aiCandidateSourceKey,
@@ -371,23 +372,37 @@ export function AndroidAiCandidateCard({
     candidateVerification.allRulesPass;
 
   const [copyBlockedError, setCopyBlockedError] = useState<string | null>(null);
-  const swipeHardErrors = useMemo(
-    () => collectAppDraftSwipeHardErrors(candidate.app, snapshot, pickedNode),
-    [candidate.app, pickedNode, snapshot],
+  const positionAnchorNode = useMemo(() => {
+    const matchedId = candidateVerification?.matchedNodeIds[0];
+    if (snapshot && matchedId !== undefined) {
+      return snapshot.nodeById.get(matchedId) ?? pickedNode;
+    }
+    return pickedNode;
+  }, [candidateVerification, pickedNode, snapshot]);
+  const actionHardErrors = useMemo(
+    () => [
+      ...collectAppDraftSwipeHardErrors(candidate.app, snapshot, pickedNode),
+      ...collectAppDraftPositionHardErrors(
+        candidate.app,
+        snapshot,
+        positionAnchorNode,
+      ),
+    ],
+    [candidate.app, pickedNode, positionAnchorNode, snapshot],
   );
 
   useEffect(() => {
-    if (swipeHardErrors.length === 0 && copyBlockedError) {
+    if (actionHardErrors.length === 0 && copyBlockedError) {
       setCopyBlockedError(null);
     }
-  }, [copyBlockedError, swipeHardErrors.length]);
+  }, [actionHardErrors.length, copyBlockedError]);
 
   async function copyCandidateJson5(
     event: MouseEvent<HTMLButtonElement>,
   ): Promise<void> {
     event.stopPropagation();
-    if (swipeHardErrors.length > 0) {
-      setCopyBlockedError(`无法复制 JSON5：${swipeHardErrors[0]}`);
+    if (actionHardErrors.length > 0) {
+      setCopyBlockedError(`无法复制 JSON5：${actionHardErrors[0]}`);
       return;
     }
     setCopyBlockedError(null);

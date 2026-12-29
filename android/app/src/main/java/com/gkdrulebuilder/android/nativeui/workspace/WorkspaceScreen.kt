@@ -249,39 +249,6 @@ fun WorkspaceScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
-                            ScreenshotMagnifierCanvas(
-                                snapshot = bundle.snapshot,
-                                screenshotBytes = bundle.screenshotBytes,
-                                pickResult = state.pickResult,
-                                hitNodes = state.hitNodes,
-                                supportNodes = state.supportNodes,
-                                onPointSelected = { point -> workspaceController.selectPoint(point) },
-                                extraFeatureNodes = state.extraFeatureNodes,
-                                swipeDraft = swipeOverlayDraft,
-                                magnifierEnabled = magnifierEnabled,
-                                onSwipePixelsChanged = { points, commit ->
-                                    workspaceController.updateSwipeFromPixels(points, commit)
-                                },
-                                clickPositionOverlay = state.canvasClickPositionOverlay,
-                                isClickPositionMode = isClickPositionActive,
-                                pickIntent = if (aiPositionPreview != null && !state.isClickPositionEnabled) {
-                                    CanvasPickIntent.ADJUST_OFFSET
-                                } else {
-                                    state.pickIntent
-                                },
-                                onOffsetPointChanged = { point, commit ->
-                                    workspaceController.updateClickPositionFromCanvas(point, commit)
-                                },
-                                onSelectCanvasIntent = if (state.isClickPositionEnabled) {
-                                    { intent -> workspaceController.setClickPositionCanvasIntent(intent) }
-                                } else {
-                                    null
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                            )
                             if (state.showLargeContainerOffsetBanner) {
                                 val aim = state.lastAimedPoint ?: state.pickResult?.point
                                 if (aim != null) {
@@ -298,6 +265,42 @@ fun WorkspaceScreen(
                                     )
                                 }
                             }
+                            Spacer(Modifier.height(8.dp))
+                            ScreenshotMagnifierCanvas(
+                                snapshot = bundle.snapshot,
+                                screenshotBytes = bundle.screenshotBytes,
+                                pickResult = state.pickResult,
+                                hitNodes = state.hitNodes,
+                                supportNodes = state.supportNodes,
+                                onPointSelected = { point -> workspaceController.selectPoint(point) },
+                                extraFeatureNodes = state.extraFeatureNodes,
+                                swipeDraft = swipeOverlayDraft,
+                                magnifierEnabled = magnifierEnabled,
+                                onSwipePixelsChanged = { points, commit ->
+                                    workspaceController.updateSwipeFromPixels(points, commit)
+                                },
+                                clickPositionOverlay = state.canvasClickPositionOverlay,
+                                isClickPositionMode = isClickPositionActive,
+                                pickIntent = if (aiPositionPreview != null) {
+                                    CanvasPickIntent.ADJUST_OFFSET
+                                } else {
+                                    state.pickIntent
+                                },
+                                onOffsetPointChanged = { point, commit ->
+                                    workspaceController.updateClickPositionFromCanvas(point, commit)
+                                },
+                                onOffsetDragCancelled = {
+                                    workspaceController.cancelAiPositionDragPreview()
+                                },
+                                onSelectCanvasIntent = if (state.isClickPositionEnabled && aiPositionPreview == null) {
+                                    { intent -> workspaceController.setClickPositionCanvasIntent(intent) }
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                            )
                             if (isSwipeMode) {
                                 Spacer(Modifier.height(8.dp))
                                 Box(
@@ -365,10 +368,12 @@ fun WorkspaceScreen(
                                         repickAnchorArmed = false,
                                         addFeatureArmed = false,
                                         extraFeatures = emptyList(),
-                                        preservesLongClickAction = false,
+                                        preservesLongClickAction = aiPositionPreview.preservesLongClickAction,
                                         onToggleAddFeature = {},
                                         onRemoveExtraFeature = {},
-                                        onDisableOffset = { workspaceController.disableClickPositionMode() },
+                                        onDisableOffset = {
+                                            workspaceController.restoreActiveAiCandidatePosition()
+                                        },
                                         onSwitchAnchor = { workspaceController.switchClickPositionAnchor(it) },
                                         onNudge = { dx, dy -> workspaceController.nudgeClickPosition(dx, dy) },
                                         onExpressionChange = { axis, key, value ->
@@ -377,6 +382,10 @@ fun WorkspaceScreen(
                                         onSwitchAxisKey = { axis, newKey ->
                                             workspaceController.switchClickPositionAxisKey(axis, newKey)
                                         },
+                                        allowAddFeature = false,
+                                        showDisableButton = aiPositionPreview.isOverridden,
+                                        disableLabel = "恢复 AI 原坐标",
+                                        isDisableActionDestructive = false,
                                     )
                                 }
                             } else if (state.isClickPositionEnabled && state.ruleSettings.positionDraft != null) {

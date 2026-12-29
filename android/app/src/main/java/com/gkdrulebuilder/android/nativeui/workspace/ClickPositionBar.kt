@@ -78,6 +78,10 @@ fun ClickPositionBar(
     onExpressionChange: (axis: String, key: String, value: String) -> Unit,
     onSwitchAxisKey: (axis: String, newKey: String) -> Unit,
     modifier: Modifier = Modifier,
+    allowAddFeature: Boolean = true,
+    showDisableButton: Boolean = true,
+    disableLabel: String = "关闭偏移",
+    isDisableActionDestructive: Boolean = true,
 ) {
     val tokens = GkdTheme.tokens
     val axisKeys = resolveClickPositionAxisKeys(draft)
@@ -161,16 +165,29 @@ fun ClickPositionBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                FeatureAddToggle(
-                    armed = addFeatureArmed,
-                    enabled = addFeatureArmed || extraFeatures.size < MAX_EXTRA_FEATURE_NODES,
-                    onClick = onToggleAddFeature,
-                )
-                GkdDangerButton(
-                    text = "关闭偏移",
-                    onClick = onDisableOffset,
-                    compact = true,
-                )
+                if (allowAddFeature) {
+                    FeatureAddToggle(
+                        armed = addFeatureArmed,
+                        enabled = addFeatureArmed || extraFeatures.size < MAX_EXTRA_FEATURE_NODES,
+                        onClick = onToggleAddFeature,
+                    )
+                }
+                if (showDisableButton) {
+                    if (isDisableActionDestructive) {
+                        GkdDangerButton(
+                            text = disableLabel,
+                            onClick = onDisableOffset,
+                            compact = true,
+                        )
+                    } else {
+                        GkdTonalButton(
+                            text = disableLabel,
+                            onClick = onDisableOffset,
+                            compact = true,
+                            emphasized = true,
+                        )
+                    }
+                }
             }
 
             // 额外特征芯片（若已添加）
@@ -208,11 +225,7 @@ fun ClickPositionBar(
                             GkdSegmentOption(ClickPositionAnchor.NODE, "按节点"),
                             GkdSegmentOption(ClickPositionAnchor.SCREEN, "按屏幕"),
                         ),
-                        selected = if (draft.anchor == ClickPositionAnchor.SCREEN) {
-                            ClickPositionAnchor.SCREEN
-                        } else {
-                            ClickPositionAnchor.NODE
-                        },
+                        selected = draft.anchor,
                         onSelect = onSwitchAnchor,
                         compact = true,
                     )

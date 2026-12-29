@@ -2443,24 +2443,18 @@ private fun formatOneDecimal(value: Double): String =
 private fun formatTwoDecimals(value: Double): String =
     java.util.Locale.US.let { locale -> String.format(locale, "%.2f", value) }
 
-private fun ruleSwipeArgToJsonText(swipeArg: GkdSwipeArg): String = buildJsonObject {
-    put("start", rulePositionToJson(swipeArg.start))
-    swipeArg.end?.let { put("end", rulePositionToJson(it)) }
-    put("duration", swipeArg.duration)
-}.toString()
+/** 判断一段 prompt 文本是否包含点击偏移规则标识（仅点击偏移模式文本会命中，普通点击/滑动零误报）。 */
+fun promptLooksLikePosition(text: String): Boolean =
+    text.contains("GKD v1.13+ 点击偏移规则硬约束") ||
+        text.contains("用户当前点击偏移参考") ||
+        text.contains("【点击偏移规则】") ||
+        text.contains("参考 position:")
+
+private fun ruleSwipeArgToJsonText(swipeArg: GkdSwipeArg): String =
+    swipeArg.toJsonObject().toString()
 
 private fun rulePositionToJson(position: GkdPosition): kotlinx.serialization.json.JsonObject =
-    buildJsonObject {
-        position.entries().forEach { (key, value) ->
-            put(
-                key,
-                when (value) {
-                    is GkdCoordValue.Text -> JsonPrimitive(value.value)
-                    is GkdCoordValue.Number -> JsonPrimitive(value.value)
-                },
-            )
-        }
-    }
+    position.toJsonObject()
 
 private fun rulePositionToJsonText(position: GkdPosition): String =
     rulePositionToJson(position).toString()

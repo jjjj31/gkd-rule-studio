@@ -9,7 +9,7 @@ import com.gkdrulebuilder.android.domain.rules.GkdSwipeArg
 import com.gkdrulebuilder.android.domain.rules.RuleDraft
 import com.gkdrulebuilder.android.domain.rules.StringOrList
 import com.gkdrulebuilder.android.domain.rules.formatGkdRuleValidationIssues
-import com.gkdrulebuilder.android.domain.rules.validateAppRuleDraft
+import com.gkdrulebuilder.android.domain.rules.validateAppRuleDraftJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -128,8 +128,9 @@ private fun normalizeCandidate(
 
     if (!validateApp) return normalized
 
-    val validation = validateAppRuleDraft(
-        normalized.app,
+    val rawAppForValidation = normalizeRawAppForStrictValidation(appElement)
+    val validation = validateAppRuleDraftJson(
+        rawAppForValidation,
         strict = true,
         validateSelectors = true,
     )
@@ -182,9 +183,9 @@ private fun normalizeAiCandidatePayload(
     }
 
     if (isAppDraftLike(parsed)) {
-        val app = normalizeAppDraft(parsed)
-        val validation = validateAppRuleDraft(
-            app,
+        val rawAppForValidation = normalizeRawAppForStrictValidation(parsed)
+        val validation = validateAppRuleDraftJson(
+            rawAppForValidation,
             strict = true,
             validateSelectors = true,
         )
@@ -193,6 +194,7 @@ private fun normalizeAiCandidatePayload(
                 "AI 返回的 app 不合法：${formatGkdRuleValidationIssues(validation)}",
             )
         }
+        val app = normalizeAppDraft(parsed)
         return listOf(
             AiRuleCandidate(
                 id = "pasted-rule-1",
@@ -351,6 +353,73 @@ private fun cleanCodeSnippet(snippet: String): String {
 
 private fun uniqueStrings(items: List<String>): List<String> =
     LinkedHashSet(items).toList()
+
+private fun normalizeRawAppForStrictValidation(value: JsonElement): JsonObject {
+    val obj = value as? JsonObject
+        ?: throw IllegalArgumentException("AI 返回 app 缺少 id")
+    val id = obj["id"].asStrictStringOrNull()
+        ?: throw IllegalArgumentException("AI 返回 app 缺少 id")
+    val groups = obj["groups"] as? JsonArray
+        ?: throw IllegalArgumentException("AI 返回 app 缺少 groups")
+    val name = obj["name"].asStrictStringOrNull() ?: id
+    return JsonObject(
+        linkedMapOf(
+            "id" to JsonPrimitive(id),
+            "name" to JsonPrimitive(name),
+            "groups" to JsonArray(groups.map(::normalizeRawGroupForStrictValidation)),
+        ),
+    )
+}
+
+private fun normalizeRawGroupForStrictValidation(value: JsonElement): JsonObject {
+    val obj = value as? JsonObject
+        ?: throw IllegalArgumentException("AI 返回 group 缺少 rules")
+    val rules = obj["rules"] as? JsonArray
+        ?: throw IllegalArgumentException("AI 返回 group 缺少 rules")
+    val out = LinkedHashMap<String, JsonElement>(obj)
+    if (obj["key"].asFiniteDoubleOrNull() == null) {
+        out["key"] = JsonPrimitive(0)
+    }
+    if (obj["name"].asStrictStringOrNull() == null) {
+        out["name"] = JsonPrimitive("AI 规则候选")
+    }
+    out["rules"] = JsonArray(rules.map(::normalizeRawRuleForStrictValidation))
+    return JsonObject(out)
+}
+
+private fun normalizeRawRuleForStrictValidation(value: JsonElement): JsonObject {
+    val obj = value as? JsonObject
+        ?: throw IllegalArgumentException("AI 返回 rule 必须是对象")
+    val matches = normalizeRuleMatches(obj["matches"], "matches")
+    val anyMatches = normalizeRuleMatches(obj["anyMatches"], "anyMatches")
+    val excludeMatches = normalizeRuleMatches(obj["excludeMatches"], "excludeMatches")
+    val excludeAllMatches = normalizeRuleMatches(
+        obj["excludeAllMatches"],
+        "excludeAllMatches",
+    )
+    if (matches.isEmpty() && anyMatches.isEmpty()) {
+        throw IllegalArgumentException("AI 返回 rule 缺少 matches")
+    }
+    val out = LinkedHashMap<String, JsonElement>(obj)
+    if (obj["key"].asFiniteDoubleOrNull() == null) {
+        out["key"] = JsonPrimitive(0)
+    }
+    if (matches.isNotEmpty()) {
+        out["matches"] = JsonArray(matches.map(::JsonPrimitive))
+    } else {
+        out.remove("matches")
+    }
+    if (anyMatches.isNotEmpty()) {
+        out["anyMatches"] = JsonArray(anyMatches.map(::JsonPrimitive))
+    }
+    if (excludeMatches.isNotEmpty()) {
+        out["excludeMatches"] = JsonArray(excludeMatches.map(::JsonPrimitive))
+    }
+    if (excludeAllMatches.isNotEmpty()) {
+        out["excludeAllMatches"] = JsonArray(excludeAllMatches.map(::JsonPrimitive))
+    }
+    return JsonObject(out)
+}
 
 private fun normalizeAppDraft(value: JsonElement): AppRuleDraft {
     val obj = value as? JsonObject

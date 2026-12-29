@@ -713,6 +713,39 @@ describe("condition editor public behavior", () => {
     expect(html).toContain("clickNode");
     expect(html).toContain("切回 clickCenter");
     expect(html).toContain("清除偏移坐标");
+
+    // position + swipeArg 共存（即使 action=clickCenter 或省略）也必须被拦截并支持一键清理
+    for (const action of ["clickCenter", "longClickCenter", undefined] as const) {
+      const coexistConflict = detectPositionActionConflict({
+        action,
+        position,
+        swipeArg,
+      });
+      expect(coexistConflict).not.toBeNull();
+      expect(coexistConflict?.message).toContain("swipeArg");
+    }
+    const coexistCandidate: SelectorCandidate = {
+      ...base,
+      rule: { ...base.rule, action: "clickCenter", swipeArg, position },
+      actionPlan: { ...base.actionPlan, action: "clickCenter", swipeArg, position },
+    };
+    const coexistModel = createConditionEditorModel(coexistCandidate);
+    expect(coexistModel.supported).toBe(true);
+    if (coexistModel.supported) {
+      expect(coexistModel.positionActionConflict).not.toBeNull();
+      const blocked = applyConditionEditorDraft({
+        snapshot,
+        candidate: coexistCandidate,
+        draft: coexistModel.draft,
+      });
+      expect(blocked.candidate).toBeNull();
+      expect(blocked.error).toContain("swipeArg");
+
+      const cleanedSwipe = fixPositionActionConflictToClickCenter(coexistCandidate);
+      expect(cleanedSwipe.rule.swipeArg).toBeUndefined();
+      expect(cleanedSwipe.rule.position).toEqual(position);
+      expect(detectPositionActionConflict(cleanedSwipe.rule)).toBeNull();
+    }
   });
 });
 

@@ -874,4 +874,52 @@ class SubscriptionLibraryTest {
         assertEquals(emptyList<String>(), afterInspect.legacyGroupLevelCoordFields)
         assertEquals(emptyList<String>(), afterInspect.compatibilityWarnings)
     }
+
+    @Test
+    fun migrateLegacyGroupCoordsToRulesDoesNotSinkSwipeArgToNonSwipeChildRules() {
+        val legacySource = sourceFrom(
+            "https://example.com/legacy-swipe.json5",
+            """
+            {
+              id: 100, name: '历史滑动混排订阅', version: 1,
+              apps: [{
+                id: 'com.demo.legacy.swipe', name: 'LegacySwipe',
+                groups: [{
+                  key: 6, name: '混合滑动组',
+                  action: 'swipe',
+                  swipeArg: {
+                    start: { x: 'screenWidth * 0.5', y: 'screenHeight * 0.72' },
+                    end: { x: 'screenWidth * 0.5', y: 'screenHeight * 0.28' },
+                    duration: 280,
+                  },
+                  rules: [
+                    { key: 0, matches: '[vid="swipe_default"]' },
+                    { key: 1, matches: '[vid="click_override"]', action: 'clickCenter' },
+                    { key: 2, matches: '[vid="back_override"]', action: 'back' },
+                  ],
+                }],
+              }],
+            }
+            """.trimIndent(),
+        )
+        val selected = selectLibraryGroup(legacySource, legacySource.subscription.apps.single(), 0)
+        val migrated = migrateLegacyGroupCoordsToRules(selected.app.groups.single())
+
+        assertFalse(migrated.raw.containsKey("action"))
+        assertFalse(migrated.raw.containsKey("swipeArg"))
+
+        // rule 0 继承 action: "swipe" 后应下沉 swipeArg
+        val rule0 = migrated.rules[0].raw
+        assertEquals("swipe", rule0.libraryString("action"))
+        assertNotNull(rule0["swipeArg"])
+
+        // rule 1/2 显式声明非滑动动作，严禁把组级 swipeArg 下沉过去
+        val rule1 = migrated.rules[1].raw
+        assertEquals("clickCenter", rule1.libraryString("action"))
+        assertFalse(rule1.containsKey("swipeArg"))
+
+        val rule2 = migrated.rules[2].raw
+        assertEquals("back", rule2.libraryString("action"))
+        assertFalse(rule2.containsKey("swipeArg"))
+    }
 }

@@ -306,7 +306,6 @@ class StudioNavigationStateTest {
 
         var state = home
             .openWorkspace(listOf(8L), WorkspaceMode.SINGLE)
-            .withPositionOffsetActive(true)
             .withCanvasPickIntent(CanvasPickIntent.REPICK_ANCHOR)
             .pushOverlay(StudioOverlay.CandidateDrawer)
 
@@ -326,18 +325,16 @@ class StudioNavigationStateTest {
         assertTrue(exitWorkspace is BackDecision.ExitWorkspace)
         state = state.applyBackDecision(exitWorkspace)
         assertEquals(StudioRoute.MainShell(MainTab.HOME), state.route)
-        assertFalse(state.positionOffsetActive)
         assertEquals(CanvasPickIntent.NORMAL, state.canvasPickIntent)
 
-        // ADD_FEATURE while offset active also unwinds back to ADJUST_OFFSET first.
-        val addFeatureInOffset = home
+        // ADD_FEATURE in workspace unwinds to NORMAL via reduceBackPress when not REPICK_ANCHOR.
+        val addFeatureInWorkspace = home
             .openWorkspace(listOf(8L), WorkspaceMode.SINGLE)
-            .withPositionOffsetActive(true)
             .withCanvasPickIntent(CanvasPickIntent.ADD_FEATURE)
-        val unwindAddFeature = reduceBackPress(addFeatureInOffset)
+        val unwindAddFeature = reduceBackPress(addFeatureInWorkspace)
         assertTrue(unwindAddFeature is BackDecision.ExitCanvasPick)
         assertEquals(
-            CanvasPickIntent.ADJUST_OFFSET,
+            CanvasPickIntent.NORMAL,
             (unwindAddFeature as BackDecision.ExitCanvasPick).nextState.canvasPickIntent,
         )
     }

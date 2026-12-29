@@ -195,12 +195,14 @@
 .condition-editor-execution dd small { display: block; color: var(--gkd-text-2); font-size: 11px; margin-top: 2px; }
 .condition-editor-conflict {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 8px;
   padding: 8px 10px;
   border: 1px solid var(--gkd-warn);
   border-radius: var(--gkd-radius-control);
   background: var(--gkd-surface-2);
 }
-.condition-editor-conflict strong { color: var(--gkd-warn); }
+.condition-editor-conflict strong { color: var(--gkd-warn); overflow-wrap: anywhere; }
 .condition-editor-conflict-actions { display: flex; flex-wrap: wrap; align-items: center; }
 .condition-editor-conflict-actions button { margin-right: 8px; margin-top: 2px; }

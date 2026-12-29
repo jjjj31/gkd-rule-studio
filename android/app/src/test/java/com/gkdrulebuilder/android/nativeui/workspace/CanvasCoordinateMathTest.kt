@@ -337,7 +337,7 @@ class CanvasCoordinateMathTest {
 
     @Test
     fun offsetConnectorGeometryMapsInBoundsOutsideNodeAndOutOfBoundsTarget() {
-        val anchorBounds = ScreenRect(left = 150f, top = 770f, right = 930f, bottom = 1620f)
+        val anchorBounds = NodeBounds(left = 150f, top = 770f, right = 930f, bottom = 1620f)
         val inBoundsOutsideNode = computeOffsetConnectorGeometry(
             anchorBounds = anchorBounds,
             targetPixel = com.gkdrulebuilder.android.domain.rules.PositionPixelPoint(966.0, 716.0),

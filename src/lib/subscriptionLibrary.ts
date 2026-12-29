@@ -244,7 +244,12 @@ export function migrateLegacyGroupCoordsToRules(
 
     const hasPositionAfterSink =
       rule.position !== undefined && rule.position !== null;
-    if (!hasOwnSwipeArg && groupSwipeArg !== undefined && !hasPositionAfterSink) {
+    if (
+      !hasOwnSwipeArg &&
+      groupSwipeArg !== undefined &&
+      !hasPositionAfterSink &&
+      effectiveAction === "swipe"
+    ) {
       rule.swipeArg = clone(groupSwipeArg);
     }
 

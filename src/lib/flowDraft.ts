@@ -17,6 +17,7 @@ import {
   AI_SWIPE_RULE_EXAMPLE,
 } from "./aiRuleContract";
 import {
+  cleanPositionKeys,
   collectAppDraftPositionHardErrors,
   evaluatePositionGuardrails,
   formatPositionSummary,
@@ -274,7 +275,7 @@ export function collectFlowDraftHardErrors(
         : step.selectedCandidate?.rule.position
           ? {
               ok: true as const,
-              position: cleanPositionObject(step.selectedCandidate.rule.position),
+              position: cleanPositionKeys(step.selectedCandidate.rule.position),
             }
           : { ok: false as const, errors: { position: "缺少点击偏移配置" } };
       if (!resolved.ok) {
@@ -470,18 +471,6 @@ function hasNonEmptyPosition(position: GkdPosition | undefined | null): boolean 
   return false;
 }
 
-function cleanPositionObject(position: GkdPosition): GkdPosition {
-  const cleaned: GkdPosition = {};
-  for (let i = 0; i < POSITION_COORD_KEYS.length; i += 1) {
-    const key = POSITION_COORD_KEYS[i];
-    const value = position[key];
-    if (value !== undefined && value !== null) {
-      cleaned[key] = value;
-    }
-  }
-  return cleaned;
-}
-
 function resolveStepSwipeArg(step: FlowRuleStep) {
   if (step.ruleSettings.swipeDraft) {
     const resolved = resolveSwipeDraftToArg(step.ruleSettings.swipeDraft);
@@ -497,7 +486,7 @@ function resolveStepPosition(step: FlowRuleStep): GkdPosition | null {
   }
   const rulePosition = step.selectedCandidate?.rule.position;
   if (!rulePosition) return null;
-  const cleaned = cleanPositionObject(rulePosition);
+  const cleaned = cleanPositionKeys(rulePosition);
   return hasNonEmptyPosition(cleaned) ? cleaned : null;
 }
 
@@ -586,9 +575,11 @@ function createFlowRule(
 
   if (kind === "position") {
     const { swipeArg: _droppedSwipeArg, ...withoutSwipeArg } = candidateRule;
-    const rawPosition = candidateRule.position
-      ? cleanPositionObject(candidateRule.position)
-      : resolveStepPosition(step) ?? undefined;
+    const rawPosition =
+      resolveStepPosition(step) ??
+      (!isClickPositionEnabled(step.ruleSettings) && candidateRule.position
+        ? cleanPositionKeys(candidateRule.position)
+        : undefined);
     const nextPosition =
       rawPosition && hasNonEmptyPosition(rawPosition) ? rawPosition : undefined;
     const preserveLongClick =

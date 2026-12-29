@@ -915,6 +915,324 @@ class WorkspaceClickPositionTest {
             ),
         )
     }
+
+    @Test
+    fun collectCandidateActionHardErrorsValidatesAgainstMatchedRuleAnchorNode() {
+        val snapshot = buildKuaishouModalSnapshot()
+        val fullscreenPickNode = snapshot.nodeById.getValue(1) // [0, 0, 1080, 2340]
+        val modalCardNode = snapshot.nodeById.getValue(2) // [150, 770, 930, 1620] (780x850)
+
+        // 1) AI 改选弹窗卡片作锚点 + 右上角外侧微偏移：
+        // 在旧全屏 pickNode 下 right=-width*0.05 -> x=1134 越界，但在弹窗卡片下 x=969, y=719 完全合法！
+        val reanchoredValidCandidate = AiRuleCandidate(
+            id = "ai-reanchored-valid",
+            title = "改锚卡片微外偏移",
+            summary = "",
+            risk = "",
+            app = AppRuleDraft(
+                id = snapshot.appId,
+                name = "快手极速版",
+                groups = listOf(
+                    AppRuleGroupDraft(
+                        key = 0,
+                        name = "弹窗广告",
+                        rules = listOf(
+                            RuleDraft(
+                                key = 0,
+                                matches = listOf("@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"),
+                                action = "clickCenter",
+                                position = GkdPosition(
+                                    right = GkdCoordValue.Text("-width * 0.05"),
+                                    top = GkdCoordValue.Text("-height * 0.06"),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val analyzedValid = WorkspaceAiCandidateAnalyzer.analyzePreparedCandidates(
+            snapshot = snapshot,
+            pickedNode = fullscreenPickNode,
+            candidates = listOf(reanchoredValidCandidate),
+            desiredOffsetPoint = PositionPixelPoint(966.0, 716.0),
+            isClickPositionMode = true,
+        ).results.single()
+        assertEquals(listOf(modalCardNode.id), analyzedValid.hitNodeIds)
+        val validErrors = collectCandidateActionHardErrors(
+            result = analyzedValid,
+            snapshot = snapshot,
+            fallbackNode = fullscreenPickNode,
+        )
+        assertTrue(
+            "AI 新锚点下合法的微外偏移不应被旧全屏 pickNode 误杀：${validErrors.allErrors}",
+            validErrors.allErrors.isEmpty(),
+        )
+
+        // 2) 反例：在 AI 新锚点卡片下 right=-width*0.3 -> x=930+234=1164 > 1080 越界，必须拦截！
+        val reanchoredOobCandidate = reanchoredValidCandidate.copy(
+            id = "ai-reanchored-oob",
+            app = reanchoredValidCandidate.app.copy(
+                groups = listOf(
+                    reanchoredValidCandidate.app.groups[0].copy(
+                        rules = listOf(
+                            reanchoredValidCandidate.app.groups[0].rules[0].copy(
+                                position = GkdPosition(
+                                    right = GkdCoordValue.Text("-width * 0.3"),
+                                    top = GkdCoordValue.Text("height * 0.1"),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val analyzedOob = WorkspaceAiCandidateAnalyzer.analyzePreparedCandidates(
+            snapshot = snapshot,
+            pickedNode = fullscreenPickNode,
+            candidates = listOf(reanchoredOobCandidate),
+            desiredOffsetPoint = PositionPixelPoint(966.0, 716.0),
+            isClickPositionMode = true,
+        ).results.single()
+        val oobErrors = collectCandidateActionHardErrors(
+            result = analyzedOob,
+            snapshot = snapshot,
+            fallbackNode = fullscreenPickNode,
+        )
+        assertTrue("AI 新锚点下越界的偏移必须拦截", oobErrors.positionErrors.isNotEmpty())
+        assertTrue(oobErrors.positionErrors.any { it.contains("越界") })
+    }
+
+    @Test
+    fun workspaceUiStateOverlaysAiDragPreviewAndDerivesLongClickAction() {
+        val snapshot = buildKuaishouModalSnapshot()
+        val cardNode = snapshot.nodeById.getValue(2)
+        val initialPos = GkdPosition(
+            left = GkdCoordValue.Text("width * 0.5"),
+            top = GkdCoordValue.Text("height * 0.5"),
+        )
+        val longClickCandidate = AiRuleCandidate(
+            id = "ai-long-click",
+            title = "长按偏移候选",
+            summary = "",
+            risk = "",
+            app = AppRuleDraft(
+                id = snapshot.appId,
+                name = "快手极速版",
+                groups = listOf(
+                    AppRuleGroupDraft(
+                        key = 0,
+                        name = "长按弹窗",
+                        rules = listOf(
+                            RuleDraft(
+                                key = 0,
+                                matches = listOf("@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"),
+                                action = "longClickCenter",
+                                position = initialPos,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val analyzed = WorkspaceAiCandidateAnalyzer.analyzePreparedCandidates(
+            snapshot = snapshot,
+            pickedNode = cardNode,
+            candidates = listOf(longClickCandidate),
+            desiredOffsetPoint = PositionPixelPoint(966.0, 716.0),
+            isClickPositionMode = true,
+        ).results.single()
+
+        val basePreview = resolveAiCandidatePositionPreview(
+            snapshot = snapshot,
+            result = analyzed,
+            fallbackAnchorNode = cardNode,
+            desiredOffsetPoint = PositionPixelPoint(966.0, 716.0),
+        )
+        assertNotNull(basePreview)
+        assertTrue("longClickCenter 候选应推导出 preservesLongClickAction=true", basePreview!!.preservesLongClickAction)
+
+        val draggedPos = GkdPosition(
+            right = GkdCoordValue.Text("-width * 0.05"),
+            top = GkdCoordValue.Text("-height * 0.06"),
+        )
+        val draggedEval = com.gkdrulebuilder.android.domain.rules.GkdPositionEvaluation(
+            x = 969.0,
+            y = 719.0,
+            inBounds = true,
+        )
+        val uiWithDrag = WorkspaceUiState(
+            snapshotIds = listOf(snapshot.id),
+            mode = com.gkdrulebuilder.android.nativeui.WorkspaceMode.SINGLE,
+            activeTab = WorkspaceTab.PROMPT,
+            loadState = WorkspaceLoadState.Ready(
+                com.gkdrulebuilder.android.nativeui.LoadedSnapshotBundle(
+                    snapshot = snapshot,
+                    screenshotBytes = ByteArray(0),
+                    screenshotMimeType = "image/png",
+                ),
+            ),
+            promptState = WorkspacePromptState(
+                results = listOf(analyzed),
+                selectedCandidateId = longClickCandidate.id,
+            ),
+            aiPositionDragPreview = AiPositionDragPreview(
+                candidateId = longClickCandidate.id,
+                position = draggedPos,
+                evaluation = draggedEval,
+            ),
+        )
+        val activeOverlayPreview = uiWithDrag.activeAiPositionPreview
+        assertNotNull(activeOverlayPreview)
+        assertEquals(draggedPos, activeOverlayPreview!!.position)
+        assertEquals(draggedEval, activeOverlayPreview.evaluation)
+        assertTrue(activeOverlayPreview.preservesLongClickAction)
+        // Session/Prompt 原候选结果未被每帧改动
+        assertEquals(initialPos, uiWithDrag.promptState.results.single().candidate.app.groups[0].rules[0].position)
+    }
+
+    @Test
+    fun canCopyFlowJson5StaysEnabledWhenFlowHasValidationErrorSoClickCanFocusError() {
+        val snapshot = buildKuaishouModalSnapshot()
+        val cardPick = pickExistingNode(snapshot, snapshot.nodeById.getValue(2))
+        val badDraft = ClickPositionDraftConfig(
+            enabled = true,
+            anchor = ClickPositionAnchor.CUSTOM,
+            position = GkdPosition(
+                left = GkdCoordValue.Text("width ^ 2"),
+                top = GkdCoordValue.Text("height * 0.5"),
+            ),
+        )
+        val settings = DEFAULT_CLICK_SCENE_PRESET.build(snapshot).copy(positionDraft = badDraft)
+        val cands = generateRegionSelectorCandidates(snapshot, settings, cardPick)
+        val step = FlowWorkspaceStep(
+            id = "step-bad",
+            snapshotId = snapshot.id,
+            snapshot = snapshot,
+            title = "错误步骤",
+            ruleSettings = settings,
+            pickResult = cardPick,
+            candidates = cands,
+            selectedCandidateId = cands.first().id,
+        )
+        val preview = buildFlowDraftPreview("含错流程", "", listOf(step))
+        val uiState = WorkspaceUiState(
+            snapshotIds = listOf(snapshot.id),
+            mode = com.gkdrulebuilder.android.nativeui.WorkspaceMode.FLOW,
+            steps = listOf(step),
+            activeStepId = step.id,
+            flowName = "含错流程",
+            flowDraft = preview.draft,
+            flowPreview = preview.preview,
+        )
+        assertFalse(uiState.flowExportValidation.canExport)
+        assertTrue("校验失败时按钮仍可点击以触发首错聚焦（AGENTS.md）", uiState.canCopyFlowJson5)
+        assertTrue(uiState.canImportFlowToGkd)
+    }
+
+    @Test
+    fun validateClickPositionDraftMapsVerticalDivByZeroToVerticalFieldOnly() {
+        val snapshot = buildKuaishouModalSnapshot()
+        val cardNode = snapshot.nodeById.getValue(2)
+
+        val vDivZero = ClickPositionDraftConfig(
+            enabled = true,
+            anchor = ClickPositionAnchor.CUSTOM,
+            position = GkdPosition(
+                left = GkdCoordValue.Text("width * 0.5"),
+                top = GkdCoordValue.Text("100 / (height - height)"),
+            ),
+        )
+        val vValidation = validateClickPositionDraft(vDivZero, snapshot, cardNode)
+        assertNull("纵轴除零不应错标到 horizontal", vValidation.fieldErrors["horizontal"])
+        assertNotNull("纵轴除零应标到 vertical", vValidation.fieldErrors["vertical"])
+
+        val hDivZero = ClickPositionDraftConfig(
+            enabled = true,
+            anchor = ClickPositionAnchor.CUSTOM,
+            position = GkdPosition(
+                left = GkdCoordValue.Text("100 / (width - width)"),
+                top = GkdCoordValue.Text("height * 0.5"),
+            ),
+        )
+        val hValidation = validateClickPositionDraft(hDivZero, snapshot, cardNode)
+        assertNotNull("横轴除零应标到 horizontal", hValidation.fieldErrors["horizontal"])
+        assertNull("横轴除零不应错标到 vertical", hValidation.fieldErrors["vertical"])
+    }
+
+    @Test
+    fun inlineTestItemPositionSummaryMarksLegacyGroupLevelPositionAsIgnored() {
+        val legacyApp = AppRuleDraft(
+            id = "com.kuaishou.nebula",
+            name = "快手极速版",
+            groups = listOf(
+                AppRuleGroupDraft(
+                    key = 0,
+                    name = "遗留组级偏移",
+                    action = "clickCenter",
+                    position = GkdPosition(
+                        x = GkdCoordValue.Text("screenWidth * 0.9"),
+                        y = GkdCoordValue.Text("screenHeight * 0.2"),
+                    ),
+                    rules = listOf(RuleDraft(key = 0, matches = listOf("[text=\"关闭\"]"))),
+                ),
+            ),
+        )
+        val item = InlineRuleTestItem(
+            id = "t-legacy",
+            source = InlineTestSource.OFFLINE_SELECTOR,
+            mode = InlineAiMode.SINGLE,
+            sourceKey = "k-legacy",
+            title = "遗留测试",
+            summary = "",
+            app = legacyApp,
+            status = InlineTestStatus.TESTING,
+            canImport = false,
+            createdAt = 1L,
+            updatedAt = 2L,
+        )
+        val summary = inlineTestItemPositionSummary(item)
+        assertNotNull(summary)
+        assertTrue(summary!!.contains("组级遗留"))
+        assertTrue(summary.contains("GKD 已忽略"))
+        assertTrue(summary.contains("请迁移"))
+    }
+
+    @Test
+    fun promptLooksLikePositionMatchesOnlyExactContractMarkersAndSerializesIntCoordsCleanly() {
+        assertFalse(
+            "节点文本偶含“点击偏移”字样不应误判为点击偏移模式",
+            promptLooksLikePosition("目标节点 text=\"请勿使用点击偏移\" clickable=true"),
+        )
+        assertTrue(promptLooksLikePosition("GKD v1.13+ 点击偏移规则硬约束"))
+        assertTrue(promptLooksLikePosition("用户当前点击偏移参考"))
+        assertTrue(promptLooksLikePosition("【点击偏移规则】本步为点击偏移步骤"))
+        assertTrue(promptLooksLikePosition("  - 参考 position: {\"left\":100,\"top\":200}"))
+
+        val snapshot = buildKuaishouModalSnapshot()
+        val cardPick = pickExistingNode(snapshot, snapshot.nodeById.getValue(2))
+        val settings = DEFAULT_CLICK_SCENE_PRESET.build(snapshot).copy(
+            positionDraft = ClickPositionDraftConfig(
+                enabled = true,
+                anchor = ClickPositionAnchor.NODE,
+                position = GkdPosition(
+                    left = GkdCoordValue.Number(100.0),
+                    top = GkdCoordValue.Number(200.0),
+                ),
+            ),
+        )
+        val prompt = buildSingleHelpPrompt(
+            snapshot = snapshot,
+            pickResult = cardPick,
+            ruleSettings = settings,
+            extraFeatureNodes = emptyList(),
+        )
+        assertTrue(promptLooksLikePosition(prompt))
+        assertTrue("整数坐标应输出 100 而非 100.0", prompt.contains("\"left\":100"))
+        assertTrue("整数坐标应输出 200 而非 200.0", prompt.contains("\"top\":200"))
+        assertFalse(prompt.contains("100.0"))
+        assertFalse(prompt.contains("200.0"))
+    }
 }
 
 private fun buildKuaishouModalSnapshot(): NormalizedSnapshot = normalizeSnapshot(

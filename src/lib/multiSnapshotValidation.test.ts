@@ -466,6 +466,39 @@ describe("multi-snapshot rule validation", () => {
     });
     expect(result.verdict).toBe("pass");
   });
+
+  it("evaluates random in click-position deterministically at 0.5 regardless of Math.random()", () => {
+    // At random=0.5: x = screenWidth * (0.4 + 0.5 * 0.8) = 0.8 * screenWidth (in bounds).
+    // At Math.random()=0.99: x = 1.192 * screenWidth (would fail if non-deterministic!).
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    const inBoundsAtHalf = positionApp({
+      x: "screenWidth * (0.4 + random * 0.8)",
+      y: "screenHeight * 0.5",
+    });
+    const passResult = evaluateMultiSnapshotSample({
+      sample: sample(75, "positive"),
+      snapshot: snapshotSized(75, "弹窗卡片", 1080, 2400),
+      app: inBoundsAtHalf,
+      run: { token: 1, appKey: "pos-rand-pass" },
+    });
+    expect(passResult.verdict).toBe("pass");
+
+    // At random=0.5: x = screenWidth * (0.8 + 0.5 * 0.6) = 1.1 * screenWidth (out of bounds).
+    // At Math.random()=0.0: x = 0.8 * screenWidth (would falsely pass if non-deterministic!).
+    vi.spyOn(Math, "random").mockReturnValue(0.0);
+    const oobAtHalf = positionApp({
+      x: "screenWidth * (0.8 + random * 0.6)",
+      y: "screenHeight * 0.5",
+    });
+    const failResult = evaluateMultiSnapshotSample({
+      sample: sample(76, "positive"),
+      snapshot: snapshotSized(76, "弹窗卡片", 1080, 2400),
+      app: oobAtHalf,
+      run: { token: 1, appKey: "pos-rand-fail" },
+    });
+    expect(failResult.verdict).toBe("fail");
+    expect(failResult.message).toContain("越界");
+  });
 });
 
 function positionApp(position: GkdPosition): AppRuleDraft {
