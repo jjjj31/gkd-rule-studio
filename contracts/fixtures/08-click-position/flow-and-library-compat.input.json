@@ -1,0 +1,638 @@
+{
+  "schemaVersion": 1,
+  "operation": "click-position-flow-and-library",
+  "mixedFlow": {
+    "flowName": "弹窗点击偏移与滑动混排",
+    "flowDesc": "普通点击 -> 弹窗卡片偏移关闭 -> 上滑跳过广告 -> 低延迟确认",
+    "groupKey": 0,
+    "steps": [
+      {
+        "id": "step-click",
+        "title": "进入弹窗页",
+        "note": "先点击入口按钮",
+        "delayNote": "",
+        "scenarioId": "function",
+        "targetNodeId": 1,
+        "ruleSettings": {
+          "groupName": "功能类",
+          "activityIds": "com.demo.mixedflow.EntryActivity",
+          "matchTime": 10000,
+          "actionMaximum": 1,
+          "actionCd": null,
+          "resetMatch": "activity",
+          "action": null,
+          "actionDelay": null,
+          "forcedTime": null,
+          "matchRoot": null
+        },
+        "snapshot": {
+          "id": 901,
+          "appId": "com.demo.mixedflow",
+          "activityId": "com.demo.mixedflow.EntryActivity",
+          "screenWidth": 1080,
+          "screenHeight": 2400,
+          "isLandscape": false,
+          "appInfo": {
+            "id": "com.demo.mixedflow",
+            "name": "Demo Mixed Flow"
+          },
+          "nodes": [
+            {
+              "id": 0,
+              "pid": -1,
+              "idQf": false,
+              "textQf": false,
+              "attr": {
+                "name": "android.widget.FrameLayout",
+                "visibleToUser": true,
+                "left": 0,
+                "top": 0,
+                "right": 1080,
+                "bottom": 2400,
+                "width": 1080,
+                "height": 2400,
+                "childCount": 1,
+                "index": 0,
+                "depth": 0
+              }
+            },
+            {
+              "id": 1,
+              "pid": 0,
+              "idQf": true,
+              "textQf": true,
+              "attr": {
+                "id": "com.demo.mixedflow:id/btn_open",
+                "vid": "btn_open",
+                "name": "android.widget.Button",
+                "text": "打开活动",
+                "clickable": true,
+                "visibleToUser": true,
+                "left": 340,
+                "top": 1120,
+                "right": 740,
+                "bottom": 1240,
+                "width": 400,
+                "height": 120,
+                "childCount": 0,
+                "index": 0,
+                "depth": 1
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "step-offset",
+        "title": "偏移关闭弹窗",
+        "note": "锚定弹窗卡片点击右上角外偏移关闭按钮",
+        "delayNote": "",
+        "scenarioId": "popup",
+        "targetNodeId": 1,
+        "ruleSettings": {
+          "groupName": "弹窗广告",
+          "activityIds": "com.demo.mixedflow.PopupActivity",
+          "matchTime": 10000,
+          "actionMaximum": 1,
+          "actionCd": 1000,
+          "resetMatch": "activity",
+          "action": null,
+          "actionDelay": null,
+          "forcedTime": null,
+          "matchRoot": null,
+          "positionDraft": {
+            "enabled": true,
+            "anchor": "node",
+            "position": {
+              "right": "-width * 0.0563",
+              "top": "-height * 0.0571"
+            }
+          }
+        },
+        "snapshot": {
+          "id": 902,
+          "appId": "com.demo.mixedflow",
+          "activityId": "com.demo.mixedflow.PopupActivity",
+          "screenWidth": 1080,
+          "screenHeight": 2400,
+          "isLandscape": false,
+          "appInfo": {
+            "id": "com.demo.mixedflow",
+            "name": "Demo Mixed Flow"
+          },
+          "nodes": [
+            {
+              "id": 0,
+              "pid": -1,
+              "idQf": false,
+              "textQf": false,
+              "attr": {
+                "name": "android.widget.FrameLayout",
+                "visibleToUser": true,
+                "left": 0,
+                "top": 0,
+                "right": 1080,
+                "bottom": 2400,
+                "width": 1080,
+                "height": 2400,
+                "childCount": 1,
+                "index": 0,
+                "depth": 0
+              }
+            },
+            {
+              "id": 1,
+              "pid": 0,
+              "idQf": true,
+              "textQf": false,
+              "attr": {
+                "id": "com.demo.mixedflow:id/popup_card",
+                "vid": "popup_card",
+                "name": "android.view.ViewGroup",
+                "clickable": false,
+                "visibleToUser": true,
+                "left": 140,
+                "top": 660,
+                "right": 940,
+                "bottom": 1620,
+                "width": 800,
+                "height": 960,
+                "childCount": 1,
+                "index": 0,
+                "depth": 1
+              }
+            },
+            {
+              "id": 2,
+              "pid": 1,
+              "idQf": false,
+              "textQf": true,
+              "attr": {
+                "name": "android.widget.TextView",
+                "text": "限时福利弹窗",
+                "clickable": false,
+                "visibleToUser": true,
+                "left": 320,
+                "top": 740,
+                "right": 760,
+                "bottom": 820,
+                "width": 440,
+                "height": 80,
+                "childCount": 0,
+                "index": 0,
+                "depth": 2
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "step-swipe",
+        "title": "上滑跳过信息流广告",
+        "note": "关闭弹窗后上滑划走广告卡片",
+        "delayNote": "",
+        "scenarioId": "swipe-feed",
+        "targetNodeId": 1,
+        "ruleSettings": {
+          "groupName": "信息流滑动",
+          "activityIds": "com.demo.mixedflow.FeedActivity",
+          "matchTime": 10000,
+          "actionMaximum": 1,
+          "actionCd": 1200,
+          "resetMatch": "activity",
+          "action": "swipe",
+          "actionDelay": null,
+          "forcedTime": null,
+          "matchRoot": null,
+          "swipeDraft": {
+            "anchor": "screen",
+            "direction": "up",
+            "start": {
+              "x": "screenWidth * 0.5",
+              "y": "screenHeight * 0.72"
+            },
+            "end": {
+              "x": "screenWidth * 0.5",
+              "y": "screenHeight * 0.28"
+            },
+            "duration": 280
+          }
+        },
+        "snapshot": {
+          "id": 903,
+          "appId": "com.demo.mixedflow",
+          "activityId": "com.demo.mixedflow.FeedActivity",
+          "screenWidth": 1080,
+          "screenHeight": 2400,
+          "isLandscape": false,
+          "appInfo": {
+            "id": "com.demo.mixedflow",
+            "name": "Demo Mixed Flow"
+          },
+          "nodes": [
+            {
+              "id": 0,
+              "pid": -1,
+              "idQf": false,
+              "textQf": false,
+              "attr": {
+                "name": "android.widget.FrameLayout",
+                "visibleToUser": true,
+                "left": 0,
+                "top": 0,
+                "right": 1080,
+                "bottom": 2400,
+                "width": 1080,
+                "height": 2400,
+                "childCount": 1,
+                "index": 0,
+                "depth": 0
+              }
+            },
+            {
+              "id": 1,
+              "pid": 0,
+              "idQf": true,
+              "textQf": true,
+              "attr": {
+                "id": "com.demo.mixedflow:id/feed_ad_tag",
+                "vid": "feed_ad_tag",
+                "name": "android.widget.TextView",
+                "text": "广告推荐",
+                "clickable": false,
+                "visibleToUser": true,
+                "left": 60,
+                "top": 1820,
+                "right": 260,
+                "bottom": 1890,
+                "width": 200,
+                "height": 70,
+                "childCount": 0,
+                "index": 0,
+                "depth": 1
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "step-final-click",
+        "title": "确认完成",
+        "note": "滑动结束后点确认",
+        "delayNote": "",
+        "scenarioId": "function",
+        "targetNodeId": 1,
+        "ruleSettings": {
+          "groupName": "功能类",
+          "activityIds": "com.demo.mixedflow.DoneActivity",
+          "matchTime": 10000,
+          "actionMaximum": 1,
+          "actionCd": null,
+          "resetMatch": "activity",
+          "action": null,
+          "actionDelay": 120,
+          "forcedTime": null,
+          "matchRoot": null
+        },
+        "snapshot": {
+          "id": 904,
+          "appId": "com.demo.mixedflow",
+          "activityId": "com.demo.mixedflow.DoneActivity",
+          "screenWidth": 1080,
+          "screenHeight": 2400,
+          "isLandscape": false,
+          "appInfo": {
+            "id": "com.demo.mixedflow",
+            "name": "Demo Mixed Flow"
+          },
+          "nodes": [
+            {
+              "id": 0,
+              "pid": -1,
+              "idQf": false,
+              "textQf": false,
+              "attr": {
+                "name": "android.widget.FrameLayout",
+                "visibleToUser": true,
+                "left": 0,
+                "top": 0,
+                "right": 1080,
+                "bottom": 2400,
+                "width": 1080,
+                "height": 2400,
+                "childCount": 1,
+                "index": 0,
+                "depth": 0
+              }
+            },
+            {
+              "id": 1,
+              "pid": 0,
+              "idQf": true,
+              "textQf": true,
+              "attr": {
+                "id": "com.demo.mixedflow:id/btn_done",
+                "vid": "btn_done",
+                "name": "android.widget.Button",
+                "text": "完成",
+                "clickable": true,
+                "visibleToUser": true,
+                "left": 340,
+                "top": 1200,
+                "right": 740,
+                "bottom": 1320,
+                "width": 400,
+                "height": 120,
+                "childCount": 0,
+                "index": 0,
+                "depth": 1
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "libraryCases": [
+    {
+      "id": "normal-no-position",
+      "rawGroup": {
+        "key": 0,
+        "name": "开屏跳过",
+        "rules": [
+          {
+            "key": 0,
+            "matches": "[vid=\"tv_skip\"]"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule-level-position",
+      "rawGroup": {
+        "key": 1,
+        "name": "弹窗卡片偏移关闭",
+        "rules": [
+          {
+            "key": 0,
+            "matches": "[vid=\"popup_card\"][visibleToUser=true]",
+            "action": "clickCenter",
+            "position": {
+              "right": "-width * 0.0563",
+              "top": "-height * 0.0571"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "legacy-group-position-migration",
+      "migrate": true,
+      "rawGroup": {
+        "key": 2,
+        "name": "历史组级偏移弹窗",
+        "matchTime": 10000,
+        "action": "clickCenter",
+        "position": {
+          "right": "-width * 0.0563",
+          "top": "-height * 0.0571"
+        },
+        "customMeta": {
+          "retained": true
+        },
+        "rules": [
+          {
+            "key": 0,
+            "matches": "[vid=\"card_default\"]"
+          },
+          {
+            "key": 1,
+            "matches": "[vid=\"card_explicit\"]",
+            "position": {
+              "left": "width * 0.15",
+              "top": "height * 0.15"
+            }
+          },
+          {
+            "key": 2,
+            "matches": "[vid=\"card_swipe\"]",
+            "action": "swipe",
+            "swipeArg": {
+              "start": {
+                "x": "screenWidth * 0.5",
+                "y": "screenHeight * 0.72"
+              },
+              "end": {
+                "x": "screenWidth * 0.5",
+                "y": "screenHeight * 0.28"
+              },
+              "duration": 280
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "importDedup": {
+    "importedAt": 1700000000000,
+    "importedApps": [
+      {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗关闭",
+            "rules": [
+              {
+                "key": 0,
+                "name": "偏移点击关闭",
+                "matches": [
+                  "[vid=\"popup_card\"][visibleToUser=true]"
+                ],
+                "action": "clickCenter",
+                "position": {
+                  "right": "-width * 0.0563",
+                  "top": "-height * 0.0571"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "same-selector-same-position",
+        "matches": [
+          "[vid=\"popup_card\"][visibleToUser=true]"
+        ],
+        "action": "clickCenter",
+        "position": {
+          "right": "-width * 0.0563",
+          "top": "-height * 0.0571"
+        }
+      },
+      {
+        "id": "same-selector-reordered-trimmed-position",
+        "matches": [
+          "[vid=\"popup_card\"][visibleToUser=true]"
+        ],
+        "action": "clickCenter",
+        "position": {
+          "top": " -height * 0.0571 ",
+          "right": "-width * 0.0563"
+        }
+      },
+      {
+        "id": "same-selector-different-position",
+        "matches": [
+          "[vid=\"popup_card\"][visibleToUser=true]"
+        ],
+        "action": "clickCenter",
+        "position": {
+          "left": "width * 0.12",
+          "bottom": "height * 0.1"
+        }
+      },
+      {
+        "id": "same-selector-no-position-default",
+        "matches": [
+          "[vid=\"popup_card\"][visibleToUser=true]"
+        ]
+      },
+      {
+        "id": "same-selector-no-position-click-center",
+        "matches": [
+          "[vid=\"popup_card\"][visibleToUser=true]"
+        ],
+        "action": "clickCenter"
+      }
+    ],
+    "mergeCases": [
+      {
+        "id": "same-name-different-group-position",
+        "existing": {
+          "key": 0,
+          "name": "弹窗广告",
+          "position": {
+            "right": "-width * 0.0563",
+            "top": "-height * 0.0571"
+          },
+          "rules": [
+            {
+              "key": 0,
+              "matches": [
+                "[vid=\"a\"]"
+              ]
+            }
+          ]
+        },
+        "incoming": {
+          "key": 0,
+          "name": "弹窗广告",
+          "position": {
+            "left": "width * 0.15",
+            "top": "height * 0.15"
+          },
+          "rules": [
+            {
+              "key": 0,
+              "matches": [
+                "[vid=\"b\"]"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "same-name-one-has-group-position",
+        "existing": {
+          "key": 0,
+          "name": "弹窗广告",
+          "position": {
+            "right": "-width * 0.0563",
+            "top": "-height * 0.0571"
+          },
+          "rules": [
+            {
+              "key": 0,
+              "matches": [
+                "[vid=\"a\"]"
+              ]
+            }
+          ]
+        },
+        "incoming": {
+          "key": 0,
+          "name": "弹窗广告",
+          "rules": [
+            {
+              "key": 0,
+              "matches": [
+                "[vid=\"b\"]"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "same-name-different-group-action",
+        "existing": {
+          "key": 0,
+          "name": "弹窗广告",
+          "action": "clickCenter",
+          "rules": [
+            {
+              "key": 0,
+              "matches": [
+                "[vid=\"a\"]"
+              ]
+            }
+          ]
+        },
+        "incoming": {
+          "key": 0,
+          "name": "弹窗广告",
+          "rules": [
+            {
+              "key": 0,
+              "matches": [
+                "[vid=\"b\"]"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "same-name-identical-runtime-fields",
+        "existing": {
+          "key": 0,
+          "name": "弹窗广告",
+          "matchTime": 10000,
+          "rules": [
+            {
+              "key": 0,
+              "matches": [
+                "[vid=\"a\"]"
+              ]
+            }
+          ]
+        },
+        "incoming": {
+          "key": 0,
+          "name": "弹窗广告",
+          "matchTime": 10000,
+          "rules": [
+            {
+              "key": 0,
+              "matches": [
+                "[vid=\"b\"]"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

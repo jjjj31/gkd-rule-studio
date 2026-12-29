@@ -54,6 +54,9 @@ data class LibraryGroupInspected(
     val name: String,
     val group: SubscriptionGroup? = null,
     val error: String? = null,
+    val hasPosition: Boolean = false,
+    val legacyGroupLevelCoordFields: List<String> = emptyList(),
+    val compatibilityWarnings: List<String> = emptyList(),
 )
 
 data class SubscriptionRule(

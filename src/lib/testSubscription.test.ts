@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   addAppDraftToTestSubscription,
+  canMergeGroups,
   createEmptyTestSubscription,
   exportRawSubscription,
+  importedRuleKey,
   importJson5ToTestSubscription,
   markTestSubscriptionImported,
   markImportedAndClearBuffer,
@@ -478,6 +480,184 @@ describe("test subscription draft", () => {
     });
 
     expect(second.apps[0].groups).toHaveLength(2);
+  });
+
+  it("distinguishes same selector with no position, position A, and position B using rule-level semantics", () => {
+    const posA = { right: "-width * 0.0563", top: "-height * 0.0571" };
+    const posAReorderedWithSpaces = {
+      top: " -height * 0.0571 ",
+      right: "-width * 0.0563",
+      left: null as unknown as undefined,
+    };
+    const posB = { left: "width * 0.12", bottom: "height * 0.1" };
+    const matches = ['[vid="popup_card"][visibleToUser=true]'];
+
+    const draftWithPosA = addAppDraftToTestSubscription(createEmptyTestSubscription(), {
+      id: "com.demo",
+      name: "Demo",
+      groups: [
+        {
+          key: 0,
+          name: "弹窗关闭",
+          rules: [
+            {
+              key: 0,
+              matches,
+              action: "clickCenter",
+              position: posA,
+            },
+          ],
+        },
+      ],
+    });
+    const importedPosA = markImportedAndClearBuffer(draftWithPosA, 1000);
+
+    // 同一选择器 + 相同 position（即使键顺序/空白/null 键不同）应判已导入
+    expect(
+      wasSelectorImported(importedPosA, matches, {
+        action: "clickCenter",
+        position: posA,
+      }),
+    ).toBe(true);
+    expect(
+      wasSelectorImported(importedPosA, matches, {
+        action: "clickCenter",
+        position: posAReorderedWithSpaces,
+      }),
+    ).toBe(true);
+    expect(importedRuleKey(matches, "clickCenter", undefined, posA)).toBe(
+      importedRuleKey(matches, "clickCenter", undefined, posAReorderedWithSpaces),
+    );
+
+    // 同选择器不同 position 绝不误判已导入
+    expect(
+      wasSelectorImported(importedPosA, matches, {
+        action: "clickCenter",
+        position: posB,
+      }),
+    ).toBe(false);
+
+    // 无 position（普通点击或无偏移 clickCenter）绝不误判已导入
+    expect(wasSelectorImported(importedPosA, matches)).toBe(false);
+    expect(
+      wasSelectorImported(importedPosA, matches, { action: "clickCenter" }),
+    ).toBe(false);
+
+    // 历史组级 position 不得污染未写规则级 position 的子规则判重（ADR-0007 无组级继承）
+    const legacyGroupLevelDraft = addAppDraftToTestSubscription(
+      createEmptyTestSubscription(),
+      {
+        id: "com.demo",
+        name: "Demo",
+        groups: [
+          {
+            key: 0,
+            name: "历史组级偏移",
+            action: "clickCenter",
+            position: posA,
+            rules: [{ key: 0, matches }],
+          },
+        ],
+      },
+    );
+    const legacyImported = markImportedAndClearBuffer(legacyGroupLevelDraft, 2000);
+    expect(wasSelectorImported(legacyImported, matches)).toBe(true);
+    expect(
+      wasSelectorImported(legacyImported, matches, {
+        action: "clickCenter",
+        position: posA,
+      }),
+    ).toBe(false);
+  });
+
+  it("never merges same-name groups with differing position/action/swipeArg and keeps distinct rule-level positions", () => {
+    const posA = { right: "-width * 0.0563", top: "-height * 0.0571" };
+    const posB = { left: "width * 0.15", top: "height * 0.15" };
+
+    const groupPosA = {
+      key: 0,
+      name: "弹窗广告",
+      position: posA,
+      rules: [{ key: 0, matches: ['[vid="a"]'] }],
+    };
+    const groupPosB = {
+      key: 0,
+      name: "弹窗广告",
+      position: posB,
+      rules: [{ key: 0, matches: ['[vid="b"]'] }],
+    };
+    const groupNoPos = {
+      key: 0,
+      name: "弹窗广告",
+      rules: [{ key: 0, matches: ['[vid="c"]'] }],
+    };
+    const groupActionClickCenter = {
+      key: 0,
+      name: "弹窗广告",
+      action: "clickCenter",
+      rules: [{ key: 0, matches: ['[vid="d"]'] }],
+    };
+
+    expect(canMergeGroups(groupPosA, groupPosB)).toBe(false);
+    expect(canMergeGroups(groupPosA, groupNoPos)).toBe(false);
+    expect(canMergeGroups(groupNoPos, groupActionClickCenter)).toBe(false);
+
+    const first = addAppDraftToTestSubscription(createEmptyTestSubscription(), {
+      id: "com.demo",
+      name: "Demo",
+      groups: [groupPosA],
+    });
+    const second = addAppDraftToTestSubscription(first, {
+      id: "com.demo",
+      name: "Demo",
+      groups: [groupPosB],
+    });
+    expect(second.apps[0].groups).toHaveLength(2);
+
+    // 规则级同选择器不同 position 加入同一组时，两条规则均保留，不互相吞并
+    const ruleLevelFirst = addAppDraftToTestSubscription(
+      createEmptyTestSubscription(),
+      {
+        id: "com.demo",
+        name: "Demo",
+        groups: [
+          {
+            key: 0,
+            name: "弹窗广告",
+            rules: [
+              {
+                key: 0,
+                matches: ['[vid="popup_card"]'],
+                action: "clickCenter",
+                position: posA,
+              },
+            ],
+          },
+        ],
+      },
+    );
+    const ruleLevelSecond = addAppDraftToTestSubscription(ruleLevelFirst, {
+      id: "com.demo",
+      name: "Demo",
+      groups: [
+        {
+          key: 0,
+          name: "弹窗广告",
+          rules: [
+            {
+              key: 0,
+              matches: ['[vid="popup_card"]'],
+              action: "clickCenter",
+              position: posB,
+            },
+          ],
+        },
+      ],
+    });
+    expect(ruleLevelSecond.apps[0].groups).toHaveLength(1);
+    expect(ruleLevelSecond.apps[0].groups[0].rules).toHaveLength(2);
+    expect(ruleLevelSecond.apps[0].groups[0].rules[0].position).toEqual(posA);
+    expect(ruleLevelSecond.apps[0].groups[0].rules[1].position).toEqual(posB);
   });
 });
 

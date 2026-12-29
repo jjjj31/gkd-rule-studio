@@ -2,7 +2,7 @@ import JSON5 from "json5";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LIBRARY_IMPORTS_KEY, LIBRARY_SOURCES_KEY, inspectLibraryGroup, libraryContentKey, loadLibraryImports,
-  loadLibrarySources, normalizeSubscriptionUrl, parseLibrarySubscription,
+  loadLibrarySources, migrateLegacyGroupCoordsToRules, normalizeSubscriptionUrl, parseLibrarySubscription,
   prepareLibraryAppend, refreshLibrarySource, saveLibraryImports, saveLibrarySources,
   searchLibraryApps, selectLibraryGroup, stringifyLibrarySelection,
 } from "./subscriptionLibrary";
@@ -213,5 +213,175 @@ describe("complete rule group delivery", () => {
     store.setItem(LIBRARY_IMPORTS_KEY, corrupted);
     expect(loadLibraryImports(store)).toMatchObject({ records: [], error: expect.stringContaining("失败") });
     expect(store.getItem(LIBRARY_IMPORTS_KEY)).toBe(corrupted);
+  });
+});
+
+describe("click-position metadata, legacy group-level coord warning and sink-to-rule migration", () => {
+  it("reports hasPosition, legacyGroupLevelCoordFields and compatibilityWarnings without mutating raw subscription data", () => {
+    const normal = inspectLibraryGroup({
+      key: 0,
+      name: "普通广告",
+      rules: [{ key: 0, matches: '[vid="skip"]' }],
+    });
+    expect(normal.group).toBeDefined();
+    expect(normal.hasPosition).toBe(false);
+    expect(normal.legacyGroupLevelCoordFields).toEqual([]);
+    expect(normal.compatibilityWarnings).toEqual([]);
+
+    const ruleLevelPos = inspectLibraryGroup({
+      key: 1,
+      name: "弹窗关闭",
+      rules: [
+        {
+          key: 0,
+          matches: '[vid="popup_card"][visibleToUser=true]',
+          action: "clickCenter",
+          position: { right: "-width * 0.0563", top: "-height * 0.0571" },
+        },
+      ],
+    });
+    expect(ruleLevelPos.group).toBeDefined();
+    expect(ruleLevelPos.hasPosition).toBe(true);
+    expect(ruleLevelPos.legacyGroupLevelCoordFields).toEqual([]);
+    expect(ruleLevelPos.compatibilityWarnings).toEqual([]);
+
+    const legacyRaw = {
+      key: 2,
+      name: "历史组级偏移弹窗",
+      action: "clickCenter",
+      position: { right: "-width * 0.0563", top: "-height * 0.0571" },
+      customField: { keep: 1 },
+      rules: [
+        { key: 0, matches: '[vid="card_a"]' },
+        {
+          key: 1,
+          matches: '[vid="card_b"]',
+          position: { left: "width * 0.2", top: "height * 0.2" },
+        },
+      ],
+    };
+    const rawBefore = JSON.stringify(legacyRaw);
+    const legacyInspected = inspectLibraryGroup(legacyRaw);
+    expect(legacyInspected.group).toBeDefined();
+    expect(legacyInspected.hasPosition).toBe(true);
+    expect(legacyInspected.legacyGroupLevelCoordFields).toEqual(["action", "position"]);
+    expect(legacyInspected.compatibilityWarnings).toHaveLength(1);
+    expect(legacyInspected.compatibilityWarnings[0]).toContain("v1.13.2");
+    expect(legacyInspected.compatibilityWarnings[0]).toContain("action、position");
+    // 原样透传，不静默修改原始订阅或返回组里的历史字段
+    expect(JSON.stringify(legacyRaw)).toBe(rawBefore);
+    expect(legacyInspected.group?.action).toBe("clickCenter");
+    expect(legacyInspected.group?.position).toEqual({
+      right: "-width * 0.0563",
+      top: "-height * 0.0571",
+    });
+
+    // 无效 position（空对象或仅含 null 键）不误判 hasPosition
+    const emptyPos = inspectLibraryGroup({
+      key: 3,
+      name: "空坐标",
+      rules: [{ key: 0, matches: "A", position: { left: null, top: null } }],
+    });
+    expect(emptyPos.hasPosition).toBe(false);
+
+    // 校验失败的组返回安全默认元信息
+    const invalid = inspectLibraryGroup({ name: "缺 key" });
+    expect(invalid.error).toBeDefined();
+    expect(invalid.hasPosition).toBe(false);
+    expect(invalid.legacyGroupLevelCoordFields).toEqual([]);
+    expect(invalid.compatibilityWarnings).toEqual([]);
+  });
+
+  it("migrates legacy group-level action/position/swipeArg to rules without overwriting explicit child fields or mutating input", () => {
+    const legacySource: LibrarySource = {
+      url: "https://example.com/legacy.json5",
+      refreshedAt: 200,
+      subscription: parseLibrarySubscription(
+        JSON5.stringify({
+          id: 99,
+          name: "历史订阅",
+          version: 1,
+          apps: [
+            {
+              id: "com.demo.legacy",
+              name: "Legacy",
+              groups: [
+                {
+                  key: 5,
+                  name: "弹窗关闭",
+                  matchTime: 10000,
+                  action: "clickCenter",
+                  position: { right: "-width * 0.0563", top: "-height * 0.0571" },
+                  customMeta: { retained: true },
+                  rules: [
+                    { key: 0, matches: '[vid="card_default"]' },
+                    {
+                      key: 1,
+                      matches: '[vid="card_override"]',
+                      position: { left: "width * 0.12", top: "height * 0.18" },
+                    },
+                    {
+                      key: 2,
+                      matches: '[vid="card_swipe"]',
+                      action: "swipe",
+                      swipeArg: {
+                        start: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" },
+                        end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" },
+                        duration: 280,
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    };
+
+    // 只读选择与复制 100% 保留原始组级字段，不静默篡改
+    const selected = selectLibraryGroup(legacySource, legacySource.subscription.apps[0], 0);
+    expect(selected.app.groups[0].position).toEqual({
+      right: "-width * 0.0563",
+      top: "-height * 0.0571",
+    });
+    const beforeSelected = JSON.stringify(selected.app.groups[0]);
+
+    // 显式调用迁移工具
+    const migrated = migrateLegacyGroupCoordsToRules(selected.app.groups[0]);
+    expect(JSON.stringify(selected.app.groups[0])).toBe(beforeSelected);
+
+    // 组级 action / position / swipeArg 已删除，其余字段完整保留
+    expect("action" in migrated).toBe(false);
+    expect("position" in migrated).toBe(false);
+    expect("swipeArg" in migrated).toBe(false);
+    expect(migrated.matchTime).toBe(10000);
+    expect(migrated.customMeta).toEqual({ retained: true });
+
+    // 子规则 0：下沉 group.action 与 group.position
+    expect(migrated.rules[0].action).toBe("clickCenter");
+    expect(migrated.rules[0].position).toEqual({
+      right: "-width * 0.0563",
+      top: "-height * 0.0571",
+    });
+
+    // 子规则 1：保留显式 position 不被覆写，下沉缺失的 action
+    expect(migrated.rules[1].action).toBe("clickCenter");
+    expect(migrated.rules[1].position).toEqual({
+      left: "width * 0.12",
+      top: "height * 0.18",
+    });
+
+    // 子规则 2：显式 swipe 规则不接收组级 position（避免非法 swipe + position 冲突）
+    expect(migrated.rules[2].action).toBe("swipe");
+    expect(migrated.rules[2].swipeArg).toBeDefined();
+    expect("position" in migrated.rules[2]).toBe(false);
+
+    // 迁移后再次 inspect：仍标记 hasPosition=true，且无组级兼容警告
+    const afterInspect = inspectLibraryGroup(migrated);
+    expect(afterInspect.group).toBeDefined();
+    expect(afterInspect.hasPosition).toBe(true);
+    expect(afterInspect.legacyGroupLevelCoordFields).toEqual([]);
+    expect(afterInspect.compatibilityWarnings).toEqual([]);
   });
 });

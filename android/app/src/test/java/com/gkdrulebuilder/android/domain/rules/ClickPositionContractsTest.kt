@@ -7,10 +7,25 @@ import com.gkdrulebuilder.android.domain.core.getNodeSelectionOptions
 import com.gkdrulebuilder.android.domain.core.normalizeSnapshot
 import com.gkdrulebuilder.android.domain.core.pickExistingNode
 import com.gkdrulebuilder.android.domain.core.pickNodeAtPoint
+import com.gkdrulebuilder.android.domain.flow.FlowDraftInput
+import com.gkdrulebuilder.android.domain.flow.FlowStepInput
+import com.gkdrulebuilder.android.domain.flow.addAppDraftToTestSubscription
+import com.gkdrulebuilder.android.domain.flow.canMergeGroups
+import com.gkdrulebuilder.android.domain.flow.collectFlowDraftHardErrors
+import com.gkdrulebuilder.android.domain.flow.collectFlowStepTransitionHints
+import com.gkdrulebuilder.android.domain.flow.createEmptyTestSubscription
+import com.gkdrulebuilder.android.domain.flow.createFlowAppRuleDraft
+import com.gkdrulebuilder.android.domain.flow.formatFlowStepActionBadge
+import com.gkdrulebuilder.android.domain.flow.importedRuleKeyJson
+import com.gkdrulebuilder.android.domain.flow.markImportedAndClearBuffer
 import com.gkdrulebuilder.android.domain.flow.parseCustomScenario
 import com.gkdrulebuilder.android.domain.flow.resolveCustomScenarioSettings
+import com.gkdrulebuilder.android.domain.flow.stringifyFlowRuleDraft
 import com.gkdrulebuilder.android.domain.flow.toJsonObject as scenarioToJsonObject
 import com.gkdrulebuilder.android.domain.flow.toScenarioSettingsJsonObject
+import com.gkdrulebuilder.android.domain.flow.wasSelectorImportedJson
+import com.gkdrulebuilder.android.domain.library.inspectLibraryGroup
+import com.gkdrulebuilder.android.domain.library.migrateLegacyGroupCoordsToRules
 import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
 import com.gkdrulebuilder.android.domain.swipe.SwipeCoordinateEnv
 import com.gkdrulebuilder.android.domain.swipe.round6
@@ -26,8 +41,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import org.junit.Assert.assertEquals
@@ -462,6 +480,22 @@ private fun parseRuleSettingsWithPosition(element: JsonElement): RuleSettings {
 
     val positionDraft = (obj["positionDraft"] as? JsonObject)
         ?.let(ClickPositionDraftConfig::fromJsonObject)
+    val swipeDraft = (obj["swipeDraft"] as? JsonObject)?.let { s ->
+        val start = (s["start"] as? JsonObject)?.let(GkdPosition::fromJsonObject)
+        val end = (s["end"] as? JsonObject)?.let(GkdPosition::fromJsonObject)
+        val duration = s["duration"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull
+        if (start != null && end != null && duration != null) {
+            SwipeDraftConfig(
+                anchor = s["anchor"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: "screen",
+                direction = s["direction"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: "up",
+                start = start,
+                end = end,
+                duration = duration,
+            )
+        } else {
+            null
+        }
+    }
     return RuleSettings(
         groupName = optionalString("groupName") ?: "开屏广告",
         activityIds = optionalString("activityIds") ?: "",
@@ -473,6 +507,7 @@ private fun parseRuleSettingsWithPosition(element: JsonElement): RuleSettings {
         actionDelay = optionalInt("actionDelay"),
         forcedTime = optionalInt("forcedTime"),
         matchRoot = optionalBool("matchRoot"),
+        swipeDraft = swipeDraft,
         positionDraft = positionDraft,
     )
 }
@@ -698,6 +733,289 @@ private fun runClickPositionLocalCandidates(input: JsonObject): JsonObject {
     }
 }
 
+private fun parseStringOrList(element: JsonElement?): StringOrList? {
+    if (element == null || element is JsonNull) return null
+    return when (element) {
+        is JsonPrimitive -> if (element.isString) StringOrList.Single(element.content) else null
+        is JsonArray -> StringOrList.from(
+            element.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content },
+        )
+        else -> null
+    }
+}
+
+private fun parseSwipeArgJson(element: JsonElement?): GkdSwipeArg? {
+    val obj = element as? JsonObject ?: return null
+    val start = (obj["start"] as? JsonObject)?.let(GkdPosition::fromJsonObject) ?: return null
+    val end = (obj["end"] as? JsonObject)?.let(GkdPosition::fromJsonObject)
+    val duration = obj["duration"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull ?: return null
+    return GkdSwipeArg(start = start, end = end, duration = duration)
+}
+
+private fun parseRuleDraftJson(obj: JsonObject): RuleDraft {
+    fun optStr(key: String): String? = obj[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+    fun optInt(key: String): Int? = obj[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull
+    fun optBool(key: String): Boolean? = obj[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.booleanOrNull
+    val matches = (obj["matches"] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList()
+    return RuleDraft(
+        key = optInt("key") ?: 0,
+        matches = matches,
+        name = optStr("name"),
+        preKeys = (obj["preKeys"] as? JsonArray)?.map { it.jsonPrimitive.int },
+        activityIds = parseStringOrList(obj["activityIds"]),
+        fastQuery = optBool("fastQuery"),
+        action = optStr("action"),
+        actionDelay = optInt("actionDelay"),
+        matchTime = optInt("matchTime"),
+        actionMaximum = optInt("actionMaximum"),
+        actionCd = optInt("actionCd"),
+        forcedTime = optInt("forcedTime"),
+        matchRoot = optBool("matchRoot"),
+        resetMatch = optStr("resetMatch"),
+        swipeArg = parseSwipeArgJson(obj["swipeArg"]),
+        position = (obj["position"] as? JsonObject)?.let(GkdPosition::fromJsonObject),
+    )
+}
+
+private fun parseGroupDraftJson(obj: JsonObject): AppRuleGroupDraft {
+    fun optStr(key: String): String? = obj[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+    fun optInt(key: String): Int? = obj[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull
+    fun optBool(key: String): Boolean? = obj[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.booleanOrNull
+    return AppRuleGroupDraft(
+        key = optInt("key") ?: 0,
+        name = optStr("name") ?: "",
+        desc = optStr("desc"),
+        fastQuery = optBool("fastQuery"),
+        enable = optBool("enable"),
+        activityIds = parseStringOrList(obj["activityIds"]),
+        matchTime = optInt("matchTime"),
+        actionMaximum = optInt("actionMaximum"),
+        actionCd = optInt("actionCd"),
+        actionDelay = optInt("actionDelay"),
+        forcedTime = optInt("forcedTime"),
+        matchRoot = optBool("matchRoot"),
+        resetMatch = optStr("resetMatch"),
+        action = optStr("action"),
+        swipeArg = parseSwipeArgJson(obj["swipeArg"]),
+        position = (obj["position"] as? JsonObject)?.let(GkdPosition::fromJsonObject),
+        rules = (obj["rules"] as? JsonArray)?.map { parseRuleDraftJson(it.jsonObject) } ?: emptyList(),
+    )
+}
+
+private fun parseAppDraftJson(obj: JsonObject): AppRuleDraft = AppRuleDraft(
+    id = obj.requiredString("id"),
+    name = obj["name"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content,
+    groups = (obj["groups"] as? JsonArray)?.map { parseGroupDraftJson(it.jsonObject) } ?: emptyList(),
+)
+
+private fun runClickPositionFlowAndLibrary(input: JsonObject): JsonObject {
+    val mixedFlowObj = input.getValue("mixedFlow").jsonObject
+    val rawSteps = mixedFlowObj.getValue("steps").jsonArray
+    val steps = rawSteps.map { stepEl ->
+        val rawStep = stepEl.jsonObject
+        val id = rawStep.requiredString("id")
+        val rawSnapshot = CONTRACT_JSON.decodeFromJsonElement(
+            RawGkdSnapshot.serializer(),
+            rawStep.getValue("snapshot"),
+        )
+        val snapshot = normalizeSnapshot(rawSnapshot, "contracts-fixture-$id")
+        val targetNodeId = rawStep.requiredInt("targetNodeId")
+        val targetNode = snapshot.nodeById[targetNodeId]
+            ?: error("mixed flow step $id missing targetNodeId #$targetNodeId")
+        val pickResult = pickExistingNode(snapshot, targetNode)
+        val ruleSettings = parseRuleSettingsWithPosition(rawStep.getValue("ruleSettings"))
+        val candidates = generateRegionSelectorCandidates(
+            snapshot = snapshot,
+            ruleSettings = ruleSettings,
+            pickResult = pickResult,
+        )
+        check(candidates.isNotEmpty()) { "mixed flow step $id produced no candidates" }
+        val selectedIndex = rawStep["selectedCandidateIndex"].asIntOrNull() ?: 0
+        val selectedCandidate = candidates.getOrNull(selectedIndex)
+            ?: error("mixed flow step $id selectedCandidateIndex out of range")
+        FlowStepInput(
+            id = id,
+            title = rawStep.requiredString("title"),
+            note = rawStep["note"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: "",
+            delayNote = rawStep["delayNote"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: "",
+            preKeys = (rawStep["preKeys"] as? JsonArray)?.map { it.jsonPrimitive.int },
+            ruleSettings = ruleSettings,
+            scenarioId = rawStep["scenarioId"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: "custom",
+            snapshot = snapshot,
+            pickResult = pickResult,
+            candidates = candidates,
+            selectedCandidate = selectedCandidate,
+        )
+    }
+    val flowDraft = createFlowAppRuleDraft(
+        FlowDraftInput(
+            flowName = mixedFlowObj.requiredString("flowName"),
+            flowDesc = mixedFlowObj["flowDesc"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content,
+            groupKey = mixedFlowObj["groupKey"].asIntOrNull() ?: 0,
+            steps = steps,
+        ),
+    ) ?: error("mixedFlow fixture produced no draft")
+    val flowStrictValid = validateAppRuleDraft(flowDraft, strict = true).valid
+    val flowHardErrors = collectFlowDraftHardErrors(steps, flowDraft)
+
+    val libraryResults = buildJsonArray {
+        for (itemEl in input.getValue("libraryCases").jsonArray) {
+            val item = itemEl.jsonObject
+            val id = item.requiredString("id")
+            val shouldMigrate = item["migrate"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.booleanOrNull == true
+            val inspected = inspectLibraryGroup(item.getValue("rawGroup"))
+            val migrated = if (shouldMigrate && inspected.group != null) {
+                migrateLegacyGroupCoordsToRules(inspected.group)
+            } else {
+                null
+            }
+            val afterMigrate = migrated?.let { inspectLibraryGroup(it.raw) }
+            add(
+                buildJsonObject {
+                    put("id", id)
+                    put("name", inspected.name)
+                    put("hasPosition", inspected.hasPosition)
+                    putJsonArray("legacyGroupLevelCoordFields") {
+                        inspected.legacyGroupLevelCoordFields.forEach { add(JsonPrimitive(it)) }
+                    }
+                    putJsonArray("compatibilityWarnings") {
+                        inspected.compatibilityWarnings.forEach { add(JsonPrimitive(it)) }
+                    }
+                    if (migrated != null && afterMigrate != null) {
+                        put("migratedGroup", migrated.raw)
+                        put(
+                            "afterMigrate",
+                            buildJsonObject {
+                                put("hasPosition", afterMigrate.hasPosition)
+                                putJsonArray("legacyGroupLevelCoordFields") {
+                                    afterMigrate.legacyGroupLevelCoordFields.forEach { add(JsonPrimitive(it)) }
+                                }
+                                putJsonArray("compatibilityWarnings") {
+                                    afterMigrate.compatibilityWarnings.forEach { add(JsonPrimitive(it)) }
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    val importDedupObj = input.getValue("importDedup").jsonObject
+    val importedAt = importDedupObj.getValue("importedAt").jsonPrimitive.long
+    var sub = createEmptyTestSubscription()
+    for (appEl in importDedupObj.getValue("importedApps").jsonArray) {
+        sub = addAppDraftToTestSubscription(sub, parseAppDraftJson(appEl.jsonObject))
+    }
+    val imported = markImportedAndClearBuffer(sub, importedAt)
+
+    return buildJsonObject {
+        put(
+            "mixedFlow",
+            buildJsonObject {
+                put("ruleDraft", flowDraft.toJsonObject())
+                put("ruleDraftJson5", stringifyFlowRuleDraft(flowDraft))
+                put("strictValid", flowStrictValid)
+                putJsonArray("hardErrors") {
+                    flowHardErrors.forEach { add(JsonPrimitive(it)) }
+                }
+                putJsonArray("stepBadges") {
+                    for (step in steps) {
+                        val badge = formatFlowStepActionBadge(step)
+                        add(
+                            buildJsonObject {
+                                put("stepId", step.id)
+                                put("kind", badge.kind.wire)
+                                put("label", badge.label)
+                                put("isSwipe", badge.isSwipe)
+                                put("isPosition", badge.isPosition)
+                            },
+                        )
+                    }
+                }
+                putJsonArray("transitionHints") {
+                    for (hint in collectFlowStepTransitionHints(steps)) {
+                        add(
+                            buildJsonObject {
+                                put("stepId", hint.stepId)
+                                put("stepIndex", hint.stepIndex)
+                                put("previousStepId", hint.previousStepId)
+                                put("previousStepIndex", hint.previousStepIndex)
+                                put("previousActionKind", hint.previousActionKind.wire)
+                                put(
+                                    "currentActionDelay",
+                                    hint.currentActionDelay?.let(::JsonPrimitive) ?: JsonNull,
+                                )
+                                put("recommendedActionDelayMs", hint.recommendedActionDelayMs)
+                                put("message", hint.message)
+                            },
+                        )
+                    }
+                }
+            },
+        )
+        put("libraryResults", libraryResults)
+        put(
+            "importDedup",
+            buildJsonObject {
+                putJsonArray("importedSelectors") {
+                    imported.importedSelectors.forEach { add(JsonPrimitive(it)) }
+                }
+                putJsonArray("queryResults") {
+                    for (qEl in importDedupObj.getValue("queries").jsonArray) {
+                        val q = qEl.jsonObject
+                        val matches = q.getValue("matches").jsonArray.map { it.jsonPrimitive.content }
+                        val action = q["action"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+                        val swipeArg = q["swipeArg"]?.takeIf { it !is JsonNull }
+                        val position = q["position"]?.takeIf { it !is JsonNull }
+                        add(
+                            buildJsonObject {
+                                put("id", q.requiredString("id"))
+                                put(
+                                    "imported",
+                                    wasSelectorImportedJson(
+                                        draft = imported,
+                                        matches = matches,
+                                        action = action,
+                                        swipeArg = swipeArg,
+                                        position = position,
+                                    ),
+                                )
+                                put(
+                                    "ruleKey",
+                                    importedRuleKeyJson(
+                                        matches = matches,
+                                        action = action,
+                                        swipeArg = swipeArg,
+                                        position = position,
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
+                putJsonArray("mergeResults") {
+                    for (mEl in importDedupObj.getValue("mergeCases").jsonArray) {
+                        val m = mEl.jsonObject
+                        add(
+                            buildJsonObject {
+                                put("id", m.requiredString("id"))
+                                put(
+                                    "canMerge",
+                                    canMergeGroups(
+                                        existing = parseGroupDraftJson(m.getValue("existing").jsonObject),
+                                        incoming = parseGroupDraftJson(m.getValue("incoming").jsonObject),
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
+            },
+        )
+    }
+}
+
 private fun assertClickPositionFixture(stem: String, expectedOperation: String) {
     val inputFile = File(FIXTURE_DIR, "$stem.input.json")
     val expectedFile = File(FIXTURE_DIR, "$stem.expected.json")
@@ -715,6 +1033,7 @@ private fun assertClickPositionFixture(stem: String, expectedOperation: String) 
         "click-position-guardrails" -> runClickPositionGuardrails(input)
         "click-position-validation" -> runClickPositionValidation(input)
         "click-position-local-candidates" -> runClickPositionLocalCandidates(input)
+        "click-position-flow-and-library" -> runClickPositionFlowAndLibrary(input)
         else -> error("unknown click-position operation: $expectedOperation")
     }
     val expectedResult = expected.getValue("result")
@@ -723,7 +1042,7 @@ private fun assertClickPositionFixture(stem: String, expectedOperation: String) 
 
 class ClickPositionContractsTest {
     @Test
-    fun coversAllFourClickPositionGoldenFixtures() {
+    fun coversAllFiveClickPositionGoldenFixtures() {
         val inputFiles = FIXTURE_DIR.listFiles { file ->
             file.isFile && file.name.endsWith(".input.json")
         }?.sortedBy { it.name }
@@ -731,6 +1050,7 @@ class ClickPositionContractsTest {
         assertEquals(
             listOf(
                 "adaptive-coordinates",
+                "flow-and-library-compat",
                 "local-offset-candidates",
                 "position-guardrails",
                 "strict-validation-and-hard-errors",
@@ -742,6 +1062,14 @@ class ClickPositionContractsTest {
     @Test
     fun adaptiveCoordinatesMatchesGoldenFixture() {
         assertClickPositionFixture("adaptive-coordinates", "click-position-adaptive")
+    }
+
+    @Test
+    fun flowAndLibraryCompatMatchesGoldenFixture() {
+        assertClickPositionFixture(
+            "flow-and-library-compat",
+            "click-position-flow-and-library",
+        )
     }
 
     @Test

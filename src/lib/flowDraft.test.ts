@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   buildFlowHelpPrompt,
+  collectFlowDraftHardErrors,
+  collectFlowStepTransitionHints,
   createFlowAppRuleDraft,
+  formatFlowStepActionBadge,
+  stringifyFlowRuleDraft,
 } from "./flowDraft";
-import { pickNodeAtPoint } from "./nodePicker";
+import { pickExistingNode, pickNodeAtPoint } from "./nodePicker";
+import { generateRegionSelectorCandidates } from "./regionCandidates";
 import { generateSelectorCandidates } from "./selectorStrategies";
 import { normalizeSnapshot } from "./snapshotNormalize";
 import { DEFAULT_RULE_SETTINGS } from "../data/ruleSettings";
+import { validateAppRuleDraft } from "./gkdRuleValidation";
 import { buildPresetSwipeDraft } from "./swipeExpression";
 import type {
   RawGkdSnapshot,
@@ -14,6 +20,7 @@ import type {
   SnapshotNodeAttr,
 } from "../types/gkdSnapshot";
 import type { FlowRuleStep } from "../types/flowDraft";
+import type { ClickPositionDraftConfig, RuleSettings } from "../types/ruleDraft";
 
 describe("flow draft generation", () => {
   it("generates one local multi-step group with preKeys", () => {
@@ -324,5 +331,453 @@ describe("swipe flow prompt", () => {
     expect(prompt).not.toContain('必须显式设置 action: "clickCenter"');
     expect(prompt).not.toContain("必须用 @ 语法提升点击目标");
     expect(prompt).not.toContain('无安全可点击父容器时改用 action: "clickCenter"');
+  });
+});
+
+describe("three-state mixed flow assembly, badges, transition hints and dual hard-error gate", () => {
+  function buildPopupCardSnapshot(activityId: string) {
+    const raw: RawGkdSnapshot = {
+      id: 2,
+      appId: "com.demo",
+      activityId,
+      screenWidth: 1080,
+      screenHeight: 2400,
+      isLandscape: false,
+      appInfo: { id: "com.demo", name: "Demo" },
+      nodes: [
+        node(
+          0,
+          -1,
+          attr({
+            name: "android.widget.FrameLayout",
+            childCount: 1,
+            right: 1080,
+            bottom: 2400,
+          }),
+        ),
+        node(
+          1,
+          0,
+          attr({
+            id: "com.demo:id/popup_card",
+            vid: "popup_card",
+            name: "android.widget.FrameLayout",
+            clickable: false,
+            left: 140,
+            top: 660,
+            right: 940,
+            bottom: 1620,
+            childCount: 1,
+            depth: 1,
+          }),
+        ),
+        node(
+          2,
+          1,
+          attr({
+            id: "com.demo:id/popup_title",
+            vid: "popup_title",
+            name: "android.widget.TextView",
+            text: "限时福利",
+            clickable: false,
+            left: 340,
+            top: 720,
+            right: 740,
+            bottom: 800,
+            depth: 2,
+          }),
+        ),
+      ],
+    };
+    return normalizeSnapshot(raw, "blob://demo-popup", "popup snapshot");
+  }
+
+  function buildConfiguredStep(input: {
+    id: string;
+    title: string;
+    snapshot: ReturnType<typeof normalizeSnapshot>;
+    targetNodeId: number;
+    ruleSettings: RuleSettings;
+    preKeys?: number[];
+  }): FlowRuleStep {
+    const targetNode = input.snapshot.nodeById.get(input.targetNodeId)!;
+    const pickResult = pickExistingNode(input.snapshot, targetNode);
+    const candidates = generateRegionSelectorCandidates({
+      snapshot: input.snapshot,
+      ruleSettings: input.ruleSettings,
+      pickResult,
+    });
+    expect(candidates.length).toBeGreaterThan(0);
+    return {
+      id: input.id,
+      title: input.title,
+      note: "",
+      delayNote: "",
+      ...(input.preKeys ? { preKeys: input.preKeys } : {}),
+      ruleSettings: input.ruleSettings,
+      scenarioId: "custom",
+      snapshot: input.snapshot,
+      pickResult,
+      candidates,
+      selectedCandidate: candidates[0],
+    };
+  }
+
+  it("assembles mixed click + click-position + swipe steps at rule level with preKeys and strict validity", () => {
+    const clickSnap = buildSnapshot("com.demo.EntryActivity", "进入");
+    const popupSnap = buildPopupCardSnapshot("com.demo.PopupActivity");
+    const feedSnap = buildSnapshot("com.demo.FeedActivity", "动态");
+
+    const positionDraft: ClickPositionDraftConfig = {
+      enabled: true,
+      anchor: "node",
+      position: {
+        right: "-width * 0.0563",
+        top: "-height * 0.0571",
+      },
+    };
+    const swipeDraft = buildPresetSwipeDraft("up", "screen", 280);
+
+    const step1 = buildConfiguredStep({
+      id: "step-click",
+      title: "普通点击入口",
+      snapshot: clickSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        activityIds: "com.demo.EntryActivity",
+      },
+    });
+    const step2 = buildConfiguredStep({
+      id: "step-offset",
+      title: "偏移关闭弹窗",
+      snapshot: popupSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        activityIds: "com.demo.PopupActivity",
+        positionDraft,
+      },
+    });
+    const step3 = buildConfiguredStep({
+      id: "step-swipe",
+      title: "上滑跳过广告",
+      snapshot: feedSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        activityIds: "com.demo.FeedActivity",
+        action: "swipe",
+        actionDelay: 350,
+        swipeDraft,
+        // 即使历史残留启用态 positionDraft，切到 swipe 时也绝不可与 swipeArg 并存
+        positionDraft,
+      },
+    });
+
+    const draft = createFlowAppRuleDraft({
+      flowName: "三态混排流程",
+      flowDesc: "点击 + 偏移 + 滑动",
+      steps: [step1, step2, step3],
+    });
+
+    expect(draft).not.toBeNull();
+    const group = draft!.groups[0];
+    // 绝不把 action / position / swipeArg 提升到规则组级
+    expect(group.action).toBeUndefined();
+    expect(group.position).toBeUndefined();
+    expect(group.swipeArg).toBeUndefined();
+
+    expect(group.rules).toHaveLength(3);
+    expect(group.rules.map((r) => r.key)).toEqual([1, 2, 3]);
+    expect(group.rules.map((r) => r.preKeys)).toEqual([undefined, [1], [1, 2]]);
+
+    // 第 1 步：普通点击
+    expect(group.rules[0].position).toBeUndefined();
+    expect(group.rules[0].swipeArg).toBeUndefined();
+
+    // 第 2 步：点击偏移（规则级 clickCenter + 干净无 null position，无 swipeArg）
+    expect(group.rules[1].action).toBe("clickCenter");
+    expect(group.rules[1].position).toEqual({
+      right: "-width * 0.0563",
+      top: "-height * 0.0571",
+    });
+    expect(group.rules[1].swipeArg).toBeUndefined();
+
+    // 第 3 步：滑动（规则级 swipe + swipeArg，无 position）
+    expect(group.rules[2].action).toBe("swipe");
+    expect(group.rules[2].swipeArg).toBeDefined();
+    expect(group.rules[2].position).toBeUndefined();
+
+    // 严格校验通过且 JSON5 无 null 键
+    const strict = validateAppRuleDraft(draft!, { strict: true });
+    expect(strict.valid).toBe(true);
+    expect(stringifyFlowRuleDraft(draft!)).not.toContain(": null");
+    expect(collectFlowDraftHardErrors([step1, step2, step3], draft)).toEqual([]);
+  });
+
+  it("preserves legacy longClickCenter action and strips null keys in offset step position", () => {
+    const popupSnap = buildPopupCardSnapshot("com.demo.PopupActivity");
+    const step = buildConfiguredStep({
+      id: "step-long-offset",
+      title: "长按偏移",
+      snapshot: popupSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        activityIds: "com.demo.PopupActivity",
+        action: "longClickCenter",
+        positionDraft: {
+          enabled: true,
+          anchor: "node",
+          position: { left: "width * 0.5", top: "height * 0.5" },
+        },
+      },
+    });
+    // 模拟历史规则残留 null 键与误带的 swipeArg
+    step.selectedCandidate = {
+      ...step.selectedCandidate!,
+      rule: {
+        ...step.selectedCandidate!.rule,
+        action: "longClickCenter",
+        position: {
+          left: "width * 0.5",
+          top: "height * 0.5",
+          right: null as unknown as undefined,
+        },
+        swipeArg: {
+          start: { x: "screenWidth * 0.5", y: "screenHeight * 0.7" },
+          end: { x: "screenWidth * 0.5", y: "screenHeight * 0.3" },
+          duration: 280,
+        },
+      },
+    };
+
+    const draft = createFlowAppRuleDraft({
+      flowName: "存量长按偏移",
+      steps: [step],
+    });
+    expect(draft).not.toBeNull();
+    const rule = draft!.groups[0].rules[0];
+    expect(rule.action).toBe("longClickCenter");
+    expect(rule.position).toEqual({ left: "width * 0.5", top: "height * 0.5" });
+    expect("right" in (rule.position as Record<string, unknown>)).toBe(false);
+    expect(rule.swipeArg).toBeUndefined();
+    expect(validateAppRuleDraft(draft!, { strict: true }).valid).toBe(true);
+  });
+
+  it("formats three-state flow step action badges concisely", () => {
+    const clickSnap = buildSnapshot("com.demo.EntryActivity", "进入");
+    const popupSnap = buildPopupCardSnapshot("com.demo.PopupActivity");
+
+    const clickStep = buildConfiguredStep({
+      id: "s1",
+      title: "点击",
+      snapshot: clickSnap,
+      targetNodeId: 1,
+      ruleSettings: { ...DEFAULT_RULE_SETTINGS },
+    });
+    const nodeOffsetStep = buildConfiguredStep({
+      id: "s2",
+      title: "节点偏移",
+      snapshot: popupSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        positionDraft: {
+          enabled: true,
+          anchor: "node",
+          position: { right: "-width * 0.0563", top: "-height * 0.0571" },
+        },
+      },
+    });
+    const screenOffsetStep = buildConfiguredStep({
+      id: "s3",
+      title: "屏幕偏移",
+      snapshot: popupSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        positionDraft: {
+          enabled: true,
+          anchor: "screen",
+          position: { x: "screenWidth * 0.8981", y: "screenHeight * 0.2742" },
+        },
+      },
+    });
+    const swipeStep = buildConfiguredStep({
+      id: "s4",
+      title: "上滑",
+      snapshot: clickSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        action: "swipe",
+        swipeDraft: buildPresetSwipeDraft("up", "screen", 280),
+      },
+    });
+    const brokenOffsetStep: FlowRuleStep = {
+      ...nodeOffsetStep,
+      id: "s5",
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        positionDraft: {
+          enabled: true,
+          anchor: "node",
+          position: { left: "width ** 2" },
+        },
+      },
+    };
+
+    expect(formatFlowStepActionBadge(clickStep)).toEqual({
+      kind: "click",
+      label: "点击",
+      isSwipe: false,
+      isPosition: false,
+    });
+    expect(formatFlowStepActionBadge(nodeOffsetStep)).toEqual({
+      kind: "position",
+      label: "偏移 · 右外 5.6%, 上外 5.7%",
+      isSwipe: false,
+      isPosition: true,
+    });
+    expect(formatFlowStepActionBadge(screenOffsetStep)).toEqual({
+      kind: "position",
+      label: "偏移 · 按屏幕 89.8%, 27.4%",
+      isSwipe: false,
+      isPosition: true,
+    });
+    expect(formatFlowStepActionBadge(swipeStep)).toEqual({
+      kind: "swipe",
+      label: "滑动 · 上滑 280ms",
+      isSwipe: true,
+      isPosition: false,
+    });
+    expect(formatFlowStepActionBadge(brokenOffsetStep)).toEqual({
+      kind: "position",
+      label: "偏移 · 坐标待修正",
+      isSwipe: false,
+      isPosition: true,
+    });
+  });
+
+  it("emits transition delay hints when a step follows swipe or click-position with unset or low actionDelay", () => {
+    const clickSnap = buildSnapshot("com.demo.EntryActivity", "进入");
+    const popupSnap = buildPopupCardSnapshot("com.demo.PopupActivity");
+
+    const step1Offset = buildConfiguredStep({
+      id: "step-1",
+      title: "偏移关弹窗",
+      snapshot: popupSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        positionDraft: {
+          enabled: true,
+          anchor: "node",
+          position: { right: "-width * 0.0563", top: "-height * 0.0571" },
+        },
+      },
+    });
+    const step2ClickNoDelay = buildConfiguredStep({
+      id: "step-2",
+      title: "点确认",
+      snapshot: clickSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        actionDelay: null,
+      },
+    });
+    const step3Swipe = buildConfiguredStep({
+      id: "step-3",
+      title: "上滑翻页",
+      snapshot: clickSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        action: "swipe",
+        swipeDraft: buildPresetSwipeDraft("up", "screen", 280),
+      },
+    });
+    const step4ClickLowDelay = buildConfiguredStep({
+      id: "step-4",
+      title: "低延迟点击",
+      snapshot: clickSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        actionDelay: 120,
+      },
+    });
+    const step5ClickWithEnoughDelay = buildConfiguredStep({
+      id: "step-5",
+      title: "充足延迟点击",
+      snapshot: clickSnap,
+      targetNodeId: 1,
+      preKeys: [3],
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        actionDelay: 400,
+      },
+    });
+
+    const hints = collectFlowStepTransitionHints([
+      step1Offset,
+      step2ClickNoDelay,
+      step3Swipe,
+      step4ClickLowDelay,
+      step5ClickWithEnoughDelay,
+    ]);
+
+    expect(hints).toHaveLength(2);
+    expect(hints[0]).toMatchObject({
+      stepId: "step-2",
+      stepIndex: 1,
+      previousStepId: "step-1",
+      previousStepIndex: 0,
+      previousActionKind: "position",
+      currentActionDelay: null,
+      recommendedActionDelayMs: 300,
+    });
+    expect(hints[0].message).toContain("actionDelay");
+
+    expect(hints[1]).toMatchObject({
+      stepId: "step-4",
+      stepIndex: 3,
+      previousStepId: "step-3",
+      previousStepIndex: 2,
+      previousActionKind: "swipe",
+      currentActionDelay: 120,
+      recommendedActionDelayMs: 400,
+    });
+    expect(hints[1].message).toContain("120ms");
+    expect(hints[1].message).toContain("actionDelay");
+  });
+
+  it("blocks out-of-bounds offset steps through dual hard-error gating", () => {
+    const popupSnap = buildPopupCardSnapshot("com.demo.PopupActivity");
+    const oobStep = buildConfiguredStep({
+      id: "step-oob",
+      title: "越界偏移",
+      snapshot: popupSnap,
+      targetNodeId: 1,
+      ruleSettings: {
+        ...DEFAULT_RULE_SETTINGS,
+        activityIds: "com.demo.PopupActivity",
+        positionDraft: {
+          enabled: true,
+          anchor: "screen",
+          position: { x: "screenWidth * 1.25", y: "screenHeight * 0.5" },
+        },
+      },
+    });
+    const draft = createFlowAppRuleDraft({
+      flowName: "越界流程",
+      steps: [oobStep],
+    });
+    const errors = collectFlowDraftHardErrors([oobStep], draft);
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.some((msg) => msg.includes("越界"))).toBe(true);
   });
 });

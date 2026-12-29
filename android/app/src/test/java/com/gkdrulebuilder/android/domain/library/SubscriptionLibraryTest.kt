@@ -744,4 +744,134 @@ class SubscriptionLibraryTest {
         assertEquals(LIBRARY_IMPORTS_LOAD_ERROR, loadRaw("{not valid").error)
         assertEquals(LIBRARY_IMPORTS_LOAD_ERROR, loadRaw("{}").error)
     }
+
+    @Test
+    fun inspectLibraryGroupReportsHasPositionAndLegacyGroupCoordWarningsWithoutMutation() {
+        val normal = inspectLibraryGroup(
+            parseJson5Value("{ key: 0, name: '普通广告', rules: [{ key: 0, matches: '[vid=\"skip\"]' }] }"),
+        )
+        assertNotNull(normal.group)
+        assertFalse(normal.hasPosition)
+        assertEquals(emptyList<String>(), normal.legacyGroupLevelCoordFields)
+        assertEquals(emptyList<String>(), normal.compatibilityWarnings)
+
+        val ruleLevel = inspectLibraryGroup(
+            parseJson5Value(
+                """
+                {
+                  key: 1, name: '弹窗关闭',
+                  rules: [{
+                    key: 0,
+                    matches: '[vid="popup_card"][visibleToUser=true]',
+                    action: 'clickCenter',
+                    position: { right: '-width * 0.0563', top: '-height * 0.0571' },
+                  }],
+                }
+                """.trimIndent(),
+            ),
+        )
+        assertNotNull(ruleLevel.group)
+        assertTrue(ruleLevel.hasPosition)
+        assertEquals(emptyList<String>(), ruleLevel.legacyGroupLevelCoordFields)
+        assertEquals(emptyList<String>(), ruleLevel.compatibilityWarnings)
+
+        val legacyRaw = parseJson5Value(
+            """
+            {
+              key: 2, name: '历史组级偏移',
+              action: 'clickCenter',
+              position: { right: '-width * 0.0563', top: '-height * 0.0571' },
+              rules: [
+                { key: 0, matches: '[vid="card_a"]' },
+                { key: 1, matches: '[vid="card_b"]', position: { left: 'width * 0.2', top: 'height * 0.2' } },
+              ],
+            }
+            """.trimIndent(),
+        )
+        val rawBefore = legacyRaw.toString()
+        val legacy = inspectLibraryGroup(legacyRaw)
+        assertNotNull(legacy.group)
+        assertTrue(legacy.hasPosition)
+        assertEquals(listOf("action", "position"), legacy.legacyGroupLevelCoordFields)
+        assertEquals(1, legacy.compatibilityWarnings.size)
+        assertTrue(legacy.compatibilityWarnings[0].contains("v1.13.2"))
+        assertTrue(legacy.compatibilityWarnings[0].contains("action、position"))
+        assertEquals(rawBefore, legacyRaw.toString())
+        assertTrue(legacy.group!!.raw.containsKey("position"))
+
+        val invalidPos = inspectLibraryGroup(
+            parseJson5Value("{ key: 3, name: '空坐标', rules: [{ key: 0, matches: 'A', position: { left: null, top: null } }] }"),
+        )
+        assertFalse(invalidPos.hasPosition)
+    }
+
+    @Test
+    fun migrateLegacyGroupCoordsToRulesSinksWithoutOverwritingAndRemovesGroupKeys() {
+        val legacySource = sourceFrom(
+            "https://example.com/legacy.json5",
+            """
+            {
+              id: 99, name: '历史订阅', version: 1,
+              apps: [{
+                id: 'com.demo.legacy', name: 'Legacy',
+                groups: [{
+                  key: 5, name: '弹窗关闭', matchTime: 10000,
+                  action: 'clickCenter',
+                  position: { right: '-width * 0.0563', top: '-height * 0.0571' },
+                  customMeta: { retained: true },
+                  rules: [
+                    { key: 0, matches: '[vid="card_default"]' },
+                    { key: 1, matches: '[vid="card_override"]', position: { left: 'width * 0.12', top: 'height * 0.18' } },
+                    {
+                      key: 2, matches: '[vid="card_swipe"]', action: 'swipe',
+                      swipeArg: {
+                        start: { x: 'screenWidth * 0.5', y: 'screenHeight * 0.72' },
+                        end: { x: 'screenWidth * 0.5', y: 'screenHeight * 0.28' },
+                        duration: 280,
+                      },
+                    },
+                  ],
+                }],
+              }],
+            }
+            """.trimIndent(),
+        )
+        val selected = selectLibraryGroup(legacySource, legacySource.subscription.apps.single(), 0)
+        val originalGroup = selected.app.groups.single()
+        val beforeText = originalGroup.raw.toString()
+
+        val migrated = migrateLegacyGroupCoordsToRules(originalGroup)
+        assertEquals(beforeText, originalGroup.raw.toString())
+
+        assertFalse(migrated.raw.containsKey("action"))
+        assertFalse(migrated.raw.containsKey("position"))
+        assertFalse(migrated.raw.containsKey("swipeArg"))
+        assertEquals(10000, migrated.raw.libraryInt("matchTime"))
+        assertNotNull(migrated.raw["customMeta"])
+
+        val rule0 = migrated.rules[0].raw
+        assertEquals("clickCenter", rule0.libraryString("action"))
+        assertEquals(
+            parseJson5Value("{ right: '-width * 0.0563', top: '-height * 0.0571' }"),
+            rule0["position"],
+        )
+
+        val rule1 = migrated.rules[1].raw
+        assertEquals("clickCenter", rule1.libraryString("action"))
+        assertEquals(
+            parseJson5Value("{ left: 'width * 0.12', top: 'height * 0.18' }"),
+            rule1["position"],
+        )
+
+        val rule2 = migrated.rules[2].raw
+        assertEquals("swipe", rule2.libraryString("action"))
+        assertNotNull(rule2["swipeArg"])
+        assertFalse(rule2.containsKey("position"))
+
+        val afterInspect = inspectLibraryGroup(migrated.raw)
+        assertNotNull(afterInspect.group)
+        assertTrue(afterInspect.hasPosition)
+        assertEquals(emptyList<String>(), afterInspect.legacyGroupLevelCoordFields)
+        assertEquals(emptyList<String>(), afterInspect.compatibilityWarnings)
+    }
 }

@@ -24,8 +24,11 @@ import { serializePlan, exactSelector } from "./selectorSerialize";
 import { validateAppRuleAgainstSnapshot } from "./selectorMatcher";
 import {
   applyConditionEditorDraft,
+  clearPositionOnActionConflict,
   createConditionEditorModel,
   createConditionRowId,
+  detectPositionActionConflict,
+  fixPositionActionConflictToClickCenter,
   selectorFromSnapshotNode,
   type ConditionEditorDraft,
 } from "./conditionEditor";
@@ -511,7 +514,7 @@ describe("condition editor public behavior", () => {
     const candidate: SelectorCandidate = {
       ...base,
       rule: { ...base.rule, action: "swipe", swipeArg, position },
-      actionPlan: { ...base.actionPlan, action: "swipe", swipeArg },
+      actionPlan: { ...base.actionPlan, action: "swipe", swipeArg, position },
     };
 
     const html = renderToStaticMarkup(
@@ -525,8 +528,191 @@ describe("condition editor public behavior", () => {
     expect(html).toContain("自定义坐标（只读）");
     expect(html).toContain("按屏幕·上滑，280ms");
     expect(html).toContain("轨迹请在上方截图画布或轨迹条微调");
+    expect(html).toContain("按屏幕 · 50%, 60%");
     expect(html).toContain("触发节点");
     expect(html).not.toContain("点击目标");
+  });
+
+  it("includes position in RULE_CONTENT_FIELDS/ACTION_PLAN_FIELDS/actionPlanFromRule/preservedRuleFields and renders human summary", () => {
+    const snapshot = buildSnapshot();
+    const base = makeCandidate(snapshot, {
+      kind: "simple",
+      selector: exactSelector("text", "确认"),
+    });
+    const position = { right: "-width * 0.0563", top: "-height * 0.0571" };
+
+    // rule.position 与 actionPlan.position 不一致时必须拒绝反解
+    expect(
+      createConditionEditorModel({
+        ...base,
+        rule: { ...base.rule, action: "clickCenter", position },
+      }),
+    ).toMatchObject({
+      supported: false,
+      reason: expect.stringContaining("position"),
+    });
+
+    // 一致时可编辑、readOnlyRuleFields 直接含 position、编辑后双端无损保留 position
+    const offsetCandidate: SelectorCandidate = {
+      ...base,
+      rule: { ...base.rule, action: "clickCenter", position },
+      actionPlan: { ...base.actionPlan, action: "clickCenter", position },
+    };
+    const model = createConditionEditorModel(offsetCandidate);
+    expect(model.supported).toBe(true);
+    if (!model.supported) return;
+    expect(model.readOnlyRuleFields).toContain("position");
+    expect(model.positionActionConflict).toBeNull();
+
+    const edited = structuredClone(model.draft);
+    edited.target.visibleToUser = true;
+    const result = applyConditionEditorDraft({
+      snapshot,
+      candidate: offsetCandidate,
+      draft: edited,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.candidate).not.toBeNull();
+    expect(result.candidate?.rule.position).toEqual(position);
+    expect(result.candidate?.actionPlan.position).toEqual(position);
+    expect(result.preservedRuleFields).toContain("position");
+
+    // 视图层展示人话摘要与只读画布微调指引，不裸显 JSON.stringify
+    const html = renderToStaticMarkup(
+      createElement(ConditionEditor, {
+        snapshot,
+        candidate: offsetCandidate,
+        onApply: () => undefined,
+      }),
+    );
+    expect(html).toContain("按节点 · 右外 5.6%, 上外 5.7%");
+    expect(html).toContain("偏移坐标只读，请在原生画布微调");
+    expect(html).toContain("锚点节点");
+    expect(html).not.toContain('{"right":"-width * 0.0563"');
+  });
+
+  it("detects invalid action + position conflicts and supports deterministic one-click fixes", () => {
+    const snapshot = buildSnapshot();
+    const base = makeCandidate(snapshot, {
+      kind: "simple",
+      selector: exactSelector("text", "确认"),
+    });
+    const position = { right: "-width * 0.0563", top: "-height * 0.0571" };
+
+    for (const action of [
+      "click",
+      "clickNode",
+      "longClick",
+      "longClickNode",
+      "back",
+      "none",
+      "swipe",
+    ] as const) {
+      const conflict = detectPositionActionConflict({ action, position });
+      expect(conflict).not.toBeNull();
+      expect(conflict?.action).toBe(action);
+      expect(conflict?.recommendedAction).toBe(
+        action === "longClick" || action === "longClickNode"
+          ? "longClickCenter"
+          : "clickCenter",
+      );
+    }
+
+    // 合法动作无冲突
+    expect(detectPositionActionConflict({ action: "clickCenter", position })).toBeNull();
+    expect(detectPositionActionConflict({ action: "longClickCenter", position })).toBeNull();
+    expect(detectPositionActionConflict({ position })).toBeNull();
+
+    // 冲突候选：applyConditionEditorDraft 阻断应用并给出字段级错误
+    const conflictingClickNode: SelectorCandidate = {
+      ...base,
+      rule: { ...base.rule, action: "clickNode", position },
+      actionPlan: { ...base.actionPlan, action: "clickNode", position },
+    };
+    const conflictModel = createConditionEditorModel(conflictingClickNode);
+    expect(conflictModel.supported).toBe(true);
+    if (!conflictModel.supported) return;
+    expect(conflictModel.positionActionConflict?.action).toBe("clickNode");
+
+    const blockedResult = applyConditionEditorDraft({
+      snapshot,
+      candidate: conflictingClickNode,
+      draft: conflictModel.draft,
+    });
+    expect(blockedResult.candidate).toBeNull();
+    expect(blockedResult.error).toContain("clickNode");
+    expect(blockedResult.positionActionConflict?.recommendedAction).toBe("clickCenter");
+
+    // 一键修复 1：切回 clickCenter（保持原对象不可变）
+    const fixedToCenter = fixPositionActionConflictToClickCenter(conflictingClickNode);
+    expect(conflictingClickNode.rule.action).toBe("clickNode");
+    expect(fixedToCenter.rule.action).toBe("clickCenter");
+    expect(fixedToCenter.actionPlan.action).toBe("clickCenter");
+    expect(fixedToCenter.rule.position).toEqual(position);
+    expect(fixedToCenter.actionPlan.position).toEqual(position);
+    const afterCenterFix = applyConditionEditorDraft({
+      snapshot,
+      candidate: fixedToCenter,
+      draft: conflictModel.draft,
+    });
+    expect(afterCenterFix.error).toBeUndefined();
+    expect(afterCenterFix.candidate?.rule.action).toBe("clickCenter");
+    expect(afterCenterFix.candidate?.rule.position).toEqual(position);
+
+    // longClick / longClickNode 切回 longClickCenter
+    const conflictingLongClick: SelectorCandidate = {
+      ...base,
+      rule: { ...base.rule, action: "longClickNode", position },
+      actionPlan: { ...base.actionPlan, action: "longClickNode", position },
+    };
+    const fixedToLongCenter = fixPositionActionConflictToClickCenter(conflictingLongClick);
+    expect(fixedToLongCenter.rule.action).toBe("longClickCenter");
+    expect(fixedToLongCenter.actionPlan.action).toBe("longClickCenter");
+
+    // swipe + swipeArg + position 切回 clickCenter 时必须清理 swipeArg
+    const swipeArg: GkdSwipeArg = {
+      start: { x: "screenWidth * 0.5", y: "screenHeight * 0.7" },
+      end: { x: "screenWidth * 0.5", y: "screenHeight * 0.3" },
+      duration: 280,
+    };
+    const conflictingSwipe: SelectorCandidate = {
+      ...base,
+      rule: { ...base.rule, action: "swipe", swipeArg, position },
+      actionPlan: { ...base.actionPlan, action: "swipe", swipeArg, position },
+    };
+    const fixedFromSwipe = fixPositionActionConflictToClickCenter(conflictingSwipe);
+    expect(fixedFromSwipe.rule.action).toBe("clickCenter");
+    expect(fixedFromSwipe.rule.swipeArg).toBeUndefined();
+    expect(fixedFromSwipe.actionPlan.swipeArg).toBeUndefined();
+    expect(fixedFromSwipe.rule.position).toEqual(position);
+
+    // 一键修复 2：清除偏移坐标以保留当前动作
+    const cleared = clearPositionOnActionConflict(conflictingClickNode);
+    expect(cleared.rule.action).toBe("clickNode");
+    expect(cleared.rule.position).toBeUndefined();
+    expect("position" in cleared.rule).toBe(false);
+    expect(cleared.actionPlan.position).toBeUndefined();
+    expect("position" in cleared.actionPlan).toBe(false);
+    const afterClearFix = applyConditionEditorDraft({
+      snapshot,
+      candidate: cleared,
+      draft: conflictModel.draft,
+    });
+    expect(afterClearFix.error).toBeUndefined();
+    expect(afterClearFix.candidate?.rule.action).toBe("clickNode");
+    expect(afterClearFix.candidate?.rule.position).toBeUndefined();
+
+    // 视图层冲突提示与两个一键修复按钮
+    const html = renderToStaticMarkup(
+      createElement(ConditionEditor, {
+        snapshot,
+        candidate: conflictingClickNode,
+        onApply: () => undefined,
+      }),
+    );
+    expect(html).toContain("clickNode");
+    expect(html).toContain("切回 clickCenter");
+    expect(html).toContain("清除偏移坐标");
   });
 });
 

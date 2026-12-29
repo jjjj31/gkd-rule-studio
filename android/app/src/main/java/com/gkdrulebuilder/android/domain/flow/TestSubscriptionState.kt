@@ -2,9 +2,12 @@ package com.gkdrulebuilder.android.domain.flow
 
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
 import com.gkdrulebuilder.android.domain.rules.AppRuleGroupDraft
+import com.gkdrulebuilder.android.domain.rules.GkdPosition
+import com.gkdrulebuilder.android.domain.rules.GkdSwipeArg
 import com.gkdrulebuilder.android.domain.rules.RuleDraft
 import com.gkdrulebuilder.android.domain.rules.StringOrList
 import com.gkdrulebuilder.android.domain.rules.toJsonObject
+import com.gkdrulebuilder.android.domain.swipe.normalizeSwipeArgForCompare
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -148,6 +151,222 @@ fun summarizeTestSubscription(draft: TestSubscriptionDraft): TestSubscriptionSum
         ruleCount = draft.apps.sumOf { app -> app.groups.sumOf { it.rules.size } },
     )
 
+fun markTestSubscriptionImported(
+    draft: TestSubscriptionDraft,
+    importedAt: Long,
+): TestSubscriptionDraft = draft.copy(
+    dirty = false,
+    lastImportedAt = importedAt,
+    lastImportedSummary = summarizeTestSubscription(draft),
+)
+
+fun markImportedAndClearBuffer(
+    draft: TestSubscriptionDraft,
+    importedAt: Long,
+): TestSubscriptionDraft {
+    val selectors = LinkedHashSet(draft.importedSelectors)
+    val ruleRecords = LinkedHashMap<String, ImportedRuleRecord>()
+    for (record in draft.importedRules) {
+        ruleRecords[record.id] = record
+    }
+    for (selector in collectRuleSelectors(draft)) {
+        selectors.add(selector)
+    }
+    for (record in collectImportedRuleRecords(draft, importedAt)) {
+        ruleRecords[record.id] = record
+    }
+    val summary = summarizeTestSubscription(draft)
+    return TestSubscriptionDraft(
+        apps = emptyList(),
+        dirty = false,
+        lastImportedAt = importedAt,
+        lastImportedSummary = summary,
+        importedSelectors = selectors.toList(),
+        importedRules = ruleRecords.values.toList(),
+    )
+}
+
+fun wasSelectorImported(
+    draft: TestSubscriptionDraft,
+    matches: List<String>,
+    action: String? = null,
+    swipeArg: GkdSwipeArg? = null,
+    position: GkdPosition? = null,
+): Boolean {
+    val key = importedRuleKey(matches, action, swipeArg, position)
+    return key in draft.importedSelectors
+}
+
+fun wasSelectorImportedJson(
+    draft: TestSubscriptionDraft,
+    matches: List<String>,
+    action: String? = null,
+    swipeArg: JsonElement? = null,
+    position: JsonElement? = null,
+): Boolean {
+    val key = importedRuleKeyJson(matches, action, swipeArg, position)
+    return key in draft.importedSelectors
+}
+
+fun removeImportedRule(
+    draft: TestSubscriptionDraft,
+    importedRuleId: String,
+): TestSubscriptionDraft {
+    val remaining = draft.importedRules.filter { it.id != importedRuleId }
+    return draft.copy(
+        importedRules = remaining,
+        importedSelectors = remaining.map(::importedRecordSelectorKey),
+        lastImportedSummary = if (remaining.isNotEmpty()) summarizeImportedRules(remaining) else null,
+        lastImportedAt = if (remaining.isNotEmpty()) draft.lastImportedAt else null,
+    )
+}
+
+fun clearImportedRules(draft: TestSubscriptionDraft): TestSubscriptionDraft = draft.copy(
+    importedRules = emptyList(),
+    importedSelectors = emptyList(),
+    lastImportedAt = null,
+    lastImportedSummary = null,
+)
+
+/**
+ * 已导入判重键（规则级，与网页端 testSubscription.ts 完全一致）：
+ * 默认（无 action / swipeArg / position）与旧 selectorKey 一致；
+ * 传入 action / swipeArg / position 时把规范化结果并入键。
+ */
+fun importedRuleKey(
+    matches: List<String>,
+    action: String? = null,
+    swipeArg: GkdSwipeArg? = null,
+    position: GkdPosition? = null,
+): String = importedRuleKeyJson(
+    matches = matches,
+    action = action,
+    swipeArg = swipeArg?.toJsonObject(),
+    position = position?.toJsonObject(),
+)
+
+fun importedRuleKeyJson(
+    matches: List<String>,
+    action: String? = null,
+    swipeArg: JsonElement? = null,
+    position: JsonElement? = null,
+): String {
+    val base = selectorKey(matches)
+    val hasAction = !action.isNullOrEmpty()
+    val normalizedSwipe = normalizeCoordArgForKey(swipeArg)
+    val normalizedPosition = normalizeCoordArgForKey(position)
+    val hasSwipe = normalizedSwipe != null
+    val hasPosition = normalizedPosition != null
+    if (!hasAction && !hasSwipe && !hasPosition) return base
+    val payload = JsonObject(
+        linkedMapOf(
+            "action" to (if (hasAction) JsonPrimitive(action!!) else JsonNull),
+            "swipeArg" to (normalizedSwipe ?: JsonNull),
+            "position" to (normalizedPosition ?: JsonNull),
+        ),
+    )
+    return "$base::${payload}"
+}
+
+private fun selectorKey(matches: List<String>): String = matches.joinToString("\n")
+
+private fun stripNullJsonEntries(value: JsonElement): JsonElement = when (value) {
+    is JsonArray -> JsonArray(value.map(::stripNullJsonEntries))
+    is JsonObject -> {
+        val out = LinkedHashMap<String, JsonElement>()
+        for ((key, item) in value) {
+            if (item is JsonNull) continue
+            out[key] = stripNullJsonEntries(item)
+        }
+        JsonObject(out)
+    }
+    else -> value
+}
+
+private fun normalizeCoordArgForKey(value: JsonElement?): JsonElement? {
+    if (value == null || value is JsonNull) return null
+    val cleaned = stripNullJsonEntries(value)
+    if (cleaned is JsonObject && cleaned.isEmpty()) return null
+    return normalizeSwipeArgForCompare(cleaned)
+}
+
+private fun rulePrimarySelectors(rule: RuleDraft): List<String> = when {
+    rule.matches.isNotEmpty() -> rule.matches
+    !rule.anyMatches.isNullOrEmpty() -> rule.anyMatches
+    else -> emptyList()
+}
+
+/**
+ * 依据 ADR-0007 规则级语义计算已导入判重键：GKD v1.13.2 不继承组级 action/swipeArg/position，
+ * 因此只读取规则级字段。
+ */
+private fun effectiveRuleImportKey(rule: RuleDraft): String {
+    val matches = rulePrimarySelectors(rule)
+    val action = rule.action?.takeIf { it.isNotEmpty() }
+    return importedRuleKey(matches, action, rule.swipeArg, rule.position)
+}
+
+private fun collectRuleSelectors(draft: TestSubscriptionDraft): List<String> {
+    val selectors = ArrayList<String>()
+    for (app in draft.apps) {
+        for (group in app.groups) {
+            for (rule in group.rules) {
+                selectors.add(effectiveRuleImportKey(rule))
+            }
+        }
+    }
+    return selectors
+}
+
+private fun importedRecordSelectorKey(rule: ImportedRuleRecord): String {
+    val parts = rule.id.split("|")
+    if (parts.size >= 4) {
+        val key = parts.drop(3).joinToString("|")
+        if (key.isNotEmpty()) return key
+    }
+    return selectorKey(rule.matches)
+}
+
+private fun collectImportedRuleRecords(
+    draft: TestSubscriptionDraft,
+    importedAt: Long,
+): List<ImportedRuleRecord> {
+    val records = ArrayList<ImportedRuleRecord>()
+    for (app in draft.apps) {
+        for (group in app.groups) {
+            for (rule in group.rules) {
+                val matches = rulePrimarySelectors(rule)
+                val dedupKey = effectiveRuleImportKey(rule)
+                val ruleKey = rule.key ?: 0
+                records.add(
+                    ImportedRuleRecord(
+                        id = listOf(app.id, group.key.toString(), ruleKey.toString(), dedupKey)
+                            .joinToString("|"),
+                        importedAt = importedAt,
+                        appId = app.id,
+                        appName = app.name ?: app.id,
+                        groupName = group.name,
+                        ruleName = rule.name ?: "规则 $ruleKey",
+                        activityIds = rule.activityIds,
+                        matches = matches,
+                    ),
+                )
+            }
+        }
+    }
+    return records
+}
+
+private fun summarizeImportedRules(rules: List<ImportedRuleRecord>): TestSubscriptionSummary {
+    val apps = rules.map { it.appId }.toSet()
+    val groups = rules.map { "${it.appId}\n${it.groupName}" }.toSet()
+    return TestSubscriptionSummary(
+        appCount = apps.size,
+        groupCount = groups.size,
+        ruleCount = rules.size,
+    )
+}
+
 private fun addGroupToTestSubscription(
     draft: TestSubscriptionDraft,
     sourceApp: AppRuleDraft,
@@ -202,7 +421,7 @@ private fun addGroupToTestSubscription(
     return draft.copy(apps = apps, dirty = true)
 }
 
-private fun canMergeGroups(
+fun canMergeGroups(
     existing: AppRuleGroupDraft,
     incoming: AppRuleGroupDraft,
 ): Boolean {
@@ -243,8 +462,8 @@ private fun normalizeGroupFieldValue(field: String, group: AppRuleGroupDraft): J
         "ignoreGlobalGroupMatch" -> group.ignoreGlobalGroupMatch?.let(::JsonPrimitive) ?: JsonNull
         "resetMatch" -> group.resetMatch?.let(::JsonPrimitive) ?: JsonNull
         "action" -> group.action?.let(::JsonPrimitive) ?: JsonNull
-        "swipeArg" -> group.swipeArg?.toJsonObject() ?: JsonNull
-        "position" -> group.position?.toJsonObject() ?: JsonNull
+        "swipeArg" -> normalizeCoordArgForKey(group.swipeArg?.toJsonObject()) ?: JsonNull
+        "position" -> normalizeCoordArgForKey(group.position?.toJsonObject()) ?: JsonNull
         "enable" -> group.enable?.let(::JsonPrimitive) ?: JsonNull
         "versionCode" -> group.versionCode ?: JsonNull
         "versionName" -> group.versionName ?: JsonNull
@@ -295,13 +514,13 @@ private fun ruleFingerprint(rule: RuleDraft): String {
     fields["forcedTime"] = rule.forcedTime?.let(::JsonPrimitive) ?: JsonNull
     fields["resetMatch"] = rule.resetMatch?.let(::JsonPrimitive) ?: JsonNull
     fields["enable"] = rule.enable?.let(::JsonPrimitive) ?: JsonNull
-    fields["swipeArg"] = rule.swipeArg?.toJsonObject() ?: JsonNull
+    fields["swipeArg"] = normalizeCoordArgForKey(rule.swipeArg?.toJsonObject()) ?: JsonNull
     fields["order"] = rule.order?.let(::JsonPrimitive) ?: JsonNull
     fields["priorityTime"] = rule.priorityTime?.let(::JsonPrimitive) ?: JsonNull
     fields["priorityActionMaximum"] = rule.priorityActionMaximum?.let(::JsonPrimitive) ?: JsonNull
     fields["matchRoot"] = rule.matchRoot?.let(::JsonPrimitive) ?: JsonNull
     fields["fastQuery"] = rule.fastQuery?.let(::JsonPrimitive) ?: JsonNull
-    fields["position"] = rule.position?.toJsonObject() ?: JsonNull
+    fields["position"] = normalizeCoordArgForKey(rule.position?.toJsonObject()) ?: JsonNull
     fields["preKeys"] = normalizeOptionalNumberList(rule.preKeys)
     fields["versionCode"] = rule.versionCode ?: JsonNull
     fields["versionCodes"] = normalizeOptionalNumberList(rule.versionCodes)

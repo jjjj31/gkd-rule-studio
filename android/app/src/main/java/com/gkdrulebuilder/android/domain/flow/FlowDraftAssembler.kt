@@ -2,14 +2,32 @@ package com.gkdrulebuilder.android.domain.flow
 
 import com.gkdrulebuilder.android.domain.core.NodePickResult
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
+import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
 import com.gkdrulebuilder.android.domain.rules.AppRuleGroupDraft
+import com.gkdrulebuilder.android.domain.rules.GkdPosition
+import com.gkdrulebuilder.android.domain.rules.GkdSwipeArg
 import com.gkdrulebuilder.android.domain.rules.RuleDraft
 import com.gkdrulebuilder.android.domain.rules.RuleSettings
 import com.gkdrulebuilder.android.domain.rules.SelectorCandidate
-import com.gkdrulebuilder.android.domain.rules.StringOrList
+import com.gkdrulebuilder.android.domain.rules.collectAppDraftPositionHardErrors
+import com.gkdrulebuilder.android.domain.rules.evaluatePositionGuardrails
+import com.gkdrulebuilder.android.domain.rules.formatPositionSummary
+import com.gkdrulebuilder.android.domain.rules.isClickPositionEnabled
+import com.gkdrulebuilder.android.domain.rules.resolvePositionDraft
 import com.gkdrulebuilder.android.domain.rules.toJsonElement
 import com.gkdrulebuilder.android.domain.rules.toJsonObject
+import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
+import com.gkdrulebuilder.android.domain.swipe.SwipeCoordinateAnchor
+import com.gkdrulebuilder.android.domain.swipe.SwipeDirectionPreset
+import com.gkdrulebuilder.android.domain.swipe.SwipeDraftConfig as DomainSwipeDraftConfig
+import com.gkdrulebuilder.android.domain.swipe.SwipeRuleContext
+import com.gkdrulebuilder.android.domain.swipe.SwipeScreenSize
+import com.gkdrulebuilder.android.domain.swipe.SwipeTriggerBounds
+import com.gkdrulebuilder.android.domain.swipe.collectAppDraftSwipeHardErrors
+import com.gkdrulebuilder.android.domain.swipe.evaluateSwipeGuardrails
+import com.gkdrulebuilder.android.domain.swipe.formatSwipeSummary
+import com.gkdrulebuilder.android.domain.swipe.resolveSwipeDraftToArg
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -18,6 +36,34 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+
+private const val MIN_TRANSITION_ACTION_DELAY_MS = 300
+private const val RECOMMENDED_SWIPE_TRANSITION_DELAY_MS = 400
+private const val RECOMMENDED_POSITION_TRANSITION_DELAY_MS = 300
+
+enum class FlowStepActionKind(val wire: String) {
+    CLICK("click"),
+    POSITION("position"),
+    SWIPE("swipe"),
+}
+
+data class FlowStepActionBadge(
+    val kind: FlowStepActionKind,
+    val label: String,
+    val isSwipe: Boolean,
+    val isPosition: Boolean,
+)
+
+data class FlowStepTransitionHint(
+    val stepId: String,
+    val stepIndex: Int,
+    val previousStepId: String,
+    val previousStepIndex: Int,
+    val previousActionKind: FlowStepActionKind,
+    val currentActionDelay: Int?,
+    val recommendedActionDelayMs: Int,
+    val message: String,
+)
 
 data class FlowStepInput(
     val id: String,
@@ -97,6 +143,320 @@ fun stringifyFlowRuleDraft(draft: AppRuleDraft): String {
     return Json5Stringifier.stringify(JsonObject(ordered))
 }
 
+/**
+ * 统一步骤动作徽章摘要（TS + Kotlin 同构）：
+ * - 普通点击："点击"
+ * - 点击偏移："偏移 · <简短坐标摘要>"（草稿不合法时："偏移 · 坐标待修正"）
+ * - 滑动："滑动 · <简短轨迹摘要>"（草稿不合法时："滑动 · 轨迹待修正"）
+ */
+fun formatFlowStepActionBadge(step: FlowStepInput): FlowStepActionBadge {
+    val kind = resolveFlowStepActionKind(step)
+    if (kind == FlowStepActionKind.SWIPE) {
+        val swipeArg = resolveStepSwipeArg(step)
+            ?: return FlowStepActionBadge(
+                kind = FlowStepActionKind.SWIPE,
+                label = "滑动 · 轨迹待修正",
+                isSwipe = true,
+                isPosition = false,
+            )
+        val summary = formatSwipeSummary(
+            swipeArg = swipeArg,
+            screenSize = step.snapshot?.let { SwipeScreenSize(it.screenWidth, it.screenHeight) },
+            triggerBounds = step.pickResult?.pickedNode?.let(::toSwipeTriggerBounds),
+        )
+        return FlowStepActionBadge(
+            kind = FlowStepActionKind.SWIPE,
+            label = "滑动 · ${compactSwipeSummaryForBadge(summary)}",
+            isSwipe = true,
+            isPosition = false,
+        )
+    }
+
+    if (kind == FlowStepActionKind.POSITION) {
+        val position = resolveStepPosition(step)
+            ?: return FlowStepActionBadge(
+                kind = FlowStepActionKind.POSITION,
+                label = "偏移 · 坐标待修正",
+                isSwipe = false,
+                isPosition = true,
+            )
+        val summary = formatPositionSummary(
+            position = position,
+            snapshot = step.snapshot,
+            anchorNode = step.pickResult?.pickedNode,
+        )
+        return FlowStepActionBadge(
+            kind = FlowStepActionKind.POSITION,
+            label = "偏移 · ${compactPositionSummaryForBadge(summary)}",
+            isSwipe = false,
+            isPosition = true,
+        )
+    }
+
+    return FlowStepActionBadge(
+        kind = FlowStepActionKind.CLICK,
+        label = "点击",
+        isSwipe = false,
+        isPosition = false,
+    )
+}
+
+/**
+ * 当多步流程中某一步的前置步骤是滑动或点击偏移、且本步未显式设置延迟（或低于 300ms）时，
+ * 输出轻量过渡提示，提醒按需为本步预留 actionDelay，避免前一步动画尚未稳定就提前触发。
+ */
+fun collectFlowStepTransitionHints(steps: List<FlowStepInput>): List<FlowStepTransitionHint> {
+    val hints = ArrayList<FlowStepTransitionHint>()
+    for (index in 1 until steps.size) {
+        val step = steps[index]
+        val previousIndex = resolvePreviousFlowStepIndex(step, index) ?: continue
+        val previousStep = steps[previousIndex]
+        val previousKind = resolveFlowStepActionKind(previousStep)
+        if (previousKind != FlowStepActionKind.SWIPE && previousKind != FlowStepActionKind.POSITION) {
+            continue
+        }
+
+        val currentDelay = resolveStepEffectiveActionDelay(step)
+        if (currentDelay != null && currentDelay >= MIN_TRANSITION_ACTION_DELAY_MS) {
+            continue
+        }
+
+        val prevTitle = stepRuleName(previousStep, previousIndex)
+        val recommendedActionDelayMs = if (previousKind == FlowStepActionKind.SWIPE) {
+            RECOMMENDED_SWIPE_TRANSITION_DELAY_MS
+        } else {
+            RECOMMENDED_POSITION_TRANSITION_DELAY_MS
+        }
+        val actionLabel = if (previousKind == FlowStepActionKind.SWIPE) "滑动" else "点击偏移"
+        val animLabel = if (previousKind == FlowStepActionKind.SWIPE) "滑动动画" else "弹窗关闭动画"
+        val delaySuggestion = if (previousKind == FlowStepActionKind.SWIPE) "300–500ms" else "300ms"
+        val message = if (currentDelay == null || currentDelay <= 0) {
+            "前一步「$prevTitle」为${actionLabel}操作，建议按需为本步设置约 $delaySuggestion 的 actionDelay，避免${animLabel}尚未稳定就提前触发。"
+        } else {
+            "前一步「$prevTitle」为${actionLabel}操作，当前 actionDelay（${currentDelay}ms）偏短，建议按需调至 $delaySuggestion，避免${animLabel}尚未稳定就提前触发。"
+        }
+
+        hints.add(
+            FlowStepTransitionHint(
+                stepId = step.id,
+                stepIndex = index,
+                previousStepId = previousStep.id,
+                previousStepIndex = previousIndex,
+                previousActionKind = previousKind,
+                currentActionDelay = currentDelay,
+                recommendedActionDelayMs = recommendedActionDelayMs,
+                message = message,
+            ),
+        )
+    }
+    return hints
+}
+
+/**
+ * 多步流程下发/复制/导出前的双硬错误门禁（同时校验滑动与点击偏移）。
+ */
+fun collectFlowDraftHardErrors(
+    steps: List<FlowStepInput>,
+    draft: AppRuleDraft?,
+): List<String> {
+    if (draft == null) return emptyList()
+    val errors = ArrayList<String>()
+    fun pushUnique(msg: String) {
+        val trimmed = msg.trim()
+        if (trimmed.isNotEmpty() && trimmed !in errors) {
+            errors.add(trimmed)
+        }
+    }
+
+    for ((index, step) in steps.withIndex()) {
+        val stepPrefix = "第 ${index + 1} 步："
+        when (resolveFlowStepActionKind(step)) {
+            FlowStepActionKind.SWIPE -> {
+                val swipeDraft = step.ruleSettings.swipeDraft
+                val resolvedSwipeArg: GkdSwipeArg? = if (swipeDraft != null) {
+                    val res = resolveSwipeDraftToArg(toDomainSwipeDraft(swipeDraft))
+                    if (!res.ok) {
+                        for (key in res.errors.keys.sorted()) {
+                            pushUnique("$stepPrefix${res.errors.getValue(key)}")
+                        }
+                        null
+                    } else {
+                        res.swipeArg
+                    }
+                } else {
+                    val fallback = step.selectedCandidate?.rule?.swipeArg
+                    if (fallback == null) {
+                        pushUnique("${stepPrefix}缺少滑动轨迹配置")
+                    }
+                    fallback
+                }
+                val snapshot = step.snapshot
+                if (resolvedSwipeArg != null && snapshot != null) {
+                    val rule = step.selectedCandidate?.rule
+                    val report = evaluateSwipeGuardrails(
+                        swipeArg = resolvedSwipeArg,
+                        screenSize = SwipeScreenSize(snapshot.screenWidth, snapshot.screenHeight),
+                        triggerBounds = step.pickResult?.pickedNode?.let(::toSwipeTriggerBounds),
+                        rule = rule?.let {
+                            SwipeRuleContext(
+                                activityIds = it.activityIds?.asList(),
+                                matchTime = it.matchTime?.toLong(),
+                                actionMaximum = it.actionMaximum?.toLong(),
+                                actionCd = it.actionCd?.toLong(),
+                                matches = it.matches,
+                                anyMatches = it.anyMatches ?: emptyList(),
+                            )
+                        },
+                    )
+                    for (err in report.hardErrors) {
+                        pushUnique("$stepPrefix$err")
+                    }
+                }
+            }
+            FlowStepActionKind.POSITION -> {
+                val resolvedPosition: GkdPosition? = if (isClickPositionEnabled(step.ruleSettings)) {
+                    val res = resolvePositionDraft(step.ruleSettings.positionDraft)
+                    if (!res.ok) {
+                        for (key in res.errors.keys.sorted()) {
+                            pushUnique("$stepPrefix${res.errors.getValue(key)}")
+                        }
+                        null
+                    } else {
+                        res.position
+                    }
+                } else {
+                    val fallback = step.selectedCandidate?.rule?.position?.takeUnless { it.isEmpty() }
+                    if (fallback == null) {
+                        pushUnique("${stepPrefix}缺少点击偏移配置")
+                    }
+                    fallback
+                }
+                val snapshot = step.snapshot
+                if (resolvedPosition != null && snapshot != null) {
+                    val report = evaluatePositionGuardrails(
+                        position = resolvedPosition,
+                        snapshot = snapshot,
+                        anchorNode = step.pickResult?.pickedNode,
+                        rule = step.selectedCandidate?.rule,
+                    )
+                    for (err in report.hardErrors) {
+                        pushUnique("$stepPrefix$err")
+                    }
+                }
+            }
+            FlowStepActionKind.CLICK -> Unit
+        }
+    }
+
+    val draftJson = draft.toJsonObject()
+    for (err in collectAppDraftSwipeHardErrors(draftJson, null, null)) {
+        pushUnique(err)
+    }
+    for (err in collectAppDraftPositionHardErrors(draftJson, null, null)) {
+        pushUnique(err)
+    }
+    return errors
+}
+
+private fun resolveFlowStepActionKind(step: FlowStepInput): FlowStepActionKind {
+    if (
+        step.ruleSettings.action == "swipe" ||
+        step.selectedCandidate?.rule?.action == "swipe"
+    ) {
+        return FlowStepActionKind.SWIPE
+    }
+    val candidatePos = step.selectedCandidate?.rule?.position
+    if (
+        isClickPositionEnabled(step.ruleSettings) ||
+        (candidatePos != null && !candidatePos.isEmpty())
+    ) {
+        return FlowStepActionKind.POSITION
+    }
+    return FlowStepActionKind.CLICK
+}
+
+private fun toDomainSwipeDraft(
+    draft: com.gkdrulebuilder.android.domain.rules.SwipeDraftConfig,
+): DomainSwipeDraftConfig = DomainSwipeDraftConfig(
+    anchor = SwipeCoordinateAnchor.fromWire(draft.anchor) ?: SwipeCoordinateAnchor.SCREEN,
+    direction = SwipeDirectionPreset.fromWire(draft.direction) ?: SwipeDirectionPreset.CUSTOM,
+    start = draft.start,
+    end = draft.end,
+    duration = GkdCoordValue.Number(draft.duration.toDouble()),
+)
+
+private fun toSwipeTriggerBounds(node: NormalizedSnapshotNode): SwipeTriggerBounds {
+    val left = minOf(node.attr.left, node.attr.right)
+    val right = maxOf(node.attr.left, node.attr.right)
+    val top = minOf(node.attr.top, node.attr.bottom)
+    val bottom = maxOf(node.attr.top, node.attr.bottom)
+    return SwipeTriggerBounds(
+        left = left,
+        top = top,
+        right = right,
+        bottom = bottom,
+        width = right - left,
+        height = bottom - top,
+    )
+}
+
+private fun resolveStepSwipeArg(step: FlowStepInput): GkdSwipeArg? {
+    val swipeDraft = step.ruleSettings.swipeDraft
+    if (swipeDraft != null) {
+        val resolved = resolveSwipeDraftToArg(toDomainSwipeDraft(swipeDraft))
+        return if (resolved.ok) resolved.swipeArg else null
+    }
+    return step.selectedCandidate?.rule?.swipeArg
+}
+
+private fun resolveStepPosition(step: FlowStepInput): GkdPosition? {
+    if (isClickPositionEnabled(step.ruleSettings)) {
+        val resolved = resolvePositionDraft(step.ruleSettings.positionDraft)
+        return if (resolved.ok) resolved.position else null
+    }
+    val candidatePos = step.selectedCandidate?.rule?.position ?: return null
+    return if (candidatePos.isEmpty()) null else candidatePos
+}
+
+private fun compactSwipeSummaryForBadge(summary: String): String {
+    if (summary.startsWith("按屏幕·")) {
+        return summary.removePrefix("按屏幕·").replace("，", " ")
+    }
+    if (summary.startsWith("按节点·")) {
+        return "按节点 ${summary.removePrefix("按节点·").replace("，", " ")}"
+    }
+    return summary.replace("，", " ")
+}
+
+private fun compactPositionSummaryForBadge(summary: String): String {
+    if (summary.startsWith("按节点 · ")) {
+        return summary.removePrefix("按节点 · ")
+    }
+    if (summary.startsWith("按屏幕 · ")) {
+        return "按屏幕 ${summary.removePrefix("按屏幕 · ")}"
+    }
+    return summary
+}
+
+private fun resolvePreviousFlowStepIndex(step: FlowStepInput, stepIndex: Int): Int? {
+    val explicitPreKeys = step.preKeys
+    if (!explicitPreKeys.isNullOrEmpty()) {
+        var bestPrevIndex = -1
+        for (preKey in explicitPreKeys) {
+            if (preKey in 1..stepIndex && preKey - 1 > bestPrevIndex) {
+                bestPrevIndex = preKey - 1
+            }
+        }
+        return if (bestPrevIndex >= 0) bestPrevIndex else null
+    }
+    return if (stepIndex > 0) stepIndex - 1 else null
+}
+
+private fun resolveStepEffectiveActionDelay(step: FlowStepInput): Int? =
+    step.ruleSettings.actionDelay
+        ?: step.selectedCandidate?.rule?.actionDelay
+        ?: step.selectedCandidate?.actionPlan?.actionDelay
+
 private fun createFlowRule(
     step: BuildableFlowStep,
     index: Int,
@@ -109,11 +469,43 @@ private fun createFlowRule(
         index == 0 -> null
         else -> steps.take(index).mapIndexed { previousIndex, _ -> previousIndex + 1 }
     }
-    return step.selectedCandidate.rule.copy(
-        key = key,
-        name = stepRuleName(step.step, index),
-        preKeys = preKeys,
-    )
+    val kind = resolveFlowStepActionKind(step.step)
+    val candidateRule = step.selectedCandidate.rule
+    return when (kind) {
+        FlowStepActionKind.SWIPE -> candidateRule.copy(
+            key = key,
+            name = stepRuleName(step.step, index),
+            position = null,
+            preKeys = preKeys,
+        )
+        FlowStepActionKind.POSITION -> {
+            val nextPosition = candidateRule.position?.takeUnless { it.isEmpty() }
+                ?: resolveStepPosition(step.step)
+            val preserveLongClick =
+                candidateRule.action == "longClickCenter" ||
+                    step.step.ruleSettings.action == "longClickCenter"
+            val nextAction = if (nextPosition != null) {
+                if (preserveLongClick) "longClickCenter" else "clickCenter"
+            } else {
+                candidateRule.action
+            }
+            candidateRule.copy(
+                key = key,
+                name = stepRuleName(step.step, index),
+                action = nextAction,
+                swipeArg = null,
+                position = nextPosition,
+                preKeys = preKeys,
+            )
+        }
+        FlowStepActionKind.CLICK -> candidateRule.copy(
+            key = key,
+            name = stepRuleName(step.step, index),
+            swipeArg = null,
+            position = null,
+            preKeys = preKeys,
+        )
+    }
 }
 
 private fun flowGroupName(flowName: String): String =

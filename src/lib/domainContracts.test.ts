@@ -13,7 +13,25 @@ import {
 import { getCandidateGuidance } from "./candidateGuidance";
 import { createAppRuleDraft } from "./ruleDraft";
 import { validateAppRuleDraft } from "./gkdRuleValidation";
-import { createFlowAppRuleDraft, stringifyFlowRuleDraft } from "./flowDraft";
+import {
+  collectFlowDraftHardErrors,
+  collectFlowStepTransitionHints,
+  createFlowAppRuleDraft,
+  formatFlowStepActionBadge,
+  stringifyFlowRuleDraft,
+} from "./flowDraft";
+import {
+  inspectLibraryGroup,
+  migrateLegacyGroupCoordsToRules,
+} from "./subscriptionLibrary";
+import {
+  addAppDraftToTestSubscription,
+  canMergeGroups,
+  createEmptyTestSubscription,
+  importedRuleKey,
+  markImportedAndClearBuffer,
+  wasSelectorImported,
+} from "./testSubscription";
 import { buildSnapshotExport } from "./snapshotExport";
 import {
   parseCustomScenario,
@@ -115,6 +133,7 @@ const OPERATIONS_BY_DIR: Record<string, readonly string[]> = {
     "click-position-guardrails",
     "click-position-validation",
     "click-position-local-candidates",
+    "click-position-flow-and-library",
   ],
 };
 
@@ -1353,6 +1372,173 @@ function runClickPositionLocalCandidates(input: JsonRecord): JsonRecord {
   };
 }
 
+function runClickPositionFlowAndLibrary(input: JsonRecord): JsonRecord {
+  const mixedFlow = input.mixedFlow as {
+    flowName: string;
+    flowDesc?: string;
+    groupKey?: number;
+    steps: Array<{
+      id: string;
+      title: string;
+      note?: string;
+      delayNote?: string;
+      preKeys?: number[];
+      scenarioId?: string;
+      targetNodeId: number;
+      ruleSettings: RuleSettings;
+      selectedCandidateIndex?: number;
+      snapshot: RawGkdSnapshot;
+    }>;
+  };
+  const steps: FlowRuleStep[] = mixedFlow.steps.map((rawStep) => {
+    const snapshot = normalizeSnapshot(
+      rawStep.snapshot,
+      "blob:contracts-fixture",
+      `contracts-fixture-${rawStep.id}`,
+    );
+    const targetNode = snapshot.nodeById.get(rawStep.targetNodeId);
+    if (!targetNode) {
+      throw new Error(`mixed flow step ${rawStep.id} missing targetNodeId #${rawStep.targetNodeId}`);
+    }
+    const pickResult = pickExistingNode(snapshot, targetNode);
+    const candidates = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: rawStep.ruleSettings,
+      pickResult,
+    });
+    if (candidates.length === 0) {
+      throw new Error(`mixed flow step ${rawStep.id} produced no candidates`);
+    }
+    const selectedCandidate = candidates[rawStep.selectedCandidateIndex ?? 0] ?? null;
+    if (!selectedCandidate) {
+      throw new Error(`mixed flow step ${rawStep.id} selectedCandidateIndex out of range`);
+    }
+    return {
+      id: rawStep.id,
+      title: rawStep.title,
+      note: rawStep.note ?? "",
+      delayNote: rawStep.delayNote ?? "",
+      ...(rawStep.preKeys ? { preKeys: [...rawStep.preKeys] } : {}),
+      ruleSettings: rawStep.ruleSettings,
+      scenarioId: rawStep.scenarioId ?? "custom",
+      snapshot,
+      pickResult,
+      candidates,
+      selectedCandidate,
+    };
+  });
+  const flowDraft = createFlowAppRuleDraft({
+    flowName: mixedFlow.flowName,
+    flowDesc: mixedFlow.flowDesc,
+    groupKey: mixedFlow.groupKey ?? 0,
+    steps,
+  });
+  if (!flowDraft) throw new Error("mixedFlow fixture produced no draft");
+  const flowStrictValidation = validateAppRuleDraft(flowDraft, { strict: true });
+
+  const libraryCases = input.libraryCases as Array<{
+    id: string;
+    migrate?: boolean;
+    rawGroup: JsonRecord;
+  }>;
+  const libraryResults = libraryCases.map((item) => {
+    const inspected = inspectLibraryGroup(item.rawGroup);
+    const migratedGroup =
+      item.migrate && inspected.group
+        ? migrateLegacyGroupCoordsToRules(inspected.group)
+        : null;
+    const afterMigrateInspected = migratedGroup
+      ? inspectLibraryGroup(migratedGroup)
+      : null;
+    return {
+      id: item.id,
+      name: inspected.name,
+      hasPosition: inspected.hasPosition,
+      legacyGroupLevelCoordFields: [...inspected.legacyGroupLevelCoordFields],
+      compatibilityWarnings: [...inspected.compatibilityWarnings],
+      ...(migratedGroup
+        ? {
+            migratedGroup: JSON.parse(JSON.stringify(migratedGroup)) as JsonRecord,
+            afterMigrate: {
+              hasPosition: afterMigrateInspected!.hasPosition,
+              legacyGroupLevelCoordFields: [
+                ...afterMigrateInspected!.legacyGroupLevelCoordFields,
+              ],
+              compatibilityWarnings: [...afterMigrateInspected!.compatibilityWarnings],
+            },
+          }
+        : {}),
+    };
+  });
+
+  const importDedup = input.importDedup as {
+    importedAt: number;
+    importedApps: AppRuleDraft[];
+    queries: Array<{
+      id: string;
+      matches: string[];
+      action?: string;
+      swipeArg?: unknown;
+      position?: unknown;
+    }>;
+    mergeCases: Array<{
+      id: string;
+      existing: AppRuleDraft["groups"][number];
+      incoming: AppRuleDraft["groups"][number];
+    }>;
+  };
+  let sub = createEmptyTestSubscription();
+  for (const app of importDedup.importedApps) {
+    sub = addAppDraftToTestSubscription(sub, app);
+  }
+  const imported = markImportedAndClearBuffer(sub, importDedup.importedAt);
+
+  return {
+    mixedFlow: {
+      ruleDraft: JSON.parse(JSON.stringify(flowDraft)) as JsonRecord,
+      ruleDraftJson5: stringifyFlowRuleDraft(flowDraft),
+      strictValid: flowStrictValidation.valid,
+      hardErrors: collectFlowDraftHardErrors(steps, flowDraft),
+      stepBadges: steps.map((step) => ({
+        stepId: step.id,
+        ...formatFlowStepActionBadge(step),
+      })),
+      transitionHints: collectFlowStepTransitionHints(steps).map((hint) => ({
+        stepId: hint.stepId,
+        stepIndex: hint.stepIndex,
+        previousStepId: hint.previousStepId,
+        previousStepIndex: hint.previousStepIndex,
+        previousActionKind: hint.previousActionKind,
+        currentActionDelay: hint.currentActionDelay,
+        recommendedActionDelayMs: hint.recommendedActionDelayMs,
+        message: hint.message,
+      })),
+    },
+    libraryResults,
+    importDedup: {
+      importedSelectors: [...imported.importedSelectors],
+      queryResults: importDedup.queries.map((query) => ({
+        id: query.id,
+        imported: wasSelectorImported(imported, query.matches, {
+          action: query.action,
+          swipeArg: query.swipeArg,
+          position: query.position,
+        }),
+        ruleKey: importedRuleKey(
+          query.matches,
+          query.action,
+          query.swipeArg,
+          query.position,
+        ),
+      })),
+      mergeResults: importDedup.mergeCases.map((mergeCase) => ({
+        id: mergeCase.id,
+        canMerge: canMergeGroups(mergeCase.existing, mergeCase.incoming),
+      })),
+    },
+  };
+}
+
 function runFixture(operation: string, input: JsonRecord): JsonRecord {
   switch (operation) {
     case "snapshot-normalize":
@@ -1393,6 +1579,8 @@ function runFixture(operation: string, input: JsonRecord): JsonRecord {
       return runClickPositionValidation(input);
     case "click-position-local-candidates":
       return runClickPositionLocalCandidates(input);
+    case "click-position-flow-and-library":
+      return runClickPositionFlowAndLibrary(input);
     default:
       throw new Error(`unknown contract operation: ${operation}`);
   }
@@ -1599,6 +1787,22 @@ describe("contracts/fixtures golden parity", () => {
         for (const item of result.reapplyResults as Array<JsonRecord>) {
           expect(item.matchesFreshRegeneration).toBe(true);
         }
+      }
+
+      if (operation === "click-position-flow-and-library") {
+        const result = expected.result as JsonRecord;
+        const mixed = result.mixedFlow as JsonRecord;
+        const draft = mixed.ruleDraft as AppRuleDraft;
+        const nullPaths: string[] = [];
+        collectNullPaths(draft, "ruleDraft", nullPaths);
+        expect(nullPaths).toEqual([]);
+        const forbidden: string[] = [];
+        collectForbiddenKeys(draft, "ruleDraft", forbidden);
+        expect(forbidden).toEqual([]);
+        expect(mixed.strictValid).toBe(true);
+        expect(validateAppRuleDraft(draft, { strict: true }).valid).toBe(true);
+        expect(JSON5.parse(mixed.ruleDraftJson5 as string)).toStrictEqual(draft);
+        expect(mixed.hardErrors).toEqual([]);
       }
 
       if (operation === "click-position-adaptive") {
@@ -2083,6 +2287,7 @@ describe("contracts/fixtures golden parity", () => {
         "click-position-guardrails",
         "click-position-validation",
         "click-position-local-candidates",
+        "click-position-flow-and-library",
       ]),
     );
     const adaptiveResult = positionFixtures.find(
@@ -2163,5 +2368,38 @@ describe("contracts/fixtures golden parity", () => {
     expect(
       ((dangerousCtaCase.topCandidates as Array<JsonRecord>)[0]).riskLevel,
     ).toBe("high");
+
+    const flowAndLibraryResult = positionFixtures.find(
+      (fixture) => fixture.input.operation === "click-position-flow-and-library",
+    )!.expected.result as JsonRecord;
+    const mixedFlowOut = flowAndLibraryResult.mixedFlow as JsonRecord;
+    expect(mixedFlowOut.strictValid).toBe(true);
+    expect((mixedFlowOut.stepBadges as Array<JsonRecord>).map((b) => b.kind)).toEqual([
+      "click",
+      "position",
+      "swipe",
+      "click",
+    ]);
+    expect((mixedFlowOut.transitionHints as Array<JsonRecord>).length).toBe(2);
+    const libResults = flowAndLibraryResult.libraryResults as Array<JsonRecord>;
+    const legacyLib = libResults.find(
+      (item) => item.id === "legacy-group-position-migration",
+    )!;
+    expect(legacyLib.hasPosition).toBe(true);
+    expect(legacyLib.legacyGroupLevelCoordFields).toEqual(["action", "position"]);
+    expect((legacyLib.afterMigrate as JsonRecord).legacyGroupLevelCoordFields).toEqual(
+      [],
+    );
+    const dedupOut = flowAndLibraryResult.importDedup as JsonRecord;
+    const dedupQueries = dedupOut.queryResults as Array<JsonRecord>;
+    expect(
+      dedupQueries.find((q) => q.id === "same-selector-same-position")?.imported,
+    ).toBe(true);
+    expect(
+      dedupQueries.find((q) => q.id === "same-selector-different-position")?.imported,
+    ).toBe(false);
+    expect(
+      dedupQueries.find((q) => q.id === "same-selector-no-position-default")?.imported,
+    ).toBe(false);
   });
 });

@@ -7,7 +7,19 @@ import { enhancedFetch } from "./networkExtension";
 
 export const LIBRARY_SOURCES_KEY = "gkd-rule-studio-library-sources";
 export const LIBRARY_IMPORTS_KEY = "gkd-rule-studio-library-imports";
+const LEGACY_GROUP_COORD_FIELDS = ["action", "position", "swipeArg"] as const;
+const HORIZONTAL_POSITION_KEYS = ["left", "right", "x"] as const;
+const VERTICAL_POSITION_KEYS = ["top", "bottom", "y"] as const;
 type LibraryStorage = Pick<Storage, "getItem" | "setItem">;
+
+export interface InspectedLibraryGroup {
+  name: string;
+  group?: SubscriptionGroup;
+  error?: string;
+  hasPosition: boolean;
+  legacyGroupLevelCoordFields: string[];
+  compatibilityWarnings: string[];
+}
 
 export function normalizeSubscriptionUrl(input: string): string {
   let url: URL;
@@ -121,7 +133,7 @@ export function searchLibraryApps(sources: LibrarySource[], input: string) {
     .sort((a, b) => Number(b.names.has(input.trim())) - Number(a.names.has(input.trim())) || a.name.localeCompare(b.name, "zh-CN"));
 }
 
-export function inspectLibraryGroup(raw: unknown): { group?: SubscriptionGroup; error?: string; name: string } {
+export function inspectLibraryGroup(raw: unknown): InspectedLibraryGroup {
   const name = isRecord(raw) && typeof raw.name === "string" ? raw.name : "无法识别的规则组";
   try {
     if (!isRecord(raw) || !isInteger(raw.key) || typeof raw.name !== "string" || !raw.name.trim()) {
@@ -153,8 +165,93 @@ export function inspectLibraryGroup(raw: unknown): { group?: SubscriptionGroup; 
       const missing = references.filter((key) => !keys.has(key));
       if (missing.length) throw new Error(`规则引用缺失（key：${[...new Set(missing)].join("、")}），无法独立交付`);
     }
-    return { name, group: { ...raw, key: raw.key, name: raw.name, rules } };
-  } catch (cause) { return { name, error: cause instanceof Error ? cause.message : "规则组结构不支持" }; }
+    const legacyGroupLevelCoordFields = LEGACY_GROUP_COORD_FIELDS.filter(
+      (field) => raw[field] !== undefined && raw[field] !== null,
+    );
+    const compatibilityWarnings =
+      legacyGroupLevelCoordFields.length > 0
+        ? [
+            `规则组级包含历史字段（${legacyGroupLevelCoordFields.join("、")}）：GKD v1.13.2 会静默丢弃规则组级该字段，载入编辑或修复时建议下沉迁移至各子规则级。`,
+          ]
+        : [];
+    const hasPosition =
+      hasValidPositionValue(raw.position) ||
+      rules.some((rule) => hasValidPositionValue(rule.position));
+    return {
+      name,
+      group: { ...raw, key: raw.key, name: raw.name, rules },
+      hasPosition,
+      legacyGroupLevelCoordFields,
+      compatibilityWarnings,
+    };
+  } catch (cause) {
+    return {
+      name,
+      error: cause instanceof Error ? cause.message : "规则组结构不支持",
+      hasPosition: false,
+      legacyGroupLevelCoordFields: [],
+      compatibilityWarnings: [],
+    };
+  }
+}
+
+/**
+ * 纯函数迁移工具：无损将规则组级历史 `action` / `position` / `swipeArg` 下沉到每条
+ * 未显式声明对应字段的子规则中，并删除组级上的这三个键；绝不修改入参。
+ * 保持规则库原始缓存与只读预览原样透传，仅在载入编辑或显式修复时调用。
+ */
+export function migrateLegacyGroupCoordsToRules(
+  group: SubscriptionGroup,
+): SubscriptionGroup {
+  const nextGroup = clone(group) as Record<string, unknown>;
+  const groupAction =
+    nextGroup.action !== undefined && nextGroup.action !== null
+      ? nextGroup.action
+      : undefined;
+  const groupPosition =
+    nextGroup.position !== undefined && nextGroup.position !== null
+      ? nextGroup.position
+      : undefined;
+  const groupSwipeArg =
+    nextGroup.swipeArg !== undefined && nextGroup.swipeArg !== null
+      ? nextGroup.swipeArg
+      : undefined;
+
+  delete nextGroup.action;
+  delete nextGroup.position;
+  delete nextGroup.swipeArg;
+
+  const rawRules = Array.isArray(nextGroup.rules) ? nextGroup.rules : [];
+  nextGroup.rules = rawRules.map((item) => {
+    const rule = isRecord(item) ? { ...item } : ({} as Record<string, unknown>);
+    const hasOwnAction = rule.action !== undefined && rule.action !== null;
+    const hasOwnPosition = rule.position !== undefined && rule.position !== null;
+    const hasOwnSwipeArg = rule.swipeArg !== undefined && rule.swipeArg !== null;
+
+    if (!hasOwnAction && groupAction !== undefined) {
+      rule.action = clone(groupAction);
+    }
+
+    const effectiveAction = rule.action;
+    if (
+      !hasOwnPosition &&
+      groupPosition !== undefined &&
+      !hasOwnSwipeArg &&
+      effectiveAction !== "swipe"
+    ) {
+      rule.position = clone(groupPosition);
+    }
+
+    const hasPositionAfterSink =
+      rule.position !== undefined && rule.position !== null;
+    if (!hasOwnSwipeArg && groupSwipeArg !== undefined && !hasPositionAfterSink) {
+      rule.swipeArg = clone(groupSwipeArg);
+    }
+
+    return rule;
+  });
+
+  return nextGroup as SubscriptionGroup;
 }
 
 export function selectLibraryGroup(source: LibrarySource, app: LibraryApp, index: number): LibrarySelection {
@@ -237,6 +334,23 @@ function isValidImportedApp(value: unknown): boolean {
   return isRecord(value) && typeof value.id === "string" && Boolean(value.id.trim()) &&
     typeof value.name === "string" && Array.isArray(value.groups) && value.groups.length === 1 &&
     Boolean(inspectLibraryGroup(value.groups[0]).group);
+}
+
+function hasValidPositionCoord(value: unknown): boolean {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value === "string") return value.trim().length > 0;
+  return false;
+}
+
+function hasValidPositionValue(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const hasHorizontal = HORIZONTAL_POSITION_KEYS.some((key) =>
+    hasValidPositionCoord(value[key]),
+  );
+  const hasVertical = VERTICAL_POSITION_KEYS.some((key) =>
+    hasValidPositionCoord(value[key]),
+  );
+  return hasHorizontal && hasVertical;
 }
 
 function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }

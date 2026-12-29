@@ -1,5 +1,6 @@
 import type { NormalizedSnapshotNode, ParsedGkdSnapshot } from "../types/gkdSnapshot";
 import type {
+  GkdPosition,
   RuleActionPlan,
   RuleDraft,
   SelectorCandidate,
@@ -58,8 +59,20 @@ export interface ConditionEditorDraft {
   relation: ConditionEditorRelation;
 }
 
+export interface PositionActionConflict {
+  action: string;
+  position: GkdPosition;
+  recommendedAction: "clickCenter" | "longClickCenter";
+  message: string;
+}
+
 export type ConditionEditorModel =
-  | { supported: true; draft: ConditionEditorDraft; readOnlyRuleFields: (keyof RuleDraft)[] }
+  | {
+      supported: true;
+      draft: ConditionEditorDraft;
+      readOnlyRuleFields: (keyof RuleDraft)[];
+      positionActionConflict: PositionActionConflict | null;
+    }
   | { supported: false; reason: string };
 
 export interface ConditionEditorResult {
@@ -68,6 +81,7 @@ export interface ConditionEditorResult {
   previewCandidate?: SelectorCandidate;
   validation: SelectorValidation | null;
   error?: string;
+  positionActionConflict?: PositionActionConflict | null;
   normalizations?: string[];
   /** 条件可编辑，但这些执行字段只在 JSON 中保留。 */
   preservedRuleFields?: string[];
@@ -119,6 +133,7 @@ const RULE_CONTENT_FIELDS = [
   "matchRoot",
   "resetMatch",
   "swipeArg",
+  "position",
 ] as const;
 
 const ACTION_PLAN_FIELDS = [
@@ -132,7 +147,92 @@ const ACTION_PLAN_FIELDS = [
   "matchRoot",
   "resetMatch",
   "swipeArg",
+  "position",
 ] as const;
+
+const POSITION_ALLOWED_ACTIONS = new Set(["clickCenter", "longClickCenter"]);
+const POSITION_SILENT_NODE_OVERRIDE_ACTIONS = new Set(["click", "longClick"]);
+
+/**
+ * 检测规则中 `action` 与 `position` 的静默失效/互斥冲突：
+ * GKD v1.13+ 携带 position 时仅允许 action 为 clickCenter / longClickCenter 或省略，
+ * click / clickNode / longClick / longClickNode / back / none / swipe 均会静默忽略或互斥。
+ */
+export function detectPositionActionConflict(
+  rule: Pick<RuleDraft, "action" | "position">,
+): PositionActionConflict | null {
+  if (rule.position === undefined || rule.position === null) return null;
+  const action = rule.action;
+  if (action === undefined || action === "" || POSITION_ALLOWED_ACTIONS.has(action)) {
+    return null;
+  }
+  const recommendedAction: "clickCenter" | "longClickCenter" =
+    action === "longClick" || action === "longClickNode"
+      ? "longClickCenter"
+      : "clickCenter";
+  let message: string;
+  if (action === "swipe") {
+    message =
+      '当前动作 "swipe" 不能与偏移坐标（position）同时生效；请切回 "clickCenter" 或清除偏移坐标。';
+  } else if (POSITION_SILENT_NODE_OVERRIDE_ACTIONS.has(action)) {
+    message = `当前动作 "${action}" 在目标节点可点击时会静默忽略偏移坐标（position）；请切回 "${recommendedAction}" 或清除偏移坐标。`;
+  } else {
+    message = `当前动作 "${action}" 不会使用偏移坐标（position，会静默失效）；请切回 "${recommendedAction}" 或清除偏移坐标。`;
+  }
+  return {
+    action,
+    position: rule.position,
+    recommendedAction,
+    message,
+  };
+}
+
+/**
+ * 确定性一键修复（保留偏移坐标）：将冲突动作切回 clickCenter（若原动作为 longClick / longClickNode
+ * 则默认切回 longClickCenter，也可显式指定 targetAction），若原规则带有 swipeArg 一并清除。
+ */
+export function fixPositionActionConflictToClickCenter(
+  candidate: SelectorCandidate,
+  targetAction?: "clickCenter" | "longClickCenter",
+): SelectorCandidate {
+  const conflict = detectPositionActionConflict(candidate.rule);
+  const nextAction: "clickCenter" | "longClickCenter" =
+    targetAction ?? conflict?.recommendedAction ?? "clickCenter";
+  const nextRule: RuleDraft = { ...candidate.rule, action: nextAction };
+  if (nextRule.swipeArg !== undefined) {
+    delete nextRule.swipeArg;
+  }
+  const nextActionPlan: RuleActionPlan = {
+    ...candidate.actionPlan,
+    action: nextAction,
+    ...(nextRule.position !== undefined ? { position: nextRule.position } : {}),
+  };
+  if (nextActionPlan.swipeArg !== undefined) {
+    delete nextActionPlan.swipeArg;
+  }
+  return {
+    ...candidate,
+    rule: nextRule,
+    actionPlan: nextActionPlan,
+  };
+}
+
+/**
+ * 确定性一键修复（保留当前动作）：清除规则与动作计划中的 position 字段。
+ */
+export function clearPositionOnActionConflict(
+  candidate: SelectorCandidate,
+): SelectorCandidate {
+  const nextRule: RuleDraft = { ...candidate.rule };
+  delete nextRule.position;
+  const nextActionPlan: RuleActionPlan = { ...candidate.actionPlan };
+  delete nextActionPlan.position;
+  return {
+    ...candidate,
+    rule: nextRule,
+    actionPlan: nextActionPlan,
+  };
+}
 
 /**
  * 只有整条 typed plan 和会进入交付规则的条件字段都能由表单完整恢复时，
@@ -200,6 +300,7 @@ export function createConditionEditorModel(
     supported: true,
     draft: planDraft.draft,
     readOnlyRuleFields: preservedRuleFields(candidate),
+    positionActionConflict: detectPositionActionConflict(candidate.rule),
   };
 }
 
@@ -275,7 +376,11 @@ export function applyConditionEditorDraft(input: {
     name: snapshot.appInfo?.name ?? snapshot.appId,
     groups: [{ key: 0, name: "condition-editor", rules: [rule] }],
   })[0];
-  const canApply = validation.status === "satisfied" && validation.hitCount > 0;
+  const positionActionConflict = detectPositionActionConflict(rule);
+  const canApply =
+    validation.status === "satisfied" &&
+    validation.hitCount > 0 &&
+    positionActionConflict === null;
 
   const actionPlan = actionPlanFromRule(rule, candidate.actionPlan);
   const risk = scoreCandidate({
@@ -312,11 +417,15 @@ export function applyConditionEditorDraft(input: {
       ],
       debugReasons,
   };
+  const blockingError =
+    positionActionConflict?.message ??
+    (validation.diagnostics?.[0] || "当前规则没有点击目标，不能应用。");
   return {
     candidate: canApply ? previewCandidate : null,
     previewCandidate,
     validation,
-    ...(!canApply ? { error: validation.diagnostics?.[0] || "当前规则没有点击目标，不能应用。" } : {}),
+    positionActionConflict,
+    ...(!canApply ? { error: blockingError } : {}),
     preservedRuleFields: readOnlyRuleFields,
     preservedActionPlanFields: preservedActionPlanFields(candidate),
     ...(allNormalizations.length > 0 ? { normalizations: allNormalizations } : {}),
@@ -558,7 +667,7 @@ function simpleFromDraft(selector: ConditionEditorSelector): SimpleSelector | nu
 }
 
 function actionPlanFromRule(rule: RuleDraft, original: RuleActionPlan): RuleActionPlan {
-  return {
+  const next: RuleActionPlan = {
     ...original,
     ...(rule.activityIds === undefined ? {} : { activityIds: rule.activityIds }),
     ...(rule.action === undefined ? {} : { action: rule.action }),
@@ -570,7 +679,15 @@ function actionPlanFromRule(rule: RuleDraft, original: RuleActionPlan): RuleActi
     ...(rule.matchRoot === undefined ? {} : { matchRoot: rule.matchRoot }),
     ...(rule.resetMatch === undefined ? {} : { resetMatch: rule.resetMatch }),
     ...(rule.swipeArg === undefined ? {} : { swipeArg: rule.swipeArg }),
+    ...(rule.position === undefined ? {} : { position: rule.position }),
   };
+  if (rule.position === undefined) {
+    delete next.position;
+  }
+  if (rule.swipeArg === undefined) {
+    delete next.swipeArg;
+  }
+  return next;
 }
 
 function isEditableDistance(distance: number | number[] | "n"): boolean {

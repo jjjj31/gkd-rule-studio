@@ -277,7 +277,7 @@ function addGroupToTestSubscription(
   };
 }
 
-function canMergeGroups(
+export function canMergeGroups(
   existing: AppRuleDraft["groups"][number],
   incoming: AppRuleDraft["groups"][number],
 ): boolean {
@@ -312,6 +312,9 @@ function normalizeGroupFieldValue(field: string, value: unknown): unknown {
     field === "scopeKeys"
   ) {
     return normalizeOptionalNumberList(value);
+  }
+  if (field === "swipeArg" || field === "position") {
+    return normalizeCoordArgForKey(value);
   }
   return value === undefined ? null : value;
 }
@@ -503,13 +506,13 @@ function ruleFingerprint(rule: RuleDraft): string {
     forcedTime: record.forcedTime ?? null,
     resetMatch: record.resetMatch ?? null,
     enable: record.enable ?? null,
-    swipeArg: record.swipeArg ?? null,
+    swipeArg: normalizeCoordArgForKey(record.swipeArg),
     order: record.order ?? null,
     priorityTime: record.priorityTime ?? null,
     priorityActionMaximum: record.priorityActionMaximum ?? null,
     matchRoot: record.matchRoot ?? null,
     fastQuery: record.fastQuery ?? null,
-    position: record.position ?? null,
+    position: normalizeCoordArgForKey(record.position),
     preKeys: normalizeOptionalNumberList(record.preKeys),
     versionCode: record.versionCode ?? null,
     versionCodes: normalizeOptionalNumberList(record.versionCodes),
@@ -529,24 +532,21 @@ function rulePrimarySelectors(rule: RuleDraft): string[] {
   return [];
 }
 
+/**
+ * 依据 ADR-0007 规则级语义计算已导入判重键：GKD v1.13.2 不会继承组级 action/swipeArg/position，
+ * 因此只读取规则级字段，避免历史组级字段污染未声明偏移/滑动的子规则判重。
+ */
 function effectiveRuleImportKey(
-  group: AppRuleDraft["groups"][number],
+  _group: AppRuleDraft["groups"][number],
   rule: RuleDraft,
 ): string {
   const matches = rulePrimarySelectors(rule);
-  const groupRecord = group as unknown as Record<string, unknown>;
   const ruleRecord = rule as unknown as Record<string, unknown>;
   const action =
-    typeof ruleRecord.action === "string"
+    typeof ruleRecord.action === "string" && ruleRecord.action !== ""
       ? ruleRecord.action
-      : typeof groupRecord.action === "string"
-        ? groupRecord.action
-        : undefined;
-  const swipeArg =
-    ruleRecord.swipeArg !== undefined ? ruleRecord.swipeArg : groupRecord.swipeArg;
-  const position =
-    ruleRecord.position !== undefined ? ruleRecord.position : groupRecord.position;
-  return importedRuleKey(matches, action, swipeArg, position);
+      : undefined;
+  return importedRuleKey(matches, action, ruleRecord.swipeArg, ruleRecord.position);
 }
 
 function collectRuleSelectors(draft: TestSubscriptionDraft): string[] {
@@ -610,12 +610,34 @@ function selectorKey(matches: string[]): string {
   return matches.join("\n");
 }
 
+function stripNullObjectEntries(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stripNullObjectEntries);
+  }
+  if (!value || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (item === undefined || item === null) continue;
+    out[key] = stripNullObjectEntries(item);
+  }
+  return out;
+}
+
+function normalizeCoordArgForKey(value: unknown): unknown {
+  if (value === undefined || value === null) return null;
+  const cleaned = stripNullObjectEntries(value);
+  if (isRecord(cleaned) && Object.keys(cleaned).length === 0) {
+    return null;
+  }
+  return normalizeSwipeArgForCompare(cleaned);
+}
+
 /**
- * 已导入判重键：默认（无 action / swipeArg / position）与旧 selectorKey 完全一致；
- * 传入滑动 action / swipeArg / position 时把规范化结果并入键，避免点击规则与
- * 不同方向滑动规则被误判为重复导入。
+ * 已导入判重键（规则级）：默认（无 action / swipeArg / position）与旧 selectorKey 完全一致；
+ * 传入 action / swipeArg / position 时把规范化结果并入键，避免普通点击、点击偏移与
+ * 不同方向滑动或不同偏移坐标被误判为重复导入。
  */
-function importedRuleKey(
+export function importedRuleKey(
   matches: string[],
   action?: string,
   swipeArg?: unknown,
@@ -623,13 +645,15 @@ function importedRuleKey(
 ): string {
   const base = selectorKey(matches);
   const hasAction = typeof action === "string" && action !== "";
-  const hasSwipe = swipeArg !== undefined && swipeArg !== null;
-  const hasPosition = position !== undefined && position !== null;
+  const normalizedSwipe = normalizeCoordArgForKey(swipeArg);
+  const normalizedPosition = normalizeCoordArgForKey(position);
+  const hasSwipe = normalizedSwipe !== null;
+  const hasPosition = normalizedPosition !== null;
   if (!hasAction && !hasSwipe && !hasPosition) return base;
   return `${base}::${JSON.stringify({
     action: hasAction ? action : null,
-    swipeArg: hasSwipe ? normalizeSwipeArgForCompare(swipeArg) : null,
-    position: hasPosition ? normalizeSwipeArgForCompare(position) : null,
+    swipeArg: normalizedSwipe,
+    position: normalizedPosition,
   })}`;
 }
 

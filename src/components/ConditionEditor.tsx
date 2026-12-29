@@ -6,13 +6,16 @@ import { createJsRegexToMatches } from "../lib/regexFallback";
 import { analyzeTextTemplate } from "../lib/textVariableSelector";
 import {
   applyConditionEditorDraft,
+  clearPositionOnActionConflict,
   createConditionEditorModel,
   createConditionRowId,
+  fixPositionActionConflictToClickCenter,
   selectorFromSnapshotNode,
   type ConditionEditorCondition,
   type ConditionEditorDraft,
   type ConditionEditorSelector,
 } from "../lib/conditionEditor";
+import { formatPositionSummary } from "../lib/clickPosition";
 import { formatSwipeSummary } from "../lib/swipeGuardrails";
 import "./ConditionEditor.css";
 
@@ -53,7 +56,11 @@ export function ConditionEditor({
   onApply,
   onCancel,
 }: ConditionEditorProps) {
-  const model = useMemo(() => createConditionEditorModel(candidate), [candidate]);
+  const [workingCandidate, setWorkingCandidate] = useState(candidate);
+  const model = useMemo(
+    () => createConditionEditorModel(workingCandidate),
+    [workingCandidate],
+  );
   const [draft, setDraft] = useState<ConditionEditorDraft | null>(
     model.supported ? model.draft : null,
   );
@@ -63,15 +70,17 @@ export function ConditionEditor({
 
   useEffect(() => {
     setLoadedCandidate(candidate);
-    setDraft(model.supported ? model.draft : null);
-  }, [candidate, model]);
+    setWorkingCandidate(candidate);
+    const nextModel = createConditionEditorModel(candidate);
+    setDraft(nextModel.supported ? nextModel.draft : null);
+  }, [candidate]);
 
   const result = useMemo(
     () =>
       draft
-        ? applyConditionEditorDraft({ snapshot, candidate, draft })
+        ? applyConditionEditorDraft({ snapshot, candidate: workingCandidate, draft })
         : { candidate: null, previewCandidate: undefined, validation: null },
-    [candidate, draft, snapshot],
+    [draft, snapshot, workingCandidate],
   );
 
   useEffect(() => {
@@ -123,12 +132,17 @@ export function ConditionEditor({
   const validation = result.validation;
   const relation = draft.relation;
   const isSwipeRule =
-    candidate.rule.action === "swipe" || Boolean(candidate.rule.swipeArg);
-  const readOnlyRuleFields =
-    candidate.rule.position !== undefined &&
-    !model.readOnlyRuleFields.includes("position")
-      ? [...model.readOnlyRuleFields, "position" as const]
-      : model.readOnlyRuleFields;
+    workingCandidate.rule.action === "swipe" || Boolean(workingCandidate.rule.swipeArg);
+  const isPositionRule =
+    !isSwipeRule && Boolean(workingCandidate.rule.position);
+  const readOnlyRuleFields = model.readOnlyRuleFields;
+  const positionActionConflict =
+    result.positionActionConflict ?? model.positionActionConflict;
+  const targetLabel = isSwipeRule
+    ? "触发节点"
+    : isPositionRule
+      ? "锚点节点"
+      : "点击目标";
 
   return (
     <section className="condition-editor" aria-label="条件编辑器">
@@ -137,7 +151,12 @@ export function ConditionEditor({
           <strong>修改定位规则</strong>
           <span>
             条件默认全部满足；每个候选
-            {isSwipeRule ? "触发最后一个节点" : "点击最后一个目标"}。执行设置完整展示并随规则保留。
+            {isSwipeRule
+              ? "触发最后一个节点"
+              : isPositionRule
+                ? "锚定最后一个节点并执行偏移点击"
+                : "点击最后一个目标"}
+            。执行设置完整展示并随规则保留。
           </span>
           {readOnlyRuleFields.length > 0 && (
             <span>执行设置只读；需要调整时可返回场景设置。</span>
@@ -161,19 +180,57 @@ export function ConditionEditor({
         <dl>{readOnlyRuleFields.map((field) => <div key={field}>
           <dt>{EXECUTION_LABELS[field] ?? field}</dt>
           <dd>
-            {field === "swipeArg" && candidate.rule.swipeArg ? (
+            {field === "swipeArg" && workingCandidate.rule.swipeArg ? (
               <>
-                <span>{formatSwipeSummary(candidate.rule.swipeArg)}</span>
+                <span>{formatSwipeSummary(workingCandidate.rule.swipeArg)}</span>
                 <small>轨迹请在上方截图画布或轨迹条微调</small>
               </>
+            ) : field === "position" && workingCandidate.rule.position ? (
+              <>
+                <span>
+                  {formatPositionSummary(
+                    workingCandidate.rule.position,
+                    snapshot,
+                    validation?.clickNodes[0] ?? null,
+                  )}
+                </span>
+                <small>偏移坐标只读，请在原生画布微调</small>
+              </>
             ) : (
-              JSON.stringify(candidate.rule[field])
+              JSON.stringify(workingCandidate.rule[field])
             )}
           </dd>
         </div>)}</dl>
       </details>}
+      {positionActionConflict && (
+        <div className="condition-editor-conflict" role="alert">
+          <strong>{positionActionConflict.message}</strong>
+          <div className="condition-editor-conflict-actions">
+            <button
+              type="button"
+              onClick={() =>
+                setWorkingCandidate((current) =>
+                  fixPositionActionConflictToClickCenter(current),
+                )
+              }
+            >
+              {`切回 ${positionActionConflict.recommendedAction}`}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setWorkingCandidate((current) =>
+                  clearPositionOnActionConflict(current),
+                )
+              }
+            >
+              清除偏移坐标
+            </button>
+          </div>
+        </div>
+      )}
       <ConditionFields
-        label={isSwipeRule ? "触发节点" : "点击目标"}
+        label={targetLabel}
         value={draft.target}
         onChange={(target) => setDraft({ ...draft, target })}
       />
@@ -282,8 +339,7 @@ export function ConditionEditor({
           <strong>{result.error}</strong>
         ) : (
           <strong>
-            当前快照命中 {validation?.hitCount ?? 0} 个
-            {isSwipeRule ? "触发节点" : "点击目标"}
+            当前快照命中 {validation?.hitCount ?? 0} 个{targetLabel}
           </strong>
         )}
         {(validation?.hitCount ?? 0) > 1 && (
@@ -330,12 +386,12 @@ export function ConditionEditor({
 
       {advanced && (
         <div className="condition-editor-json">
-          <pre>{JSON.stringify(result.previewCandidate?.rule ?? candidate.rule, null, 2)}</pre>
+          <pre>{JSON.stringify(result.previewCandidate?.rule ?? workingCandidate.rule, null, 2)}</pre>
           <button
             type="button"
             onClick={() => {
               void copyTextToClipboard(
-                JSON.stringify(result.previewCandidate?.rule ?? candidate.rule, null, 2),
+                JSON.stringify(result.previewCandidate?.rule ?? workingCandidate.rule, null, 2),
               )
                 .then(
                   () => setCopyStatus("已复制当前完整规则"),

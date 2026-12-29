@@ -7,12 +7,14 @@ import com.gkdrulebuilder.android.domain.core.normalizeSnapshot
 import com.gkdrulebuilder.android.domain.core.pickNodeAtPoint
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
 import com.gkdrulebuilder.android.domain.rules.AppRuleGroupDraft
+import com.gkdrulebuilder.android.domain.rules.GkdPosition
 import com.gkdrulebuilder.android.domain.rules.RuleDraft
 import com.gkdrulebuilder.android.domain.rules.RuleSettings
 import com.gkdrulebuilder.android.domain.rules.StringOrList
 import com.gkdrulebuilder.android.domain.rules.generateRegionSelectorCandidates
 import com.gkdrulebuilder.android.domain.rules.toJsonObject
 import com.gkdrulebuilder.android.domain.rules.validateAppRuleDraft
+import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -1071,5 +1073,82 @@ class FlowAndExportContractsTest {
                 "k",
             ),
         )
+    }
+
+    @Test
+    fun testSubscriptionRuleLevelImportDedupAndGroupMergeBoundariesWithPosition() {
+        val posA = GkdPosition(
+            right = GkdCoordValue.Text("-width * 0.0563"),
+            top = GkdCoordValue.Text("-height * 0.0571"),
+        )
+        val posB = GkdPosition(
+            left = GkdCoordValue.Text("width * 0.12"),
+            bottom = GkdCoordValue.Text("height * 0.1"),
+        )
+        val matches = listOf("[vid=\"popup_card\"][visibleToUser=true]")
+
+        val draftWithPosA = addAppDraftToTestSubscription(
+            createEmptyTestSubscription(),
+            testApp(
+                groups = listOf(
+                    testGroup(
+                        name = "弹窗关闭",
+                        rules = listOf(
+                            RuleDraft(
+                                key = 0,
+                                matches = matches,
+                                action = "clickCenter",
+                                position = posA,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val imported = markImportedAndClearBuffer(draftWithPosA, 1000L)
+        assertTrue(wasSelectorImported(imported, matches, action = "clickCenter", position = posA))
+        assertFalse(wasSelectorImported(imported, matches, action = "clickCenter", position = posB))
+        assertFalse(wasSelectorImported(imported, matches))
+        assertFalse(wasSelectorImported(imported, matches, action = "clickCenter"))
+
+        // 历史组级 position 不得污染规则级判重（ADR-0007 无组级继承）
+        val legacyGroupDraft = addAppDraftToTestSubscription(
+            createEmptyTestSubscription(),
+            testApp(
+                groups = listOf(
+                    AppRuleGroupDraft(
+                        key = 0,
+                        name = "历史组级偏移",
+                        action = "clickCenter",
+                        position = posA,
+                        rules = listOf(RuleDraft(key = 0, matches = matches)),
+                    ),
+                ),
+            ),
+        )
+        val legacyImported = markImportedAndClearBuffer(legacyGroupDraft, 2000L)
+        assertTrue(wasSelectorImported(legacyImported, matches))
+        assertFalse(wasSelectorImported(legacyImported, matches, action = "clickCenter", position = posA))
+
+        // canMergeGroups 不合并携带不同 position 或 action 的同名组
+        val groupPosA = AppRuleGroupDraft(
+            key = 0,
+            name = "弹窗广告",
+            position = posA,
+            rules = listOf(RuleDraft(key = 0, matches = listOf("[vid=\"a\"]"))),
+        )
+        val groupPosB = AppRuleGroupDraft(
+            key = 0,
+            name = "弹窗广告",
+            position = posB,
+            rules = listOf(RuleDraft(key = 0, matches = listOf("[vid=\"b\"]"))),
+        )
+        val groupNoPos = AppRuleGroupDraft(
+            key = 0,
+            name = "弹窗广告",
+            rules = listOf(RuleDraft(key = 0, matches = listOf("[vid=\"c\"]"))),
+        )
+        assertFalse(canMergeGroups(groupPosA, groupPosB))
+        assertFalse(canMergeGroups(groupPosA, groupNoPos))
     }
 }

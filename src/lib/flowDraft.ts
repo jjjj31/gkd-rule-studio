@@ -6,7 +6,7 @@
  */
 import type { NormalizedSnapshotNode } from "../types/gkdSnapshot";
 import JSON5 from "json5";
-import type { AppRuleDraft, RuleDraft } from "../types/ruleDraft";
+import type { AppRuleDraft, GkdPosition, RuleDraft } from "../types/ruleDraft";
 import type { FlowDraftInput, FlowRuleStep } from "../types/flowDraft";
 import {
   AI_RULE_OUTPUT_CONTRACT,
@@ -14,6 +14,13 @@ import {
   AI_SWIPE_RULE_CONTRACT,
   AI_SWIPE_RULE_EXAMPLE,
 } from "./aiRuleContract";
+import {
+  collectAppDraftPositionHardErrors,
+  evaluatePositionGuardrails,
+  formatPositionSummary,
+  isClickPositionEnabled,
+  resolvePositionDraft,
+} from "./clickPosition";
 import { isDynamicActivityId } from "./countdownText";
 import {
   GKD_RULE_SELF_CHECK,
@@ -22,10 +29,36 @@ import {
   formatRuleSettingsLines,
   type PromptAudience,
 } from "./helpPrompt";
+import {
+  collectAppDraftSwipeHardErrors,
+  evaluateSwipeGuardrails,
+  formatSwipeSummary,
+  resolveSwipeDraftToArg,
+} from "./swipeGuardrails";
 import { buildVisualTargetIds } from "./visualTarget";
 
 interface BuildableFlowStep extends FlowRuleStep {
   selectedCandidate: NonNullable<FlowRuleStep["selectedCandidate"]>;
+}
+
+export type FlowStepActionKind = "click" | "position" | "swipe";
+
+export interface FlowStepActionBadge {
+  kind: FlowStepActionKind;
+  label: string;
+  isSwipe: boolean;
+  isPosition: boolean;
+}
+
+export interface FlowStepTransitionHint {
+  stepId: string;
+  stepIndex: number;
+  previousStepId: string;
+  previousStepIndex: number;
+  previousActionKind: "swipe" | "position";
+  currentActionDelay: number | null;
+  recommendedActionDelayMs: number;
+  message: string;
 }
 
 export interface FlowHelpPromptInput extends FlowDraftInput {
@@ -34,6 +67,17 @@ export interface FlowHelpPromptInput extends FlowDraftInput {
 }
 
 const MAX_STEP_TREE_LINES = 120;
+const MIN_TRANSITION_ACTION_DELAY_MS = 300;
+const RECOMMENDED_SWIPE_TRANSITION_DELAY_MS = 400;
+const RECOMMENDED_POSITION_TRANSITION_DELAY_MS = 300;
+const POSITION_COORD_KEYS: readonly (keyof GkdPosition)[] = [
+  "left",
+  "top",
+  "right",
+  "bottom",
+  "x",
+  "y",
+];
 
 /** 多步 → 组装成大 AppRuleDraft，lint 后返回（可能部分步骤跳过）。无可用步骤时返回 null。 */
 export function createFlowAppRuleDraft(
@@ -67,6 +111,199 @@ export function createFlowAppRuleDraft(
 /** JSON5 序列化（用于复制和预览）。 */
 export function stringifyFlowRuleDraft(draft: AppRuleDraft): string {
   return JSON5.stringify(draft, null, 2);
+}
+
+/**
+ * 统一步骤动作徽章摘要（TS + Kotlin 同构）：
+ * - 普通点击："点击"
+ * - 点击偏移："偏移 · <简短坐标摘要>"（草稿不合法时："偏移 · 坐标待修正"）
+ * - 滑动："滑动 · <简短轨迹摘要>"（草稿不合法时："滑动 · 轨迹待修正"）
+ */
+export function formatFlowStepActionBadge(
+  step: FlowRuleStep,
+): FlowStepActionBadge {
+  const kind = resolveFlowStepActionKind(step);
+  if (kind === "swipe") {
+    const swipeArg = resolveStepSwipeArg(step);
+    if (!swipeArg) {
+      return {
+        kind: "swipe",
+        label: "滑动 · 轨迹待修正",
+        isSwipe: true,
+        isPosition: false,
+      };
+    }
+    const summary = formatSwipeSummary(
+      swipeArg,
+      step.snapshot ?? null,
+      step.pickResult?.pickedNode ?? null,
+    );
+    return {
+      kind: "swipe",
+      label: `滑动 · ${compactSwipeSummaryForBadge(summary)}`,
+      isSwipe: true,
+      isPosition: false,
+    };
+  }
+
+  if (kind === "position") {
+    const position = resolveStepPosition(step);
+    if (!position) {
+      return {
+        kind: "position",
+        label: "偏移 · 坐标待修正",
+        isSwipe: false,
+        isPosition: true,
+      };
+    }
+    const summary = formatPositionSummary(
+      position,
+      step.snapshot ?? null,
+      step.pickResult?.pickedNode ?? null,
+    );
+    return {
+      kind: "position",
+      label: `偏移 · ${compactPositionSummaryForBadge(summary)}`,
+      isSwipe: false,
+      isPosition: true,
+    };
+  }
+
+  return {
+    kind: "click",
+    label: "点击",
+    isSwipe: false,
+    isPosition: false,
+  };
+}
+
+/**
+ * 当多步流程中某一步的前置步骤是滑动或点击偏移、且本步未显式设置延迟（或低于 300ms）时，
+ * 输出轻量过渡提示，提醒按需为本步预留 actionDelay，避免前一步动画尚未稳定就提前触发。
+ */
+export function collectFlowStepTransitionHints(
+  steps: readonly FlowRuleStep[],
+): FlowStepTransitionHint[] {
+  const hints: FlowStepTransitionHint[] = [];
+  for (let index = 1; index < steps.length; index += 1) {
+    const step = steps[index];
+    const previousIndex = resolvePreviousFlowStepIndex(step, index);
+    if (previousIndex === null) continue;
+    const previousStep = steps[previousIndex];
+    const previousKind = resolveFlowStepActionKind(previousStep);
+    if (previousKind !== "swipe" && previousKind !== "position") continue;
+
+    const currentDelay = resolveStepEffectiveActionDelay(step);
+    if (currentDelay !== null && currentDelay >= MIN_TRANSITION_ACTION_DELAY_MS) {
+      continue;
+    }
+
+    const prevTitle = stepRuleName(previousStep, previousIndex);
+    const recommendedActionDelayMs =
+      previousKind === "swipe"
+        ? RECOMMENDED_SWIPE_TRANSITION_DELAY_MS
+        : RECOMMENDED_POSITION_TRANSITION_DELAY_MS;
+    const actionLabel = previousKind === "swipe" ? "滑动" : "点击偏移";
+    const animLabel = previousKind === "swipe" ? "滑动动画" : "弹窗关闭动画";
+    const delaySuggestion =
+      previousKind === "swipe" ? "300–500ms" : "300ms";
+    const message =
+      currentDelay === null || currentDelay <= 0
+        ? `前一步「${prevTitle}」为${actionLabel}操作，建议按需为本步设置约 ${delaySuggestion} 的 actionDelay，避免${animLabel}尚未稳定就提前触发。`
+        : `前一步「${prevTitle}」为${actionLabel}操作，当前 actionDelay（${currentDelay}ms）偏短，建议按需调至 ${delaySuggestion}，避免${animLabel}尚未稳定就提前触发。`;
+
+    hints.push({
+      stepId: step.id,
+      stepIndex: index,
+      previousStepId: previousStep.id,
+      previousStepIndex: previousIndex,
+      previousActionKind: previousKind,
+      currentActionDelay: currentDelay,
+      recommendedActionDelayMs,
+      message,
+    });
+  }
+  return hints;
+}
+
+/**
+ * 多步流程下发/复制/导出前的双硬错误门禁（同时校验滑动与点击偏移）。
+ */
+export function collectFlowDraftHardErrors(
+  steps: readonly FlowRuleStep[],
+  draft: AppRuleDraft | null,
+): string[] {
+  if (!draft) return [];
+  const errors: string[] = [];
+  const pushUnique = (msg: string): void => {
+    const trimmed = msg.trim();
+    if (trimmed && !errors.includes(trimmed)) errors.push(trimmed);
+  };
+
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index];
+    const stepPrefix = `第 ${index + 1} 步：`;
+    const kind = resolveFlowStepActionKind(step);
+    if (kind === "swipe") {
+      const resolved = step.ruleSettings.swipeDraft
+        ? resolveSwipeDraftToArg(step.ruleSettings.swipeDraft)
+        : step.selectedCandidate?.rule.swipeArg
+          ? { ok: true as const, swipeArg: step.selectedCandidate.rule.swipeArg }
+          : { ok: false as const, errors: { swipeArg: "缺少滑动轨迹配置" } };
+      if (!resolved.ok) {
+        const keys = Object.keys(resolved.errors).sort();
+        for (let i = 0; i < keys.length; i += 1) {
+          pushUnique(`${stepPrefix}${resolved.errors[keys[i]]}`);
+        }
+      } else if (step.snapshot) {
+        const report = evaluateSwipeGuardrails({
+          swipeArg: resolved.swipeArg,
+          snapshot: step.snapshot,
+          triggerNode: step.pickResult?.pickedNode ?? null,
+          rule: step.selectedCandidate?.rule,
+        });
+        for (let i = 0; i < report.hardErrors.length; i += 1) {
+          pushUnique(`${stepPrefix}${report.hardErrors[i]}`);
+        }
+      }
+    } else if (kind === "position") {
+      const resolved = isClickPositionEnabled(step.ruleSettings)
+        ? resolvePositionDraft(step.ruleSettings.positionDraft)
+        : step.selectedCandidate?.rule.position
+          ? {
+              ok: true as const,
+              position: cleanPositionObject(step.selectedCandidate.rule.position),
+            }
+          : { ok: false as const, errors: { position: "缺少点击偏移配置" } };
+      if (!resolved.ok) {
+        const keys = Object.keys(resolved.errors).sort();
+        for (let i = 0; i < keys.length; i += 1) {
+          pushUnique(`${stepPrefix}${resolved.errors[keys[i]]}`);
+        }
+      } else if (step.snapshot) {
+        const report = evaluatePositionGuardrails({
+          position: resolved.position,
+          snapshot: step.snapshot,
+          anchorNode: step.pickResult?.pickedNode ?? null,
+          rule: step.selectedCandidate?.rule,
+        });
+        for (let i = 0; i < report.hardErrors.length; i += 1) {
+          pushUnique(`${stepPrefix}${report.hardErrors[i]}`);
+        }
+      }
+    }
+  }
+
+  const swipeDraftErrors = collectAppDraftSwipeHardErrors(draft, null, null);
+  for (let i = 0; i < swipeDraftErrors.length; i += 1) {
+    pushUnique(swipeDraftErrors[i]);
+  }
+  const positionDraftErrors = collectAppDraftPositionHardErrors(draft, null, null);
+  for (let i = 0; i < positionDraftErrors.length; i += 1) {
+    pushUnique(positionDraftErrors[i]);
+  }
+
+  return errors;
 }
 
 /** 多步求助 prompt：默认每步内嵌节点树节选；includeNodeTrees=false 时省略，改为指引外部 AI 读导出文件。 */
@@ -178,6 +415,119 @@ function formatStepPreKeys(step: FlowRuleStep, index: number): string {
   return "默认线性全串";
 }
 
+function resolveFlowStepActionKind(step: FlowRuleStep): FlowStepActionKind {
+  if (
+    step.ruleSettings.action === "swipe" ||
+    step.selectedCandidate?.rule.action === "swipe"
+  ) {
+    return "swipe";
+  }
+  if (
+    isClickPositionEnabled(step.ruleSettings) ||
+    hasNonEmptyPosition(step.selectedCandidate?.rule.position)
+  ) {
+    return "position";
+  }
+  return "click";
+}
+
+function hasNonEmptyPosition(position: GkdPosition | undefined | null): boolean {
+  if (!position) return false;
+  for (let i = 0; i < POSITION_COORD_KEYS.length; i += 1) {
+    const value = position[POSITION_COORD_KEYS[i]];
+    if (value !== undefined && value !== null) return true;
+  }
+  return false;
+}
+
+function cleanPositionObject(position: GkdPosition): GkdPosition {
+  const cleaned: GkdPosition = {};
+  for (let i = 0; i < POSITION_COORD_KEYS.length; i += 1) {
+    const key = POSITION_COORD_KEYS[i];
+    const value = position[key];
+    if (value !== undefined && value !== null) {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned;
+}
+
+function resolveStepSwipeArg(step: FlowRuleStep) {
+  if (step.ruleSettings.swipeDraft) {
+    const resolved = resolveSwipeDraftToArg(step.ruleSettings.swipeDraft);
+    return resolved.ok ? resolved.swipeArg : null;
+  }
+  return step.selectedCandidate?.rule.swipeArg ?? null;
+}
+
+function resolveStepPosition(step: FlowRuleStep): GkdPosition | null {
+  if (isClickPositionEnabled(step.ruleSettings)) {
+    const resolved = resolvePositionDraft(step.ruleSettings.positionDraft);
+    return resolved.ok ? resolved.position : null;
+  }
+  const rulePosition = step.selectedCandidate?.rule.position;
+  if (!rulePosition) return null;
+  const cleaned = cleanPositionObject(rulePosition);
+  return hasNonEmptyPosition(cleaned) ? cleaned : null;
+}
+
+function compactSwipeSummaryForBadge(summary: string): string {
+  if (summary.indexOf("按屏幕·") === 0) {
+    return summary.slice("按屏幕·".length).replace("，", " ");
+  }
+  if (summary.indexOf("按节点·") === 0) {
+    return `按节点 ${summary.slice("按节点·".length).replace("，", " ")}`;
+  }
+  return summary.replace("，", " ");
+}
+
+function compactPositionSummaryForBadge(summary: string): string {
+  if (summary.indexOf("按节点 · ") === 0) {
+    return summary.slice("按节点 · ".length);
+  }
+  if (summary.indexOf("按屏幕 · ") === 0) {
+    return `按屏幕 ${summary.slice("按屏幕 · ".length)}`;
+  }
+  return summary;
+}
+
+function resolvePreviousFlowStepIndex(
+  step: FlowRuleStep,
+  stepIndex: number,
+): number | null {
+  if (step.preKeys && step.preKeys.length > 0) {
+    let bestPrevIndex = -1;
+    for (let i = 0; i < step.preKeys.length; i += 1) {
+      const preKey = step.preKeys[i];
+      if (Number.isInteger(preKey) && preKey >= 1 && preKey <= stepIndex) {
+        if (preKey - 1 > bestPrevIndex) {
+          bestPrevIndex = preKey - 1;
+        }
+      }
+    }
+    return bestPrevIndex >= 0 ? bestPrevIndex : null;
+  }
+  return stepIndex > 0 ? stepIndex - 1 : null;
+}
+
+function resolveStepEffectiveActionDelay(step: FlowRuleStep): number | null {
+  if (
+    typeof step.ruleSettings.actionDelay === "number" &&
+    Number.isFinite(step.ruleSettings.actionDelay)
+  ) {
+    return step.ruleSettings.actionDelay;
+  }
+  const ruleDelay = step.selectedCandidate?.rule.actionDelay;
+  if (typeof ruleDelay === "number" && Number.isFinite(ruleDelay)) {
+    return ruleDelay;
+  }
+  const planDelay = step.selectedCandidate?.actionPlan.actionDelay;
+  if (typeof planDelay === "number" && Number.isFinite(planDelay)) {
+    return planDelay;
+  }
+  return null;
+}
+
 function createFlowRule(
   step: BuildableFlowStep,
   index: number,
@@ -191,8 +541,52 @@ function createFlowRule(
         ? undefined
         : steps.slice(0, index).map((_, previousIndex) => previousIndex + 1);
 
+  const kind = resolveFlowStepActionKind(step);
+  const candidateRule = step.selectedCandidate.rule;
+
+  if (kind === "swipe") {
+    const { position: _droppedPosition, ...withoutPosition } = candidateRule;
+    return removeUndefined({
+      ...withoutPosition,
+      key,
+      name: stepRuleName(step, index),
+      preKeys,
+    });
+  }
+
+  if (kind === "position") {
+    const { swipeArg: _droppedSwipeArg, ...withoutSwipeArg } = candidateRule;
+    const rawPosition = candidateRule.position
+      ? cleanPositionObject(candidateRule.position)
+      : resolveStepPosition(step) ?? undefined;
+    const nextPosition =
+      rawPosition && hasNonEmptyPosition(rawPosition) ? rawPosition : undefined;
+    const preserveLongClick =
+      candidateRule.action === "longClickCenter" ||
+      step.ruleSettings.action === "longClickCenter";
+    const nextAction = nextPosition
+      ? preserveLongClick
+        ? "longClickCenter"
+        : "clickCenter"
+      : withoutSwipeArg.action;
+
+    return removeUndefined({
+      ...withoutSwipeArg,
+      action: nextAction,
+      position: nextPosition,
+      key,
+      name: stepRuleName(step, index),
+      preKeys,
+    });
+  }
+
+  const {
+    swipeArg: _droppedSwipeArg,
+    position: _droppedPosition,
+    ...clickRule
+  } = candidateRule;
   return removeUndefined({
-    ...step.selectedCandidate.rule,
+    ...clickRule,
     key,
     name: stepRuleName(step, index),
     preKeys,

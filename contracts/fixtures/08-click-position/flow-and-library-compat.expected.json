@@ -1,0 +1,279 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "mixedFlow": {
+      "ruleDraft": {
+        "id": "com.demo.mixedflow",
+        "name": "Demo Mixed Flow",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗点击偏移与滑动混排",
+            "desc": "普通点击 -> 弹窗卡片偏移关闭 -> 上滑跳过广告 -> 低延迟确认",
+            "fastQuery": true,
+            "rules": [
+              {
+                "key": 1,
+                "matches": [
+                  "[vid=\"btn_open\"][visibleToUser=true]"
+                ],
+                "name": "进入弹窗页",
+                "activityIds": "com.demo.mixedflow.EntryActivity",
+                "matchTime": 10000,
+                "actionMaximum": 1,
+                "resetMatch": "activity"
+              },
+              {
+                "key": 2,
+                "matches": [
+                  "[vid=\"popup_card\"][visibleToUser=true]"
+                ],
+                "name": "偏移关闭弹窗",
+                "activityIds": "com.demo.mixedflow.PopupActivity",
+                "matchTime": 10000,
+                "actionMaximum": 1,
+                "actionCd": 1000,
+                "resetMatch": "activity",
+                "action": "clickCenter",
+                "position": {
+                  "top": "-height * 0.0571",
+                  "right": "-width * 0.0563"
+                },
+                "preKeys": [
+                  1
+                ]
+              },
+              {
+                "key": 3,
+                "matches": [
+                  "[vid=\"feed_ad_tag\"][visibleToUser=true]"
+                ],
+                "name": "上滑跳过信息流广告",
+                "activityIds": "com.demo.mixedflow.FeedActivity",
+                "matchTime": 10000,
+                "actionMaximum": 1,
+                "actionCd": 1200,
+                "resetMatch": "activity",
+                "action": "swipe",
+                "swipeArg": {
+                  "start": {
+                    "x": "screenWidth * 0.5",
+                    "y": "screenHeight * 0.72"
+                  },
+                  "end": {
+                    "x": "screenWidth * 0.5",
+                    "y": "screenHeight * 0.28"
+                  },
+                  "duration": 280
+                },
+                "preKeys": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "key": 4,
+                "matches": [
+                  "[vid=\"btn_done\"][visibleToUser=true]"
+                ],
+                "name": "确认完成",
+                "activityIds": "com.demo.mixedflow.DoneActivity",
+                "matchTime": 10000,
+                "actionMaximum": 1,
+                "resetMatch": "activity",
+                "actionDelay": 120,
+                "preKeys": [
+                  1,
+                  2,
+                  3
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "ruleDraftJson5": "{\n  id: 'com.demo.mixedflow',\n  name: 'Demo Mixed Flow',\n  groups: [\n    {\n      key: 0,\n      name: '弹窗点击偏移与滑动混排',\n      desc: '普通点击 -> 弹窗卡片偏移关闭 -> 上滑跳过广告 -> 低延迟确认',\n      fastQuery: true,\n      rules: [\n        {\n          key: 1,\n          matches: [\n            '[vid=\"btn_open\"][visibleToUser=true]',\n          ],\n          name: '进入弹窗页',\n          activityIds: 'com.demo.mixedflow.EntryActivity',\n          matchTime: 10000,\n          actionMaximum: 1,\n          resetMatch: 'activity',\n        },\n        {\n          key: 2,\n          matches: [\n            '[vid=\"popup_card\"][visibleToUser=true]',\n          ],\n          name: '偏移关闭弹窗',\n          activityIds: 'com.demo.mixedflow.PopupActivity',\n          matchTime: 10000,\n          actionMaximum: 1,\n          actionCd: 1000,\n          resetMatch: 'activity',\n          action: 'clickCenter',\n          position: {\n            top: '-height * 0.0571',\n            right: '-width * 0.0563',\n          },\n          preKeys: [\n            1,\n          ],\n        },\n        {\n          key: 3,\n          matches: [\n            '[vid=\"feed_ad_tag\"][visibleToUser=true]',\n          ],\n          name: '上滑跳过信息流广告',\n          activityIds: 'com.demo.mixedflow.FeedActivity',\n          matchTime: 10000,\n          actionMaximum: 1,\n          actionCd: 1200,\n          resetMatch: 'activity',\n          action: 'swipe',\n          swipeArg: {\n            start: {\n              x: 'screenWidth * 0.5',\n              y: 'screenHeight * 0.72',\n            },\n            end: {\n              x: 'screenWidth * 0.5',\n              y: 'screenHeight * 0.28',\n            },\n            duration: 280,\n          },\n          preKeys: [\n            1,\n            2,\n          ],\n        },\n        {\n          key: 4,\n          matches: [\n            '[vid=\"btn_done\"][visibleToUser=true]',\n          ],\n          name: '确认完成',\n          activityIds: 'com.demo.mixedflow.DoneActivity',\n          matchTime: 10000,\n          actionMaximum: 1,\n          resetMatch: 'activity',\n          actionDelay: 120,\n          preKeys: [\n            1,\n            2,\n            3,\n          ],\n        },\n      ],\n    },\n  ],\n}",
+      "strictValid": true,
+      "hardErrors": [],
+      "stepBadges": [
+        {
+          "stepId": "step-click",
+          "kind": "click",
+          "label": "点击",
+          "isSwipe": false,
+          "isPosition": false
+        },
+        {
+          "stepId": "step-offset",
+          "kind": "position",
+          "label": "偏移 · 右外 5.6%, 上外 5.7%",
+          "isSwipe": false,
+          "isPosition": true
+        },
+        {
+          "stepId": "step-swipe",
+          "kind": "swipe",
+          "label": "滑动 · 上滑 280ms",
+          "isSwipe": true,
+          "isPosition": false
+        },
+        {
+          "stepId": "step-final-click",
+          "kind": "click",
+          "label": "点击",
+          "isSwipe": false,
+          "isPosition": false
+        }
+      ],
+      "transitionHints": [
+        {
+          "stepId": "step-swipe",
+          "stepIndex": 2,
+          "previousStepId": "step-offset",
+          "previousStepIndex": 1,
+          "previousActionKind": "position",
+          "currentActionDelay": null,
+          "recommendedActionDelayMs": 300,
+          "message": "前一步「偏移关闭弹窗」为点击偏移操作，建议按需为本步设置约 300ms 的 actionDelay，避免弹窗关闭动画尚未稳定就提前触发。"
+        },
+        {
+          "stepId": "step-final-click",
+          "stepIndex": 3,
+          "previousStepId": "step-swipe",
+          "previousStepIndex": 2,
+          "previousActionKind": "swipe",
+          "currentActionDelay": 120,
+          "recommendedActionDelayMs": 400,
+          "message": "前一步「上滑跳过信息流广告」为滑动操作，当前 actionDelay（120ms）偏短，建议按需调至 300–500ms，避免滑动动画尚未稳定就提前触发。"
+        }
+      ]
+    },
+    "libraryResults": [
+      {
+        "id": "normal-no-position",
+        "name": "开屏跳过",
+        "hasPosition": false,
+        "legacyGroupLevelCoordFields": [],
+        "compatibilityWarnings": []
+      },
+      {
+        "id": "rule-level-position",
+        "name": "弹窗卡片偏移关闭",
+        "hasPosition": true,
+        "legacyGroupLevelCoordFields": [],
+        "compatibilityWarnings": []
+      },
+      {
+        "id": "legacy-group-position-migration",
+        "name": "历史组级偏移弹窗",
+        "hasPosition": true,
+        "legacyGroupLevelCoordFields": [
+          "action",
+          "position"
+        ],
+        "compatibilityWarnings": [
+          "规则组级包含历史字段（action、position）：GKD v1.13.2 会静默丢弃规则组级该字段，载入编辑或修复时建议下沉迁移至各子规则级。"
+        ],
+        "migratedGroup": {
+          "key": 2,
+          "name": "历史组级偏移弹窗",
+          "matchTime": 10000,
+          "customMeta": {
+            "retained": true
+          },
+          "rules": [
+            {
+              "key": 0,
+              "matches": "[vid=\"card_default\"]",
+              "action": "clickCenter",
+              "position": {
+                "right": "-width * 0.0563",
+                "top": "-height * 0.0571"
+              }
+            },
+            {
+              "key": 1,
+              "matches": "[vid=\"card_explicit\"]",
+              "position": {
+                "left": "width * 0.15",
+                "top": "height * 0.15"
+              },
+              "action": "clickCenter"
+            },
+            {
+              "key": 2,
+              "matches": "[vid=\"card_swipe\"]",
+              "action": "swipe",
+              "swipeArg": {
+                "start": {
+                  "x": "screenWidth * 0.5",
+                  "y": "screenHeight * 0.72"
+                },
+                "end": {
+                  "x": "screenWidth * 0.5",
+                  "y": "screenHeight * 0.28"
+                },
+                "duration": 280
+              }
+            }
+          ]
+        },
+        "afterMigrate": {
+          "hasPosition": true,
+          "legacyGroupLevelCoordFields": [],
+          "compatibilityWarnings": []
+        }
+      }
+    ],
+    "importDedup": {
+      "importedSelectors": [
+        "[vid=\"popup_card\"][visibleToUser=true]::{\"action\":\"clickCenter\",\"swipeArg\":null,\"position\":{\"right\":\"-width * 0.0563\",\"top\":\"-height * 0.0571\"}}"
+      ],
+      "queryResults": [
+        {
+          "id": "same-selector-same-position",
+          "imported": true,
+          "ruleKey": "[vid=\"popup_card\"][visibleToUser=true]::{\"action\":\"clickCenter\",\"swipeArg\":null,\"position\":{\"right\":\"-width * 0.0563\",\"top\":\"-height * 0.0571\"}}"
+        },
+        {
+          "id": "same-selector-reordered-trimmed-position",
+          "imported": true,
+          "ruleKey": "[vid=\"popup_card\"][visibleToUser=true]::{\"action\":\"clickCenter\",\"swipeArg\":null,\"position\":{\"right\":\"-width * 0.0563\",\"top\":\"-height * 0.0571\"}}"
+        },
+        {
+          "id": "same-selector-different-position",
+          "imported": false,
+          "ruleKey": "[vid=\"popup_card\"][visibleToUser=true]::{\"action\":\"clickCenter\",\"swipeArg\":null,\"position\":{\"bottom\":\"height * 0.1\",\"left\":\"width * 0.12\"}}"
+        },
+        {
+          "id": "same-selector-no-position-default",
+          "imported": false,
+          "ruleKey": "[vid=\"popup_card\"][visibleToUser=true]"
+        },
+        {
+          "id": "same-selector-no-position-click-center",
+          "imported": false,
+          "ruleKey": "[vid=\"popup_card\"][visibleToUser=true]::{\"action\":\"clickCenter\",\"swipeArg\":null,\"position\":null}"
+        }
+      ],
+      "mergeResults": [
+        {
+          "id": "same-name-different-group-position",
+          "canMerge": false
+        },
+        {
+          "id": "same-name-one-has-group-position",
+          "canMerge": false
+        },
+        {
+          "id": "same-name-different-group-action",
+          "canMerge": false
+        },
+        {
+          "id": "same-name-identical-runtime-fields",
+          "canMerge": true
+        }
+      ]
+    }
+  }
+}

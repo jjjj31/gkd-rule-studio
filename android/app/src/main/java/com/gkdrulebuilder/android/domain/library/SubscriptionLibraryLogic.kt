@@ -22,6 +22,9 @@ import kotlin.math.floor
 
 private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
 private val HTML_PREFIX = Regex("^\\s*<")
+private val LEGACY_GROUP_COORD_FIELDS = listOf("action", "position", "swipeArg")
+private val HORIZONTAL_POSITION_KEYS = listOf("left", "right", "x")
+private val VERTICAL_POSITION_KEYS = listOf("top", "bottom", "y")
 
 private val URL_INVALID_MESSAGE = "请输入完整的 HTTP(S) 订阅文件链接"
 private val URL_CREDENTIAL_MESSAGE = "请使用不含登录凭据的 HTTP(S) 订阅文件链接"
@@ -338,6 +341,20 @@ fun inspectLibraryGroup(raw: JsonElement?): LibraryGroupInspected {
             put("rules", JsonArray(normalizedRules))
         }
         val normalizedObject = JsonObject(normalizedRaw)
+        val legacyGroupLevelCoordFields = LEGACY_GROUP_COORD_FIELDS.filter { field ->
+            val value = obj[field]
+            value != null && value !is JsonNull
+        }
+        val compatibilityWarnings = if (legacyGroupLevelCoordFields.isNotEmpty()) {
+            listOf(
+                "规则组级包含历史字段（${legacyGroupLevelCoordFields.joinToString("、")}）：" +
+                    "GKD v1.13.2 会静默丢弃规则组级该字段，载入编辑或修复时建议下沉迁移至各子规则级。",
+            )
+        } else {
+            emptyList()
+        }
+        val hasPosition = hasValidPositionValue(obj["position"]) ||
+            normalizedRules.any { ruleObj -> hasValidPositionValue(ruleObj["position"]) }
         LibraryGroupInspected(
             name = name,
             group = SubscriptionGroup(
@@ -348,13 +365,90 @@ fun inspectLibraryGroup(raw: JsonElement?): LibraryGroupInspected {
                 rules = normalizedRules.map { SubscriptionRule(it) },
                 raw = normalizedObject,
             ),
+            hasPosition = hasPosition,
+            legacyGroupLevelCoordFields = legacyGroupLevelCoordFields,
+            compatibilityWarnings = compatibilityWarnings,
         )
     } catch (e: Exception) {
         LibraryGroupInspected(
             name = fallbackName,
             error = e.message?.takeIf { it.isNotBlank() } ?: "规则组结构不支持",
+            hasPosition = false,
+            legacyGroupLevelCoordFields = emptyList(),
+            compatibilityWarnings = emptyList(),
         )
     }
+}
+
+/**
+ * 纯函数迁移工具：无损将规则组级历史 `action` / `position` / `swipeArg` 下沉到每条
+ * 未显式声明对应字段的子规则中，并删除组级上的这三个键；不修改原对象。
+ * 保持规则库原始缓存与只读预览原样透传，仅在载入编辑或显式修复时调用。
+ */
+fun migrateLegacyGroupCoordsToRules(group: SubscriptionGroup): SubscriptionGroup {
+    val rawGroup = group.raw
+    val groupAction = rawGroup["action"]?.takeUnless { it is JsonNull }
+    val groupPosition = rawGroup["position"]?.takeUnless { it is JsonNull }
+    val groupSwipeArg = rawGroup["swipeArg"]?.takeUnless { it is JsonNull }
+
+    val migratedRuleObjects = group.rules.map { rule ->
+        val nextRule = LinkedHashMap<String, JsonElement>(rule.raw)
+        val hasOwnAction = nextRule["action"] != null && nextRule["action"] !is JsonNull
+        val hasOwnPosition = nextRule["position"] != null && nextRule["position"] !is JsonNull
+        val hasOwnSwipeArg = nextRule["swipeArg"] != null && nextRule["swipeArg"] !is JsonNull
+
+        if (!hasOwnAction && groupAction != null) {
+            nextRule["action"] = groupAction
+        }
+
+        val effectiveAction = (nextRule["action"] as? JsonPrimitive)
+            ?.takeIf { it !is JsonNull && it.isString }
+            ?.content
+        if (
+            !hasOwnPosition &&
+            groupPosition != null &&
+            !hasOwnSwipeArg &&
+            effectiveAction != "swipe"
+        ) {
+            nextRule["position"] = groupPosition
+        }
+
+        val hasPositionAfterSink =
+            nextRule["position"] != null && nextRule["position"] !is JsonNull
+        if (!hasOwnSwipeArg && groupSwipeArg != null && !hasPositionAfterSink) {
+            nextRule["swipeArg"] = groupSwipeArg
+        }
+
+        JsonObject(nextRule)
+    }
+
+    val nextGroupRaw = LinkedHashMap<String, JsonElement>(rawGroup).apply {
+        remove("action")
+        remove("position")
+        remove("swipeArg")
+        put("rules", JsonArray(migratedRuleObjects))
+    }
+
+    return group.copy(
+        rules = migratedRuleObjects.map { SubscriptionRule(it) },
+        raw = JsonObject(nextGroupRaw),
+    )
+}
+
+private fun hasValidPositionCoord(element: JsonElement?): Boolean {
+    val primitive = element as? JsonPrimitive ?: return false
+    if (primitive is JsonNull) return false
+    if (primitive.isString) return primitive.content.isNotBlank()
+    if (primitive.content == "true" || primitive.content == "false") return false
+    val number = primitive.content.toDoubleOrNull() ?: return false
+    return number.isFinite()
+}
+
+private fun hasValidPositionValue(element: JsonElement?): Boolean {
+    val obj = element as? JsonObject ?: return false
+    val hasHorizontal = HORIZONTAL_POSITION_KEYS.any { key -> hasValidPositionCoord(obj[key]) }
+    val hasVertical = VERTICAL_POSITION_KEYS.any { key -> hasValidPositionCoord(obj[key]) }
+    return hasHorizontal && hasVertical
 }
 
 private fun normalizeLibraryRule(value: JsonElement?): JsonObject {
