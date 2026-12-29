@@ -21,11 +21,17 @@ export interface NodeSelectionOption {
   boundsLabel: string;
 }
 
+export interface NodeSelectionOptionsConfig {
+  includeFullscreenContainers?: boolean;
+}
+
 /** 把选点、可点祖先和同点节点整理成可读、可直接切换的目标。 */
 export function getNodeSelectionOptions(
   snapshot: ParsedGkdSnapshot,
   pickResult: NodePickResult,
+  options?: NodeSelectionOptionsConfig,
 ): NodeSelectionOption[] {
+  const includeFullscreenContainers = Boolean(options?.includeFullscreenContainers);
   const nodes: Array<{
     node: NormalizedSnapshotNode;
     role: NodeSelectionOption["role"];
@@ -60,8 +66,18 @@ export function getNodeSelectionOptions(
     nodes.push({ node, role: "overlap" });
   });
 
+  if (includeFullscreenContainers) {
+    for (let i = 0; i < pickResult.ancestors.length; i += 1) {
+      const ancestor = pickResult.ancestors[i];
+      if (!seen.has(ancestor.id) && isVisibleNode(ancestor)) {
+        seen.add(ancestor.id);
+        nodes.push({ node: ancestor, role: "overlap" });
+      }
+    }
+  }
+
   return nodes
-    .filter(({ node }) => !isWholeScreenNode(snapshot, node))
+    .filter(({ node }) => includeFullscreenContainers || !isWholeScreenNode(snapshot, node))
     .map(({ node, role }) => ({
       node,
       label: selectionLabel(node),

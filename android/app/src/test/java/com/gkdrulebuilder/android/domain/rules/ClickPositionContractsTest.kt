@@ -1,8 +1,16 @@
 package com.gkdrulebuilder.android.domain.rules
 
+import com.gkdrulebuilder.android.domain.core.NodePoint
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.RawGkdSnapshot
+import com.gkdrulebuilder.android.domain.core.getNodeSelectionOptions
 import com.gkdrulebuilder.android.domain.core.normalizeSnapshot
+import com.gkdrulebuilder.android.domain.core.pickExistingNode
+import com.gkdrulebuilder.android.domain.core.pickNodeAtPoint
+import com.gkdrulebuilder.android.domain.flow.parseCustomScenario
+import com.gkdrulebuilder.android.domain.flow.resolveCustomScenarioSettings
+import com.gkdrulebuilder.android.domain.flow.toJsonObject as scenarioToJsonObject
+import com.gkdrulebuilder.android.domain.flow.toScenarioSettingsJsonObject
 import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
 import com.gkdrulebuilder.android.domain.swipe.SwipeCoordinateEnv
 import com.gkdrulebuilder.android.domain.swipe.round6
@@ -12,11 +20,13 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -439,6 +449,255 @@ private fun runClickPositionValidation(input: JsonObject): JsonObject {
     }
 }
 
+private fun parseRuleSettingsWithPosition(element: JsonElement): RuleSettings {
+    val obj = element.jsonObject
+    fun optionalString(key: String): String? =
+        obj[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+
+    fun optionalInt(key: String): Int? =
+        obj[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull
+
+    fun optionalBool(key: String): Boolean? =
+        obj[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.booleanOrNull
+
+    val positionDraft = (obj["positionDraft"] as? JsonObject)
+        ?.let(ClickPositionDraftConfig::fromJsonObject)
+    return RuleSettings(
+        groupName = optionalString("groupName") ?: "开屏广告",
+        activityIds = optionalString("activityIds") ?: "",
+        matchTime = optionalInt("matchTime"),
+        actionMaximum = optionalInt("actionMaximum"),
+        actionCd = optionalInt("actionCd"),
+        resetMatch = optionalString("resetMatch") ?: "",
+        action = optionalString("action"),
+        actionDelay = optionalInt("actionDelay"),
+        forcedTime = optionalInt("forcedTime"),
+        matchRoot = optionalBool("matchRoot"),
+        positionDraft = positionDraft,
+    )
+}
+
+private fun projectOffsetCandidate(
+    candidate: SelectorCandidate,
+    index: Int,
+): JsonObject {
+    val guidance = getCandidateGuidance(candidate, index)
+    return buildJsonObject {
+        put("rank", index + 1)
+        put("strategyName", candidate.strategyName.wire)
+        putJsonArray("matches") {
+            candidate.rule.matches.forEach { add(JsonPrimitive(it)) }
+        }
+        put("action", candidate.rule.action?.let(::JsonPrimitive) ?: JsonNull)
+        put("position", candidate.rule.position?.toJsonObject() ?: JsonNull)
+        put("riskLevel", candidate.risk.level.wire)
+        put("finalScore", candidate.risk.finalScore)
+        put("rankAdjustment", candidate.actionPlan.rankAdjustment)
+        put("rankPenalty", candidate.rankPenalty)
+        put(
+            "validationStatus",
+            (candidate.validation.status ?: SelectorValidationStatus.SATISFIED).wire,
+        )
+        put("hitCount", candidate.validation.hitCount)
+        putJsonArray("clickNodeIds") {
+            candidate.validation.clickNodes.map { it.id }.sorted().forEach { add(JsonPrimitive(it)) }
+        }
+        putJsonArray("supportNodeIds") {
+            candidate.validation.supportNodes.map { it.id }.sorted().forEach { add(JsonPrimitive(it)) }
+        }
+        putJsonArray("riskItems") {
+            for (item in candidate.risk.items) {
+                add(
+                    buildJsonObject {
+                        put("label", item.label)
+                        put("value", item.value)
+                        put("reason", item.reason)
+                    },
+                )
+            }
+        }
+        putJsonArray("riskNotes") {
+            candidate.riskNotes.forEach { add(JsonPrimitive(it)) }
+        }
+        put(
+            "guidance",
+            buildJsonObject {
+                put("tone", guidance.tone.wire)
+                put("label", guidance.label)
+                put("reason", guidance.reason)
+            },
+        )
+    }
+}
+
+private data class GeneratedOffsetCase(
+    val snapshot: NormalizedSnapshot,
+    val pick: com.gkdrulebuilder.android.domain.core.NodePickResult,
+    val ruleSettings: RuleSettings,
+    val candidates: List<SelectorCandidate>,
+)
+
+private fun runClickPositionLocalCandidates(input: JsonObject): JsonObject {
+    val defaultSnapshot = buildSnapshotFromFixture(input)
+    val generatedByCaseId = LinkedHashMap<String, GeneratedOffsetCase>()
+
+    val candidateResults = buildJsonArray {
+        for (item in input.getValue("candidateCases") as JsonArray) {
+            val case = item as JsonObject
+            val id = case.requiredString("id")
+            val snapshot = (case["snapshot"] as? JsonObject)?.let { rawObj ->
+                val raw = CONTRACT_JSON.decodeFromJsonElement(
+                    RawGkdSnapshot.serializer(),
+                    rawObj,
+                )
+                normalizeSnapshot(raw, "contracts-fixture")
+            } ?: defaultSnapshot
+            val anchorNodeId = case.requiredInt("anchorNodeId")
+            val anchorNode = snapshot.nodeById[anchorNodeId]
+                ?: error("candidate case $id missing anchor node #$anchorNodeId")
+            val pick = pickExistingNode(snapshot, anchorNode)
+            val ruleSettings = parseRuleSettingsWithPosition(case.getValue("ruleSettings"))
+            val candidates = generateRegionSelectorCandidates(
+                snapshot = snapshot,
+                ruleSettings = ruleSettings,
+                pickResult = pick,
+            )
+            check(candidates.isNotEmpty()) { "candidate case $id produced no candidates" }
+            generatedByCaseId[id] = GeneratedOffsetCase(
+                snapshot = snapshot,
+                pick = pick,
+                ruleSettings = ruleSettings,
+                candidates = candidates,
+            )
+            val topCount = case["topCandidateCount"].asIntOrNull() ?: 3
+            val ruleDraft = createAppRuleDraft(snapshot, candidates[0], candidates)
+            val strictValid = validateAppRuleDraft(ruleDraft, strict = true).valid
+            add(
+                buildJsonObject {
+                    put("id", id)
+                    put("anchorNodeId", anchorNodeId)
+                    put("candidateCount", candidates.size)
+                    putJsonArray("topCandidates") {
+                        candidates.take(topCount).forEachIndexed { idx, candidate ->
+                            add(projectOffsetCandidate(candidate, idx))
+                        }
+                    }
+                    put("ruleDraft", ruleDraft.toJsonObject())
+                    put("strictValid", strictValid)
+                },
+            )
+        }
+    }
+
+    val reapplyResults = buildJsonArray {
+        for (item in input.getValue("reapplyCases") as JsonArray) {
+            val case = item as JsonObject
+            val id = case.requiredString("id")
+            val baseCaseId = case.requiredString("baseCaseId")
+            val base = generatedByCaseId[baseCaseId]
+                ?: error("reapply case $id unknown baseCaseId $baseCaseId")
+            val nextDraft = ClickPositionDraftConfig.fromJsonObject(
+                case.getValue("nextPositionDraft") as JsonObject,
+            ) ?: error("reapply case $id invalid nextPositionDraft")
+            val nextSettings = base.ruleSettings.copy(positionDraft = nextDraft)
+            val reapplied = reapplyPositionDraftToCandidates(
+                candidates = base.candidates,
+                snapshot = base.snapshot,
+                ruleSettings = nextSettings,
+            )
+            val fresh = generateRegionSelectorCandidates(
+                snapshot = base.snapshot,
+                ruleSettings = nextSettings,
+                pickResult = base.pick,
+            )
+            val freshById = fresh.associateBy { it.id }
+            val matchesFresh = reapplied.size == fresh.size &&
+                reapplied.all { patched ->
+                    val counterpart = freshById[patched.id] ?: return@all false
+                    patched.rule == counterpart.rule &&
+                        patched.actionPlan == counterpart.actionPlan &&
+                        patched.risk == counterpart.risk &&
+                        patched.riskNotes == counterpart.riskNotes
+                }
+            add(
+                buildJsonObject {
+                    put("id", id)
+                    put("matchesFreshRegeneration", matchesFresh)
+                    put("topCandidate", projectOffsetCandidate(reapplied[0], 0))
+                },
+            )
+        }
+    }
+
+    val selectionOptionResults = buildJsonArray {
+        for (item in input.getValue("selectionOptionCases") as JsonArray) {
+            val case = item as JsonObject
+            val id = case.requiredString("id")
+            val pointObj = case.getValue("point") as JsonObject
+            val pick = pickNodeAtPoint(
+                defaultSnapshot,
+                NodePoint(pointObj.requiredInt("x"), pointObj.requiredInt("y")),
+            ) ?: error("selectionOption case $id no hit")
+            add(
+                buildJsonObject {
+                    put("id", id)
+                    put("pickedNodeId", pick.pickedNode.id)
+                    putJsonArray("defaultOptionNodeIds") {
+                        getNodeSelectionOptions(defaultSnapshot, pick).forEach {
+                            add(JsonPrimitive(it.node.id))
+                        }
+                    }
+                    putJsonArray("offsetOptionNodeIds") {
+                        getNodeSelectionOptions(
+                            defaultSnapshot,
+                            pick,
+                            includeFullscreenContainers = true,
+                        ).forEach {
+                            add(JsonPrimitive(it.node.id))
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    val customScenarioResults = buildJsonArray {
+        for (item in input.getValue("customScenarioCases") as JsonArray) {
+            val case = item as JsonObject
+            val id = case.requiredString("id")
+            val fallbackName = case.requiredString("fallbackName")
+            val scenarioInput = case.requiredString("input")
+            val resolveActivityId = (case["resolveActivityId"] as? JsonPrimitive)
+                ?.takeIf { it !is JsonNull && it.isString }
+                ?.content
+            val scenario = parseCustomScenario(
+                input = scenarioInput,
+                snapshot = null,
+                fallbackName = fallbackName,
+                nowMs = 1_700_000_000_000L,
+            )
+            add(
+                buildJsonObject {
+                    put("id", id)
+                    put("scenario", scenario.scenarioToJsonObject(includeId = false))
+                    put(
+                        "resolvedSettings",
+                        resolveCustomScenarioSettings(scenario, resolveActivityId)
+                            .toScenarioSettingsJsonObject(),
+                    )
+                },
+            )
+        }
+    }
+
+    return buildJsonObject {
+        put("candidateResults", candidateResults)
+        put("reapplyResults", reapplyResults)
+        put("selectionOptionResults", selectionOptionResults)
+        put("customScenarioResults", customScenarioResults)
+    }
+}
+
 private fun assertClickPositionFixture(stem: String, expectedOperation: String) {
     val inputFile = File(FIXTURE_DIR, "$stem.input.json")
     val expectedFile = File(FIXTURE_DIR, "$stem.expected.json")
@@ -455,6 +714,7 @@ private fun assertClickPositionFixture(stem: String, expectedOperation: String) 
         "click-position-adaptive" -> runClickPositionAdaptive(input)
         "click-position-guardrails" -> runClickPositionGuardrails(input)
         "click-position-validation" -> runClickPositionValidation(input)
+        "click-position-local-candidates" -> runClickPositionLocalCandidates(input)
         else -> error("unknown click-position operation: $expectedOperation")
     }
     val expectedResult = expected.getValue("result")
@@ -463,7 +723,7 @@ private fun assertClickPositionFixture(stem: String, expectedOperation: String) 
 
 class ClickPositionContractsTest {
     @Test
-    fun coversAllThreeClickPositionGoldenFixtures() {
+    fun coversAllFourClickPositionGoldenFixtures() {
         val inputFiles = FIXTURE_DIR.listFiles { file ->
             file.isFile && file.name.endsWith(".input.json")
         }?.sortedBy { it.name }
@@ -471,6 +731,7 @@ class ClickPositionContractsTest {
         assertEquals(
             listOf(
                 "adaptive-coordinates",
+                "local-offset-candidates",
                 "position-guardrails",
                 "strict-validation-and-hard-errors",
             ),
@@ -481,6 +742,14 @@ class ClickPositionContractsTest {
     @Test
     fun adaptiveCoordinatesMatchesGoldenFixture() {
         assertClickPositionFixture("adaptive-coordinates", "click-position-adaptive")
+    }
+
+    @Test
+    fun localOffsetCandidatesMatchesGoldenFixture() {
+        assertClickPositionFixture(
+            "local-offset-candidates",
+            "click-position-local-candidates",
+        )
     }
 
     @Test

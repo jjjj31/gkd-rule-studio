@@ -16,6 +16,7 @@ import type {
   GkdCoordValue,
   GkdPosition,
   RuleDraft,
+  RuleSettings,
 } from "../types/ruleDraft";
 import { validateAppRuleDraft } from "./gkdRuleValidation";
 import { pickNodeAtPoint } from "./nodePicker";
@@ -110,6 +111,19 @@ function buildSimpleExprPattern(varsGroup: string): RegExp {
 
 const SIMPLE_NODE_EXPR_RE = buildSimpleExprPattern("width|height");
 const SIMPLE_SCREEN_EXPR_RE = buildSimpleExprPattern("screenWidth|screenHeight");
+
+/**
+ * 判断当前规则设置是否处于点击偏移模式（与滑动互斥，仅在 positionDraft.enabled 为 true 时激活）。
+ */
+export function isClickPositionEnabled(
+  ruleSettings: Pick<RuleSettings, "action" | "positionDraft"> | undefined | null,
+): boolean {
+  return Boolean(
+    ruleSettings &&
+      ruleSettings.action !== "swipe" &&
+      ruleSettings.positionDraft?.enabled,
+  );
+}
 
 /**
  * 保留最多 4 位小数并去除末尾无意义 0，-0 归一为 "0"，不做隐式中心吸附。

@@ -21,8 +21,13 @@ import type {
   SelectorValidation,
   SimpleSelector,
 } from "../types/ruleDraft";
+import { evaluatePositionGuardrails } from "./clickPosition";
+import type { PositionGuardrailReport } from "./clickPosition";
+import { pickNodeAtPoint } from "./nodePicker";
 import { detectSwipeAnchor } from "./swipeExpression";
 import { evaluateSwipeGuardrails } from "./swipeGuardrails";
+
+const SEMANTIC_RULE_SELECTOR_RE = /\b(?:text|desc|id|vid)\s*(?:=|!=|\*=|\^=|\$=|~=)/;
 
 /** 评分入口：从基准分开始，累计各维度加减分 → RiskBreakdown。不改变候选结构，只产出打分。 */
 export function scoreCandidate(input: {
@@ -52,24 +57,70 @@ export function scoreCandidate(input: {
   }
 
   const target = validation.clickNodes[0] ?? null;
+  const isClickPosition = rule.action !== "swipe" && Boolean(rule.position);
+  const positionReport =
+    isClickPosition && rule.position
+      ? evaluatePositionGuardrails({
+          position: rule.position,
+          snapshot,
+          anchorNode: target,
+          rule,
+        })
+      : null;
+  const evaluatedPointTargets = isClickPosition
+    ? collectEvaluatedClickPointTargets(snapshot, positionReport, target)
+    : [];
+
   addHitCountScore(items, validation.hitCount);
   addActivityScore(items, rule.activityIds, Boolean(allowNoActivityIds));
-  addBoundsScore(items, snapshot, target, rule);
-  addClickableScore(items, target, rule.action);
-  addTextRiskScore(items, validation.clickNodes, plan, rule.action);
+  addBoundsScore(items, snapshot, target, rule, plan);
+  addClickableScore(items, target, rule.action, isClickPosition);
+  addTextRiskScore(
+    items,
+    validation.clickNodes,
+    plan,
+    rule.action,
+    isClickPosition,
+    evaluatedPointTargets,
+    target,
+    snapshot,
+  );
   addAnonymousAnchorScore(items, plan);
   addDynamicCountdownScore(items, plan);
-  addAdSdkOverlayScore(items, validation.clickNodes, rule.action);
+  addAdSdkOverlayScore(
+    items,
+    validation.clickNodes,
+    rule.action,
+    isClickPosition,
+    evaluatedPointTargets,
+    target,
+    snapshot,
+  );
   addAdSdkSignatureScore(items, validation.clickNodes);
-  addAdContextScore(items, snapshot, validation.clickNodes, rule.action);
-  addParentRiskScore(items, snapshot, plan, validation);
+  addAdContextScore(
+    items,
+    snapshot,
+    validation.clickNodes,
+    rule.action,
+    isClickPosition,
+    evaluatedPointTargets,
+    target,
+  );
+  addParentRiskScore(items, snapshot, plan, validation, isClickPosition);
   addComplexityScore(items, plan);
   addSwipeGuardrailScore(items, snapshot, rule, validation);
+  addPositionGuardrailScore(items, positionReport);
 
   if (rule.action === "swipe") {
     for (let i = 0; i < items.length; i += 1) {
       if (items[i].reason.indexOf("点击目标") !== -1) {
         items[i].reason = items[i].reason.split("点击目标").join("触发节点");
+      }
+    }
+  } else if (isClickPosition) {
+    for (let i = 0; i < items.length; i += 1) {
+      if (items[i].reason.indexOf("点击目标") !== -1) {
+        items[i].reason = items[i].reason.split("点击目标").join("锚点节点");
       }
     }
   }
@@ -167,11 +218,13 @@ function addBoundsScore(
   snapshot: ParsedGkdSnapshot,
   target: NormalizedSnapshotNode | null,
   rule: RuleDraft,
+  plan: SelectorPlan,
 ): void {
   if (!target) return;
   const screenArea = snapshot.screenWidth * snapshot.screenHeight;
   const ratio = screenArea > 0 ? nodeArea(target.attr) / screenArea : 1;
   const isSwipe = rule.action === "swipe";
+  const isClickPosition = !isSwipe && Boolean(rule.position);
 
   if (isSwipe) {
     if (ratio <= 0.03) {
@@ -217,6 +270,58 @@ function addBoundsScore(
         label: "目标过大",
         value: -35,
         reason: "触发节点面积超过屏幕 35% 且无具体锚点，可能是泛化整屏容器",
+      });
+    }
+    return;
+  }
+
+  if (isClickPosition) {
+    if (ratio <= 0.03) {
+      items.push({
+        label: "小目标",
+        value: 12,
+        reason: "锚点节点面积不超过屏幕 3%",
+      });
+      return;
+    }
+    if (ratio <= 0.08) {
+      items.push({
+        label: "目标尺寸",
+        value: 6,
+        reason: "锚点节点面积不超过屏幕 8%",
+      });
+      return;
+    }
+    const hasNodeSemantic = Boolean(
+      target.attr.text || target.attr.desc || target.attr.id || target.attr.vid,
+    );
+    const hasFeatureConstraint =
+      hasNodeSemantic ||
+      planHasSemanticFeature(plan) ||
+      ruleSelectorsHaveSemanticFeature(rule);
+    if (hasFeatureConstraint) {
+      // 带有文本/ID/子特征约束的弹窗卡片容器免除面积扣分。
+      return;
+    }
+    if (ratio > 0.85) {
+      items.push({
+        label: "裸全屏锚点",
+        value: -60,
+        reason:
+          "锚点节点几乎覆盖全屏且缺少文字/ID/子特征约束，极易误触，请点「+ 加特征」或改选弹窗卡片",
+      });
+    } else if (ratio > 0.35) {
+      items.push({
+        label: "无特征大容器锚点",
+        value: -35,
+        reason:
+          "锚点节点面积超过屏幕 35% 且缺少文字/ID/子特征约束，建议点「+ 加特征」或改选弹窗卡片",
+      });
+    } else if (ratio > 0.2) {
+      items.push({
+        label: "无特征容器偏大",
+        value: -18,
+        reason: "锚点节点面积超过屏幕 20% 且缺少文字/ID/子特征约束，建议补充特征约束",
       });
     }
     return;
@@ -270,11 +375,28 @@ function addBoundsScore(
 function addClickableScore(
   items: RiskItem[],
   target: NormalizedSnapshotNode | null,
-  action?: string,
+  action: string | undefined,
+  isClickPosition: boolean,
 ): void {
   if (!target) return;
   // 滑动规则不依赖节点是否可点击：trigger node 无需 clickable，完全豁免点击降权。
   if (action === "swipe") return;
+
+  if (isClickPosition) {
+    const isCompatible =
+      action === undefined ||
+      action === "clickCenter" ||
+      action === "longClickCenter";
+    if (!isCompatible) {
+      items.push({
+        label: "动作与偏移坐标冲突",
+        value: -50,
+        reason: `action "${action}" 与 position 冲突，节点点击会静默忽略偏移坐标，请改用 clickCenter`,
+      });
+    }
+    // 锚点节点无需 clickable=true，动作兼容时豁免不可点击降权。
+    return;
+  }
 
   if (target.attr.clickable) {
     items.push({
@@ -298,16 +420,7 @@ function addClickableScore(
 }
 
 function addAnonymousAnchorScore(items: RiskItem[], plan: SelectorPlan): void {
-  const hasSemanticAnchor = getPlanSelectors(plan).some((selector) =>
-    selector.conditions.some(
-      (condition) =>
-        condition.attr === "id" ||
-        condition.attr === "vid" ||
-        condition.attr === "text" ||
-        condition.attr === "desc",
-    ),
-  );
-  if (hasSemanticAnchor) return;
+  if (planHasSemanticFeature(plan)) return;
   items.push({
     label: "无语义锚点",
     value: -35,
@@ -319,12 +432,47 @@ function addTextRiskScore(
   items: RiskItem[],
   clickNodes: NormalizedSnapshotNode[],
   plan: SelectorPlan,
-  action?: string,
+  action: string | undefined,
+  isClickPosition: boolean,
+  evaluatedPointTargets: NormalizedSnapshotNode[],
+  anchorNode: NormalizedSnapshotNode | null,
+  snapshot: ParsedGkdSnapshot,
 ): void {
   if (clickNodes.length === 0) return;
 
-  // 滑动规则不会点进下载/详情，豁免危险 CTA 词的点击误触重罚。
-  if (action !== "swipe") {
+  if (isClickPosition) {
+    const hasDangerousPointHit = evaluatedPointTargets.some((node) => {
+      const textDesc = [node.attr.text, node.attr.desc]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (
+        DANGEROUS_CLICK_WORDS.some((word) =>
+          textDesc.includes(word.toLowerCase()),
+        )
+      ) {
+        return true;
+      }
+      if (isLargeSelfAnchor(snapshot, node, anchorNode)) {
+        return false;
+      }
+      const idVid = [node.attr.id, node.attr.vid]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return DANGEROUS_CLICK_WORDS.some((word) =>
+        idVid.includes(word.toLowerCase()),
+      );
+    });
+    if (hasDangerousPointHit) {
+      items.push({
+        label: "落点危险 CTA",
+        value: -90,
+        reason: "偏移落点命中的控件含下载、安装、打开等高危词",
+      });
+    }
+  } else if (action !== "swipe") {
+    // 滑动规则不会点进下载/详情，豁免危险 CTA 词的点击误触重罚。
     const hasDangerousHit = clickNodes.some((node) => {
       const nodeText = [
         node.attr.text,
@@ -380,10 +528,29 @@ function addDynamicCountdownScore(items: RiskItem[], plan: SelectorPlan): void {
 function addAdSdkOverlayScore(
   items: RiskItem[],
   clickNodes: NormalizedSnapshotNode[],
-  action?: string,
+  action: string | undefined,
+  isClickPosition: boolean,
+  evaluatedPointTargets: NormalizedSnapshotNode[],
+  anchorNode: NormalizedSnapshotNode | null,
+  snapshot: ParsedGkdSnapshot,
 ): void {
   // 滑动划走不会打开广告详情，豁免遮罩/热区的点击误触重罚。
   if (action === "swipe") return;
+  if (isClickPosition) {
+    const hasPointOverlay = evaluatedPointTargets.some(
+      (node) =>
+        !isLargeSelfAnchor(snapshot, node, anchorNode) &&
+        isAdSdkOverlayTarget(node),
+    );
+    if (hasPointOverlay) {
+      items.push({
+        label: "落点广告遮罩热区",
+        value: -90,
+        reason: "偏移落点命中广告 SDK 遮罩/热区，可能打开广告详情",
+      });
+    }
+    return;
+  }
   if (!clickNodes.some((node) => isAdSdkOverlayTarget(node))) return;
 
   items.push({
@@ -414,13 +581,33 @@ function addAdContextScore(
   items: RiskItem[],
   snapshot: ParsedGkdSnapshot,
   clickNodes: NormalizedSnapshotNode[],
-  action?: string,
+  action: string | undefined,
+  isClickPosition: boolean,
+  evaluatedPointTargets: NormalizedSnapshotNode[],
+  anchorNode: NormalizedSnapshotNode | null,
 ): void {
   const target = clickNodes[0] ?? null;
   if (!target) return;
 
-  // 滑动规则豁免大广告热区 -90 重罚（划走不等于点进广告）。
-  if (action !== "swipe" && clickNodes.some((node) => isLargeAdHotArea(snapshot, node))) {
+  if (isClickPosition) {
+    const hasPointHotArea = evaluatedPointTargets.some(
+      (node) =>
+        !isLargeSelfAnchor(snapshot, node, anchorNode) &&
+        isLargeAdHotArea(snapshot, node),
+    );
+    if (hasPointHotArea) {
+      items.push({
+        label: "落点广告热区",
+        value: -90,
+        reason: "偏移落点命中广告热区或整屏广告容器",
+      });
+      return;
+    }
+  } else if (
+    action !== "swipe" &&
+    clickNodes.some((node) => isLargeAdHotArea(snapshot, node))
+  ) {
+    // 滑动规则豁免大广告热区 -90 重罚（划走不等于点进广告）。
     items.push({
       label: "广告热区",
       value: -90,
@@ -446,7 +633,9 @@ function addParentRiskScore(
   snapshot: ParsedGkdSnapshot,
   plan: SelectorPlan,
   validation: SelectorValidation,
+  isClickPosition: boolean,
 ): void {
+  if (isClickPosition) return;
   if (plan.kind !== "parentChild" || plan.clickTarget !== "parent") return;
 
   const parent = validation.clickNodes[0];
@@ -509,6 +698,93 @@ function addSwipeGuardrailScore(
       reason: warning.reason,
     });
   }
+}
+
+function addPositionGuardrailScore(
+  items: RiskItem[],
+  positionReport: PositionGuardrailReport | null,
+): void {
+  if (!positionReport) return;
+  for (let i = 0; i < positionReport.hardErrors.length; i += 1) {
+    items.push({
+      label: "偏移坐标错误",
+      value: -50,
+      reason: positionReport.hardErrors[i],
+    });
+  }
+  for (let i = 0; i < positionReport.softWarnings.length; i += 1) {
+    const warning = positionReport.softWarnings[i];
+    items.push({
+      label: warning.label,
+      value: warning.penalty,
+      reason: warning.reason,
+    });
+  }
+}
+
+function collectEvaluatedClickPointTargets(
+  snapshot: ParsedGkdSnapshot,
+  positionReport: PositionGuardrailReport | null,
+  anchorNode: NormalizedSnapshotNode | null,
+): NormalizedSnapshotNode[] {
+  if (
+    !positionReport ||
+    !positionReport.evaluation ||
+    !positionReport.evaluation.inBounds
+  ) {
+    return [];
+  }
+  const targetPoint = {
+    x: Math.round(positionReport.evaluation.x),
+    y: Math.round(positionReport.evaluation.y),
+  };
+  const pick = pickNodeAtPoint(snapshot, targetPoint);
+  if (!pick) return [];
+  const targets: NormalizedSnapshotNode[] = [pick.pickedNode];
+  const screenArea = snapshot.screenWidth * snapshot.screenHeight;
+  if (
+    pick.clickableAncestor &&
+    pick.clickableAncestor.id !== pick.pickedNode.id &&
+    (!anchorNode || pick.clickableAncestor.id !== anchorNode.id) &&
+    screenArea > 0 &&
+    nodeArea(pick.clickableAncestor.attr) / screenArea <= 0.25
+  ) {
+    targets.push(pick.clickableAncestor);
+  }
+  return targets;
+}
+
+function isLargeSelfAnchor(
+  snapshot: ParsedGkdSnapshot,
+  node: NormalizedSnapshotNode,
+  anchorNode: NormalizedSnapshotNode | null,
+): boolean {
+  if (!anchorNode || node.id !== anchorNode.id) return false;
+  const screenArea = snapshot.screenWidth * snapshot.screenHeight;
+  return screenArea > 0 && nodeArea(node.attr) / screenArea > 0.35;
+}
+
+function planHasSemanticFeature(plan: SelectorPlan): boolean {
+  return getPlanSelectors(plan).some((selector) =>
+    selector.conditions.some(
+      (condition) =>
+        condition.attr === "id" ||
+        condition.attr === "vid" ||
+        condition.attr === "text" ||
+        condition.attr === "desc",
+    ),
+  );
+}
+
+function ruleSelectorsHaveSemanticFeature(rule: RuleDraft): boolean {
+  const selectors: string[] = [];
+  if (Array.isArray(rule.matches)) {
+    for (let i = 0; i < rule.matches.length; i += 1) selectors.push(rule.matches[i]);
+  }
+  if (Array.isArray(rule.anyMatches)) {
+    for (let i = 0; i < rule.anyMatches.length; i += 1) selectors.push(rule.anyMatches[i]);
+  }
+  return selectors.some((sel) => SEMANTIC_RULE_SELECTOR_RE.test(sel));
 }
 
 function hasContext(plan: SelectorPlan): boolean {

@@ -1,6 +1,7 @@
 import type { ParsedGkdSnapshot } from "../types/gkdSnapshot";
 import type { AppRuleDraft, SelectorValidation } from "../types/ruleDraft";
 import { RULE_ACTION_NAMES } from "../data/ruleSettings";
+import { formatPositionSummary } from "./clickPosition";
 import { formatSwipeSummary } from "./swipeGuardrails";
 
 type PreviewGroup = AppRuleDraft["groups"][number];
@@ -14,6 +15,11 @@ interface RuleEntry {
 function isSwipeEntry(entry: RuleEntry): boolean {
   const effective = { ...entry.group, ...entry.rule };
   return effective.action === "swipe" || Boolean(effective.swipeArg);
+}
+
+function isPositionEntry(entry: RuleEntry): boolean {
+  if (isSwipeEntry(entry)) return false;
+  return Boolean(entry.rule.position ?? entry.group.position);
 }
 
 export function describeRulePreview(
@@ -30,15 +36,22 @@ export function describeRulePreview(
   const allSwipe = hasRules && ruleEntries.every(isSwipeEntry);
   const primarySwipe = hasRules && isSwipeEntry(ruleEntries[0]);
   const swipeMode = allSwipe || primarySwipe;
+  const anyPosition = hasRules && ruleEntries.some(isPositionEntry);
+  const allPosition = hasRules && ruleEntries.every(isPositionEntry);
+  const primaryPosition = hasRules && isPositionEntry(ruleEntries[0]);
+  const positionMode = !swipeMode && (allPosition || primaryPosition);
 
   const summaries = app.groups.flatMap((group) => group.rules.map((rule) => {
     const effective = { ...group, ...rule };
     const isSwipe = effective.action === "swipe" || Boolean(effective.swipeArg);
+    const effectivePosition = !isSwipe ? (rule.position ?? group.position) : undefined;
     const actionText = isSwipe
       ? effective.swipeArg
         ? `滑动（${formatSwipeSummary(effective.swipeArg, snapshot, validation.clickNodes[0])}）`
         : "滑动"
-      : RULE_ACTION_NAMES[effective.action ?? "click"] ?? `动作：${effective.action}`;
+      : effectivePosition
+        ? `偏移点击（${formatPositionSummary(effectivePosition, snapshot, validation.clickNodes[0])}）`
+        : RULE_ACTION_NAMES[effective.action ?? "click"] ?? `动作：${effective.action}`;
     const parts = [actionText];
     const activities = typeof effective.activityIds === "string"
       ? [effective.activityIds] : effective.activityIds ?? [];
@@ -70,6 +83,9 @@ export function describeRulePreview(
   if (anySwipe) {
     unknowns.add("滑动惯性、边缘手势拦截与切页效果需真机测试确认。");
   }
+  if (anyPosition) {
+    unknowns.add("建议开启 GKD「轨迹提示」，真机核对点击红点是否落在关闭按钮上。");
+  }
 
   const stamp = typeof snapshot.id === "number" && snapshot.id > 1e11
     ? new Date(snapshot.id).toLocaleString("zh-CN") : `#${snapshot.id}（采集时间未知）`;
@@ -81,15 +97,19 @@ export function describeRulePreview(
       : validation.status === "unsatisfied" ? "当前快照不满足规则条件"
       : swipeMode
         ? `当前快照命中 ${validation.hitCount} 个触发节点`
-        : `当前快照命中 ${validation.hitCount} 个点击目标`,
+        : positionMode
+          ? `当前快照命中 ${validation.hitCount} 个锚点节点`
+          : `当前快照命中 ${validation.hitCount} 个点击目标`,
     diagnostics: validation.diagnostics ?? [],
     targetLabel: validation.clickNodes.length
-      ? `${swipeMode ? "触发节点" : "当前目标"}：${[...new Set(validation.clickNodes.slice(0, 3).map((node) =>
+      ? `${swipeMode ? "触发节点" : positionMode ? "锚点节点" : "当前目标"}：${[...new Set(validation.clickNodes.slice(0, 3).map((node) =>
         node.attr.text || node.attr.desc || node.attr.vid || node.attr.id || `节点 #${node.id}`,
       ))].join("、")}${validation.clickNodes.length > 3 ? "等" : ""}`
       : swipeMode
         ? "当前没有已确认的触发节点"
-        : "当前没有已确认的点击目标",
+        : positionMode
+          ? "当前没有已确认的锚点节点"
+          : "当前没有已确认的点击目标",
     summaries,
     unknowns: [...unknowns],
   };

@@ -1,10 +1,11 @@
 import type { ParsedGkdSnapshot } from "../types/gkdSnapshot";
 import type { AppRuleDraft, RuleDraft, SelectorValidation } from "../types/ruleDraft";
+import { evaluatePositionGuardrails } from "./clickPosition";
 import {
   validateAiCandidateAgainstSnapshot,
   validateAppRuleAgainstSnapshot,
 } from "./selectorMatcher";
-import { evaluateGkdSwipeArg } from "./swipeExpression";
+import { evaluateGkdPosition, evaluateGkdSwipeArg } from "./swipeExpression";
 import { buildCoordinateEnv } from "./swipeGuardrails";
 
 export type MultiSnapshotExpectation = "positive" | "negative";
@@ -124,9 +125,18 @@ export function evaluateMultiSnapshotSample({
     sample.expectation === "positive"
       ? findSwipeTrajectoryFailure(app, snapshot, ruleValidations)
       : null;
+  const positionCheck =
+    !swipeFailure && sample.expectation === "positive"
+      ? findClickPositionFailure(app, snapshot, ruleValidations)
+      : null;
   if (swipeFailure) {
     verdict = "fail";
     message = swipeFailure;
+  } else if (positionCheck?.failure) {
+    verdict = "fail";
+    message = positionCheck.failure;
+  } else if (positionCheck?.softWarning && verdict === "pass") {
+    message = `${message} ${positionCheck.softWarning}`;
   }
   return {
     sample,
@@ -208,6 +218,73 @@ function findSwipeTrajectoryFailure(
     }
   }
   return null;
+}
+
+interface ClickPositionValidationCheck {
+  failure: string | null;
+  softWarning: string | null;
+}
+
+/**
+ * 正例快照命中点击偏移锚点节点后，按当前快照分辨率与命中锚点边界求值规则级 position：
+ * - 求值失败（除零/非有限/语法错）或超出屏幕物理边界时判 fail 并给出清晰坐标与屏幕尺寸提示；
+ * - 未出屏但落点命中危险 CTA 或广告热区控件时返回漂移软警示说明。
+ */
+function findClickPositionFailure(
+  app: AppRuleDraft,
+  snapshot: ParsedGkdSnapshot,
+  ruleValidations: SelectorValidation[],
+): ClickPositionValidationCheck {
+  const contexts: Array<{ group: AppRuleDraft["groups"][number]; rule: RuleDraft }> = [];
+  app.groups.forEach((group) => {
+    group.rules.forEach((rule) => contexts.push({ group, rule }));
+  });
+  if (contexts.length !== ruleValidations.length) {
+    return { failure: null, softWarning: null };
+  }
+
+  let softWarning: string | null = null;
+
+  for (let i = 0; i < ruleValidations.length; i += 1) {
+    const result = ruleValidations[i];
+    if (result.status !== "satisfied" || result.clickNodes.length === 0) continue;
+    const context = contexts[i];
+    if (context.rule.action === "swipe" || context.rule.swipeArg) continue;
+    const position = context.rule.position;
+    if (!position) continue;
+
+    const anchorNode = result.clickNodes[0];
+    const env = buildCoordinateEnv(snapshot, anchorNode);
+    const evaluation = evaluateGkdPosition(position, env);
+    if (!evaluation.ok) {
+      return {
+        failure: `锚点节点命中，但点击偏移坐标在当前快照分辨率下求值失败（${evaluation.error}）`,
+        softWarning: null,
+      };
+    }
+    if (!evaluation.inBounds) {
+      return {
+        failure: `锚点节点命中，但点击偏移落点越界（落点 ${Math.round(evaluation.x)},${Math.round(evaluation.y)} 超出屏幕 ${snapshot.screenWidth}×${snapshot.screenHeight}）`,
+        softWarning: null,
+      };
+    }
+
+    const report = evaluatePositionGuardrails({
+      position,
+      snapshot,
+      anchorNode,
+      rule: context.rule,
+      group: context.group,
+    });
+    const ctaWarning = report.softWarnings.find(
+      (warning) => warning.code === "dangerous-cta-at-point",
+    );
+    if (ctaWarning && !softWarning) {
+      softWarning = `跨分辨率漂移警示：${ctaWarning.reason}`;
+    }
+  }
+
+  return { failure: null, softWarning };
 }
 
 function classifyVerdict(

@@ -85,4 +85,32 @@ describe("rule preview shown before device testing", () => {
     expect(preview.status).toBe("当前快照命中 1 个触发节点");
     expect(preview.unknowns.join(" ")).toContain("滑动惯性");
   });
+
+  it("describes a click-position rule with anchor-node wording, 偏移点击 summary, and GKD 轨迹提示 reminder", () => {
+    const app: AppRuleDraft = {
+      id: "com.demo",
+      name: "Demo",
+      groups: [{
+        key: 0,
+        name: "弹窗关闭",
+        actionCd: 1200,
+        rules: [{
+          key: 0,
+          matches: ['@ViewGroup[visibleToUser=true] > [text="限时邀1位好友立得"]'],
+          action: "clickCenter",
+          position: { right: "-width * 0.0557", top: "-height * 0.0569" },
+        }],
+      }],
+    };
+    const preview = describeRulePreview(app, snapshot, {
+      hitCount: 1,
+      clickNodes: [],
+      supportNodes: [],
+    });
+    expect(preview.summaries[0]).toContain("偏移点击（按节点 · 右外 5.6%, 上外 5.7%）");
+    expect(preview.status).toBe("当前快照命中 1 个锚点节点");
+    expect(preview.targetLabel).toBe("当前没有已确认的锚点节点");
+    expect(preview.unknowns.join(" ")).toContain("轨迹提示");
+    expect(preview.unknowns.join(" ")).toContain("红点");
+  });
 });

@@ -14,6 +14,11 @@ import type {
   SelectorPlan,
   SelectorValidation,
 } from "../types/ruleDraft";
+import {
+  evaluatePositionGuardrails,
+  isClickPositionEnabled,
+  resolvePositionDraft,
+} from "./clickPosition";
 import { isDynamicActivityId, isDynamicCountdownText } from "./countdownText";
 import { parseActivityIdsSetting } from "./customScenario";
 import { findSafeClickableAncestor } from "./visualTarget";
@@ -139,8 +144,9 @@ export function buildActionPlan(input: {
   };
 
   const isSwipeMode = ruleSettings.action === "swipe";
+  const isPositionMode = isClickPositionEnabled(ruleSettings);
 
-  if (!isSwipeMode) {
+  if (!isSwipeMode && !isPositionMode) {
     if (hasWebOrAdContext || planCrossesLayer) {
       actionPlan.action = "clickCenter";
       actionPlan.matchRoot = true;
@@ -160,6 +166,13 @@ export function buildActionPlan(input: {
 
     if (!targetNode.attr.clickable && hasSafeClickableAncestor(snapshot, targetNode)) {
       actionPlan.rankAdjustment -= 12;
+    }
+  } else if (isPositionMode) {
+    if (hasWebOrAdContext || planCrossesLayer) {
+      actionPlan.matchRoot = true;
+      if (hasWebOrAdContext) {
+        actionPlan.fastQuery = false;
+      }
     }
   }
 
@@ -234,11 +247,61 @@ export function buildActionPlan(input: {
     );
   }
 
-  if (!isSwipeMode && isDangerousActionNode(targetNode)) {
+  if (!isSwipeMode && !isPositionMode && isDangerousActionNode(targetNode)) {
     actionPlan.rankAdjustment -= 60;
     actionPlan.riskNotes.push(
       "点击目标疑似下载、打开、详情或广告热区，禁止作为首选动作目标。",
     );
+  }
+
+  if (isPositionMode) {
+    const resolved = resolvePositionDraft(ruleSettings.positionDraft);
+    if (resolved.ok) {
+      actionPlan.action =
+        actionPlan.action === "longClickCenter"
+          ? "longClickCenter"
+          : "clickCenter";
+      actionPlan.position = resolved.position;
+      const report = evaluatePositionGuardrails({
+        position: resolved.position,
+        snapshot,
+        anchorNode: targetNode,
+        rule: {
+          action: actionPlan.action,
+          matches: serializePlan(plan),
+          activityIds: actionPlan.activityIds ?? configuredActivityValue,
+          matchTime: actionPlan.matchTime,
+          actionMaximum: actionPlan.actionMaximum,
+          actionCd: actionPlan.actionCd,
+        },
+      });
+      if (
+        report.softWarnings.some(
+          (warning) => warning.code === "dangerous-cta-at-point",
+        )
+      ) {
+        actionPlan.rankAdjustment -= 60;
+        actionPlan.riskNotes.push(
+          "偏移落点疑似下载、打开、详情或广告热区，请调整落点避开危险控件。",
+        );
+      }
+      for (let i = 0; i < report.hardErrors.length; i += 1) {
+        actionPlan.riskNotes.push(`偏移硬阻断：${report.hardErrors[i]}`);
+      }
+      for (let i = 0; i < report.softWarnings.length; i += 1) {
+        const warning = report.softWarnings[i];
+        actionPlan.riskNotes.push(`偏移风险：${warning.label}（${warning.reason}）`);
+      }
+    } else {
+      const firstError = Object.keys(resolved.errors)
+        .sort()
+        .map((key) => `${key}：${resolved.errors[key]}`)
+        .join("；");
+      actionPlan.riskNotes.push(
+        `点击偏移草稿尚不完整，暂不生成 position：${firstError}`,
+      );
+    }
+    actionPlan.debugAdvice = buildClickPositionDebugAdvice();
   }
 
   if (isSwipeMode) {
@@ -277,6 +340,14 @@ export function buildActionPlan(input: {
   }
 
   return actionPlan;
+}
+
+function buildClickPositionDebugAdvice(): string[] {
+  return [
+    "偏移没点中目标：到 GKD 设置开启「轨迹提示」，核对真机点击红点是否落在关闭按钮上。",
+    "换机型点偏了：优先选弹窗卡片或紧邻文案作锚点（按节点偏移），避免裸全屏容器或写死像素。",
+    "点掉后误穿透底层：给选择器补 [visibleToUser=true]，并设置 actionMaximum=1 或 actionCd>=800ms。",
+  ];
 }
 
 function buildSwipeDebugAdvice(): string[] {
@@ -342,14 +413,26 @@ export function applyActionPlanToRule(
     actionPlan.fastQuery === false
       ? undefined
       : actionPlan.fastQuery ?? rule.fastQuery;
-  const finalAction = actionPlan.action ?? rule.action;
+  const resolvedAction =
+    actionPlan.position !== undefined &&
+    rule.action === "longClickCenter" &&
+    actionPlan.action === "clickCenter"
+      ? "longClickCenter"
+      : actionPlan.action;
+  const finalAction = resolvedAction ?? rule.action;
   const nextSwipeArg =
     finalAction === "swipe" ? actionPlan.swipeArg ?? rule.swipeArg : undefined;
+  const nextPosition =
+    finalAction === "swipe"
+      ? undefined
+      : actionPlan.position !== undefined
+        ? actionPlan.position
+        : rule.position;
   return removeUndefined({
     ...rule,
     fastQuery: nextFastQuery,
     activityIds: actionPlan.activityIds ?? rule.activityIds,
-    action: actionPlan.action,
+    action: resolvedAction,
     actionDelay: actionPlan.actionDelay,
     matchTime: actionPlan.matchTime,
     actionMaximum: actionPlan.actionMaximum,
@@ -358,7 +441,7 @@ export function applyActionPlanToRule(
     matchRoot: actionPlan.matchRoot,
     resetMatch: actionPlan.resetMatch,
     swipeArg: nextSwipeArg,
-    position: finalAction === "swipe" ? undefined : rule.position,
+    position: nextPosition,
   });
 }
 

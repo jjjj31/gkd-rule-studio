@@ -1,0 +1,319 @@
+{
+  "schemaVersion": 1,
+  "operation": "click-position-local-candidates",
+  "snapshot": {
+    "id": 802,
+    "appId": "com.demo.modal",
+    "activityId": "com.demo.modal.TaskCenterActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.modal",
+      "name": "Demo Modal"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 1,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.view.ViewGroup",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 2,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.view.ViewGroup",
+          "clickable": false,
+          "visibleToUser": true,
+          "left": 140,
+          "top": 660,
+          "right": 940,
+          "bottom": 1640,
+          "width": 800,
+          "height": 980,
+          "childCount": 2,
+          "index": 0,
+          "depth": 2
+        }
+      },
+      {
+        "id": 3,
+        "pid": 2,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "限时邀1位好友立得",
+          "clickable": false,
+          "visibleToUser": true,
+          "left": 240,
+          "top": 760,
+          "right": 840,
+          "bottom": 840,
+          "width": 600,
+          "height": 80,
+          "childCount": 0,
+          "index": 0,
+          "depth": 3
+        }
+      },
+      {
+        "id": 4,
+        "pid": 2,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "立即下载",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 240,
+          "top": 1380,
+          "right": 840,
+          "bottom": 1520,
+          "width": 600,
+          "height": 140,
+          "childCount": 0,
+          "index": 1,
+          "depth": 3
+        }
+      },
+      {
+        "id": 5,
+        "pid": 1,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "name": "android.view.View",
+          "id": "com.demo.modal:id/ad_click_area",
+          "vid": "ad_click_area",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 200,
+          "top": 1900,
+          "right": 880,
+          "bottom": 2120,
+          "width": 680,
+          "height": 220,
+          "childCount": 0,
+          "index": 1,
+          "depth": 2
+        }
+      }
+    ]
+  },
+  "candidateCases": [
+    {
+      "id": "kuaishou-modal-card-top-right-outside-x",
+      "anchorNodeId": 2,
+      "topCandidateCount": 3,
+      "ruleSettings": {
+        "groupName": "弹窗广告",
+        "activityIds": "com.demo.modal.TaskCenterActivity",
+        "matchTime": 10000,
+        "actionMaximum": 1,
+        "actionCd": 1200,
+        "resetMatch": "activity",
+        "positionDraft": {
+          "enabled": true,
+          "anchor": "node",
+          "position": {
+            "right": "-width * 0.0563",
+            "top": "-height * 0.0571"
+          }
+        }
+      }
+    },
+    {
+      "id": "bare-fullscreen-container-anchor",
+      "snapshot": {
+        "id": 803,
+        "appId": "com.demo.canvas",
+        "activityId": "com.demo.canvas.AdOverlayActivity",
+        "screenWidth": 1080,
+        "screenHeight": 2400,
+        "isLandscape": false,
+        "appInfo": {
+          "id": "com.demo.canvas",
+          "name": "Demo Canvas"
+        },
+        "nodes": [
+          {
+            "id": 0,
+            "pid": -1,
+            "idQf": false,
+            "textQf": false,
+            "attr": {
+              "name": "android.widget.FrameLayout",
+              "visibleToUser": true,
+              "left": 0,
+              "top": 0,
+              "right": 1080,
+              "bottom": 2400,
+              "width": 1080,
+              "height": 2400,
+              "childCount": 1,
+              "index": 0,
+              "depth": 0
+            }
+          },
+          {
+            "id": 1,
+            "pid": 0,
+            "idQf": false,
+            "textQf": false,
+            "attr": {
+              "name": "android.view.ViewGroup",
+              "clickable": false,
+              "visibleToUser": true,
+              "left": 0,
+              "top": 0,
+              "right": 1080,
+              "bottom": 2400,
+              "width": 1080,
+              "height": 2400,
+              "childCount": 0,
+              "index": 0,
+              "depth": 1
+            }
+          }
+        ]
+      },
+      "anchorNodeId": 1,
+      "topCandidateCount": 3,
+      "ruleSettings": {
+        "groupName": "弹窗广告",
+        "activityIds": "com.demo.canvas.AdOverlayActivity",
+        "matchTime": 10000,
+        "actionMaximum": 1,
+        "actionCd": 1200,
+        "resetMatch": "activity",
+        "positionDraft": {
+          "enabled": true,
+          "anchor": "node",
+          "position": {
+            "right": "width * 0.088",
+            "top": "width * 0.5593"
+          }
+        }
+      }
+    },
+    {
+      "id": "offset-lands-on-dangerous-cta",
+      "anchorNodeId": 2,
+      "topCandidateCount": 3,
+      "ruleSettings": {
+        "groupName": "弹窗广告",
+        "activityIds": "com.demo.modal.TaskCenterActivity",
+        "matchTime": 10000,
+        "actionMaximum": 1,
+        "actionCd": 1200,
+        "resetMatch": "activity",
+        "positionDraft": {
+          "enabled": true,
+          "anchor": "node",
+          "position": {
+            "left": "width * 0.5",
+            "bottom": "height * 0.1939"
+          }
+        }
+      }
+    }
+  ],
+  "reapplyCases": [
+    {
+      "id": "reapply-to-dangerous-cta",
+      "baseCaseId": "kuaishou-modal-card-top-right-outside-x",
+      "nextPositionDraft": {
+        "enabled": true,
+        "anchor": "node",
+        "position": {
+          "left": "width * 0.5",
+          "bottom": "height * 0.1939"
+        }
+      }
+    },
+    {
+      "id": "reapply-to-screen-ratio",
+      "baseCaseId": "kuaishou-modal-card-top-right-outside-x",
+      "nextPositionDraft": {
+        "enabled": true,
+        "anchor": "screen",
+        "position": {
+          "x": "screenWidth * 0.912",
+          "y": "screenHeight * 0.2517"
+        }
+      }
+    },
+    {
+      "id": "reapply-to-invalid-draft",
+      "baseCaseId": "kuaishou-modal-card-top-right-outside-x",
+      "nextPositionDraft": {
+        "enabled": true,
+        "anchor": "node",
+        "position": {
+          "left": "width * 0.5"
+        }
+      }
+    }
+  ],
+  "selectionOptionCases": [
+    {
+      "id": "point-on-modal-title-default-vs-offset",
+      "point": {
+        "x": 400,
+        "y": 800
+      }
+    }
+  ],
+  "customScenarioCases": [
+    {
+      "id": "custom-scenario-with-node-position-draft",
+      "fallbackName": "弹窗偏移",
+      "input": "{\n  name: '快手弹窗外偏移',\n  groupName: '弹窗广告',\n  activityIds: 'current',\n  matchTime: 10000,\n  actionMaximum: 1,\n  actionCd: 1200,\n  resetMatch: 'activity',\n  positionDraft: {\n    enabled: true,\n    anchor: 'node',\n    position: { right: '-width * 0.0563', top: '-height * 0.0571' },\n  },\n}",
+      "resolveActivityId": "com.demo.modal.TaskCenterActivity"
+    },
+    {
+      "id": "custom-scenario-with-disabled-position-draft",
+      "fallbackName": "暂存偏移",
+      "input": "{\n  name: '关闭态偏移草稿',\n  activityIds: 'empty',\n  positionDraft: {\n    enabled: false,\n    anchor: 'screen',\n    position: { x: 'screenWidth * 0.912', y: 'screenHeight * 0.2517' },\n  },\n}",
+      "resolveActivityId": "com.demo.modal.TaskCenterActivity"
+    }
+  ]
+}

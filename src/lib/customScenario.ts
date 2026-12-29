@@ -2,10 +2,13 @@
 import JSON5 from "json5";
 import type { ParsedGkdSnapshot } from "../types/gkdSnapshot";
 import type {
+  ClickPositionAnchor,
+  ClickPositionDraftConfig,
   GkdPosition,
   RuleSettings,
   SwipeDraftConfig,
 } from "../types/ruleDraft";
+import { detectPositionAnchor, resolvePositionDraft } from "./clickPosition";
 import { isDynamicActivityId } from "./countdownText";
 import { readMirroredPref, writeMirroredPref } from "./nativePrefs";
 import { detectSwipeAnchor } from "./swipeExpression";
@@ -30,6 +33,8 @@ interface CustomScenarioPayload {
   resetMatch?: unknown;
   action?: unknown;
   swipeArg?: unknown;
+  positionDraft?: unknown;
+  position?: unknown;
   actionDelay?: unknown;
   forcedTime?: unknown;
   matchRoot?: unknown;
@@ -145,6 +150,18 @@ export function parseCustomScenario(
   }
 
   const swipeDraft = normalizeSwipeDraftFromPayload(payload.swipeArg);
+  const positionDraft = normalizePositionDraftFromPayload(
+    payload.positionDraft,
+    payload.position,
+  );
+  const rawAction = normalizeAction(payload.action);
+  const resolvedAction = swipeDraft
+    ? "swipe"
+    : positionDraft?.enabled
+      ? rawAction === "longClickCenter"
+        ? "longClickCenter"
+        : "clickCenter"
+      : rawAction;
 
   return {
     id: `custom-${Date.now()}`,
@@ -159,11 +176,12 @@ export function parseCustomScenario(
       actionMaximum: readOptionalNumber(payload.actionMaximum),
       actionCd: readOptionalNumber(payload.actionCd),
       resetMatch: normalizeResetMatch(payload.resetMatch),
-      action: swipeDraft ? "swipe" : normalizeAction(payload.action),
+      action: resolvedAction,
       actionDelay: readOptionalNumber(payload.actionDelay),
       forcedTime: readOptionalNumber(payload.forcedTime),
       matchRoot: readOptionalBoolean(payload.matchRoot),
       ...(swipeDraft ? { swipeDraft } : {}),
+      ...(positionDraft ? { positionDraft } : {}),
     },
   };
 }
@@ -257,6 +275,47 @@ function normalizeSwipeDraftFromPayload(value: unknown): SwipeDraftConfig | null
     start: resolved.swipeArg.start,
     end: resolvedEnd,
     duration: resolved.swipeArg.duration,
+  };
+}
+
+/**
+ * 把自定义场景中的 positionDraft（或简写 position）归一化为合法的点击偏移草稿；
+ * 非法或不完整时返回 null，缺省时返回 null 以保持既有场景契约完全兼容。
+ */
+function normalizePositionDraftFromPayload(
+  rawDraft: unknown,
+  rawPosition: unknown,
+): ClickPositionDraftConfig | null {
+  const fromDraft = isPlainRecord(rawDraft);
+  const rawPos = fromDraft ? rawDraft.position : rawPosition;
+  const coerced = coercePosition(rawPos);
+  if (!coerced) return null;
+
+  const resolved = resolvePositionDraft({
+    enabled: true,
+    anchor: "custom",
+    position: coerced,
+  });
+  if (!resolved.ok) return null;
+
+  const enabled = fromDraft
+    ? readOptionalBoolean(rawDraft.enabled) ?? true
+    : true;
+  const detectedAnchor = detectPositionAnchor(resolved.position);
+  const explicitAnchor =
+    fromDraft &&
+    (rawDraft.anchor === "node" ||
+      rawDraft.anchor === "screen" ||
+      rawDraft.anchor === "custom")
+      ? (rawDraft.anchor as ClickPositionAnchor)
+      : null;
+  const anchor: ClickPositionAnchor =
+    explicitAnchor === "custom" ? "custom" : detectedAnchor;
+
+  return {
+    enabled,
+    anchor,
+    position: resolved.position,
   };
 }
 

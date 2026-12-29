@@ -11,6 +11,8 @@ import com.gkdrulebuilder.android.domain.core.pickExistingNode
 
 private const val SAME_REGION_OFF_TARGET_PENALTY = 30
 private const val STRONG_TARGET_BASE_SCORE = 70
+private const val POSITION_DANGEROUS_POINT_NOTE =
+    "偏移落点疑似下载、打开、详情或广告热区，请调整落点避开危险控件。"
 
 private val STRATEGY_STABILITY_TIER = mapOf(
     MvpStrategyName.STABLE_RESOURCE_SEMANTIC to 1,
@@ -23,6 +25,150 @@ private val STRATEGY_STABILITY_TIER = mapOf(
 
 private val SAFE_CLICKABLE_RESOURCE_PATTERN = Regex("""(skip|close|cancel)""")
 
+private fun isPositionRiskNote(note: String): Boolean =
+    note.startsWith("偏移硬阻断：") ||
+        note.startsWith("偏移风险：") ||
+        note.startsWith("点击偏移草稿尚不完整") ||
+        note == POSITION_DANGEROUS_POINT_NOTE
+
+/**
+ * 仅点击偏移草稿（坐标/基准）变化时，以 O(N) 轻量更新已有候选的规则级 position、
+ * action、风险说明与评分，避免重跑全树选择器生成。
+ */
+fun reapplyPositionDraftToCandidates(
+    candidates: List<SelectorCandidate>,
+    snapshot: NormalizedSnapshot,
+    ruleSettings: RuleSettings,
+): List<SelectorCandidate> {
+    if (!isClickPositionEnabled(ruleSettings) || candidates.isEmpty()) {
+        return candidates.toList()
+    }
+    val resolved = resolvePositionDraft(ruleSettings.positionDraft)
+    val configuredActivityIds = parseActivityIdsSetting(ruleSettings.activityIds)
+    val allowNoActivityIds = configuredActivityIds.isEmpty() &&
+        ruleSettings.matchTime != null &&
+        ruleSettings.matchTime <= 30000 &&
+        ruleSettings.actionMaximum == 1 &&
+        (ruleSettings.resetMatch == "app" || ruleSettings.resetMatch == "match")
+    val configuredActivityValue = StringOrList.from(configuredActivityIds)
+    val invalidDraftNote = if (resolved.ok) {
+        null
+    } else {
+        val details = resolved.errors.keys.sorted()
+            .joinToString("；") { key -> "$key：${resolved.errors[key]}" }
+        "点击偏移草稿尚不完整，暂不生成 position：$details"
+    }
+
+    return candidates.map { candidate ->
+        val hadDangerousPointPenalty = candidate.actionPlan.riskNotes.contains(
+            POSITION_DANGEROUS_POINT_NOTE,
+        )
+        val baseRankAdjustment =
+            candidate.actionPlan.rankAdjustment + if (hadDangerousPointPenalty) 60 else 0
+        val nextRiskNotes = candidate.actionPlan.riskNotes
+            .filterNot(::isPositionRiskNote)
+            .toMutableList()
+        var nextRankAdjustment = baseRankAdjustment
+
+        val preferredAction = if (
+            ruleSettings.action == "longClickCenter" ||
+            (
+                ruleSettings.action.isNullOrEmpty() &&
+                    (
+                        candidate.rule.action == "longClickCenter" ||
+                            candidate.actionPlan.action == "longClickCenter"
+                        )
+                )
+        ) {
+            "longClickCenter"
+        } else {
+            "clickCenter"
+        }
+
+        val nextActionPlan: RuleActionPlan
+        val nextRule: RuleDraft
+
+        if (resolved.ok && resolved.position != null) {
+            val anchorNode = candidate.validation.clickNodes.firstOrNull()
+            val effectiveActivityList =
+                (candidate.actionPlan.activityIds ?: candidate.rule.activityIds ?: configuredActivityValue)
+                    ?.asList()
+            val report = evaluatePositionGuardrails(
+                position = resolved.position,
+                snapshot = snapshot,
+                anchorNode = anchorNode,
+                rule = PositionRuleContext(
+                    action = preferredAction,
+                    activityIds = effectiveActivityList,
+                    matchTime = candidate.actionPlan.matchTime?.toLong(),
+                    actionMaximum = candidate.actionPlan.actionMaximum?.toLong(),
+                    actionCd = candidate.actionPlan.actionCd?.toLong(),
+                    matches = if (candidate.rule.matches.isNotEmpty()) {
+                        candidate.rule.matches
+                    } else {
+                        serializePlan(candidate.plan)
+                    },
+                ),
+            )
+            if (report.softWarnings.any { it.code == "dangerous-cta-at-point" }) {
+                nextRankAdjustment -= 60
+                nextRiskNotes.add(POSITION_DANGEROUS_POINT_NOTE)
+            }
+            for (err in report.hardErrors) {
+                nextRiskNotes.add("偏移硬阻断：$err")
+            }
+            for (warning in report.softWarnings) {
+                nextRiskNotes.add("偏移风险：${warning.label}（${warning.reason}）")
+            }
+            nextActionPlan = candidate.actionPlan.copy(
+                action = preferredAction,
+                swipeArg = null,
+                position = resolved.position,
+                rankAdjustment = nextRankAdjustment,
+                riskNotes = nextRiskNotes,
+            )
+            nextRule = candidate.rule.copy(
+                action = preferredAction,
+                swipeArg = null,
+                position = resolved.position,
+            )
+        } else {
+            if (invalidDraftNote != null) {
+                nextRiskNotes.add(invalidDraftNote)
+            }
+            val fallbackAction = ruleSettings.action?.takeIf { it.isNotEmpty() }
+            nextActionPlan = candidate.actionPlan.copy(
+                action = fallbackAction,
+                swipeArg = null,
+                position = null,
+                rankAdjustment = nextRankAdjustment,
+                riskNotes = nextRiskNotes,
+            )
+            nextRule = candidate.rule.copy(
+                action = fallbackAction,
+                swipeArg = null,
+                position = null,
+            )
+        }
+
+        val nextRisk = scoreCandidate(
+            baseScore = candidate.baseScore,
+            snapshot = snapshot,
+            plan = candidate.plan,
+            rule = nextRule,
+            validation = candidate.validation,
+            allowNoActivityIds = allowNoActivityIds,
+        )
+
+        candidate.copy(
+            actionPlan = nextActionPlan,
+            rule = nextRule,
+            risk = nextRisk,
+            riskNotes = nextRiskNotes,
+        )
+    }
+}
+
 fun generateRegionSelectorCandidates(
     snapshot: NormalizedSnapshot,
     ruleSettings: RuleSettings,
@@ -30,14 +176,16 @@ fun generateRegionSelectorCandidates(
     extraFeatureNodes: List<NormalizedSnapshotNode> = emptyList(),
 ): List<SelectorCandidate> {
     val isSwipeMode = ruleSettings.action == "swipe"
+    val isPositionMode = isClickPositionEnabled(ruleSettings)
+    val isAnchorLocked = isSwipeMode || isPositionMode
     val normalizedExtras = normalizeExtraFeatureNodes(pickResult, extraFeatureNodes)
     val visualTargetIds = buildVisualTargetIds(
         snapshot = snapshot,
         pickedNode = pickResult.pickedNode,
-        clickableAncestor = pickResult.clickableAncestor,
+        clickableAncestor = if (isPositionMode) null else pickResult.clickableAncestor,
     )
     val primary = generateForPick(snapshot, ruleSettings, pickResult)
-    val sameRegionNodes = findSameRegionNodes(snapshot, pickResult.pickedNode, isSwipeMode)
+    val sameRegionNodes = findSameRegionNodes(snapshot, pickResult.pickedNode, isAnchorLocked)
     val sameRegionCandidates = sameRegionNodes.flatMap { node ->
         val nodePick = pickExistingNode(snapshot, node)
         generateForPick(snapshot, ruleSettings, nodePick).map { candidate ->
@@ -56,7 +204,8 @@ fun generateRegionSelectorCandidates(
         visualTargetIds = visualTargetIds,
         pickedNodeId = pickResult.pickedNode.id,
         pickedIsWeak = !hasTargetSignal(pickResult.pickedNode),
-        isSwipeMode = isSwipeMode,
+        isAnchorLocked = isAnchorLocked,
+        isPositionMode = isPositionMode,
     )
     val finalCandidates = if (normalizedExtras.isNotEmpty()) {
         applyExtraFeaturesToCandidates(
@@ -80,6 +229,7 @@ fun resolveBestExtraFeatureSelectors(
     val featureSettings = ruleSettings.copy(
         action = "swipe",
         swipeDraft = null,
+        positionDraft = null,
     )
     val candidates = generateSelectorCandidates(
         GenerationContext(
@@ -276,7 +426,8 @@ private fun sortCandidates(
     visualTargetIds: Set<Int>,
     pickedNodeId: Int,
     pickedIsWeak: Boolean,
-    isSwipeMode: Boolean,
+    isAnchorLocked: Boolean,
+    isPositionMode: Boolean,
 ): List<SelectorCandidate> = candidates.sortedWith(
     Comparator { a, b ->
         val bRank = visualTargetRank(
@@ -285,7 +436,8 @@ private fun sortCandidates(
             visualTargetIds,
             pickedNodeId,
             pickedIsWeak,
-            isSwipeMode,
+            isAnchorLocked,
+            isPositionMode,
         )
         val aRank = visualTargetRank(
             snapshot,
@@ -293,7 +445,8 @@ private fun sortCandidates(
             visualTargetIds,
             pickedNodeId,
             pickedIsWeak,
-            isSwipeMode,
+            isAnchorLocked,
+            isPositionMode,
         )
         if (aRank != bRank) return@Comparator aRank - bRank
         val bTier = candidateStabilityTier(b)
@@ -305,7 +458,10 @@ private fun sortCandidates(
         if (b.risk.finalScore != a.risk.finalScore) {
             return@Comparator b.risk.finalScore - a.risk.finalScore
         }
-        b.baseScore - a.baseScore
+        if (b.baseScore != a.baseScore) {
+            return@Comparator b.baseScore - a.baseScore
+        }
+        b.risk.penaltyScore - a.risk.penaltyScore
     },
 )
 
@@ -350,7 +506,8 @@ private fun visualTargetRank(
     visualTargetIds: Set<Int>,
     pickedNodeId: Int,
     pickedIsWeak: Boolean,
-    isSwipeMode: Boolean,
+    isAnchorLocked: Boolean,
+    isPositionMode: Boolean,
 ): Int {
     val clickedIds = selectorClickIds(snapshot, candidate)
     if (clickedIds.isEmpty()) return 9
@@ -368,7 +525,7 @@ private fun visualTargetRank(
             node != null && isSafeClickableVisualTarget(snapshot, node)
         }
 
-    if (!isSwipeMode && hasSafeClickableInVisualTarget && inside && strong && unique) {
+    if (!isAnchorLocked && hasSafeClickableInVisualTarget && inside && strong && unique) {
         val clickedNode = snapshot.nodeById[clickedIds[0]]
         if (clickedNode != null && isSafeClickableVisualTarget(snapshot, clickedNode)) {
             return 0
@@ -376,7 +533,7 @@ private fun visualTargetRank(
         if (exact) return 1
     }
 
-    if (exact && strong && !pickedIsWeak) return 0
+    if (exact && strong && (!pickedIsWeak || isPositionMode)) return 0
     if (inside && strong) return if (unique) 1 else 2
     if (exact) return 3
     if (inside) return if (unique) 4 else 5

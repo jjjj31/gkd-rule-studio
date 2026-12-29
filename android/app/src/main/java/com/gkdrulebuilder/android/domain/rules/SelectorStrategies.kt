@@ -56,7 +56,7 @@ private const val OFF_TARGET_RANK_PENALTY = 25
 private const val NARROWING_MAX_TARGET_SELECTORS = 4
 private const val NARROWING_MAX_CONTEXTS = 6
 
-private val SWIPE_SKIPPED_STRATEGIES = setOf(
+private val ANCHOR_LOCKED_SKIPPED_STRATEGIES = setOf(
     MvpStrategyName.CLICKABLE_ANCESTOR_FALLBACK,
     MvpStrategyName.CLICK_PARENT_DIRECT_CHILD_TEXT,
     MvpStrategyName.CLICK_PARENT_BY_CHILD_ID_VID,
@@ -110,6 +110,8 @@ private val HIGH_COLLISION_GENERIC_RESOURCES = setOf(
 
 fun generateSelectorCandidates(context: GenerationContext): List<SelectorCandidate> {
     val isSwipeMode = context.ruleSettings.action == "swipe"
+    val isPositionMode = isClickPositionEnabled(context.ruleSettings)
+    val isAnchorLocked = isSwipeMode || isPositionMode
     val rawSeeds = buildList {
         addAll(stableResourceSemantic(context))
         addAll(exactVid(context))
@@ -130,10 +132,10 @@ fun generateSelectorCandidates(context: GenerationContext): List<SelectorCandida
         addAll(negativeActionVariantUnion(context))
     }
     val seeds = rawSeeds
-        .filter { !isSwipeMode || it.strategyName !in SWIPE_SKIPPED_STRATEGIES }
+        .filter { !isAnchorLocked || it.strategyName !in ANCHOR_LOCKED_SKIPPED_STRATEGIES }
         .map { seed ->
-            if (isSwipeMode) {
-                seed.copy(plan = ensureSwipeVisibleToUser(seed.plan))
+            if (isAnchorLocked) {
+                seed.copy(plan = ensureAnchorVisibleToUser(seed.plan))
             } else {
                 seed
             }
@@ -142,7 +144,7 @@ fun generateSelectorCandidates(context: GenerationContext): List<SelectorCandida
     val visualTargetIds = buildVisualTargetIds(
         snapshot = context.snapshot,
         pickedNode = context.pickedNode,
-        clickableAncestor = context.clickableAncestor,
+        clickableAncestor = if (isPositionMode) null else context.clickableAncestor,
     )
     val candidates = seeds
         .mapIndexed { index, seed ->
@@ -678,7 +680,13 @@ private fun clickableAncestorFallback(context: GenerationContext): List<Candidat
 private fun visibleNodeFallback(context: GenerationContext): List<CandidateSeed> {
     val node = context.pickedNode
     if (preferredTextualAttr(node) != null || childStableSelector(node) != null) return emptyList()
-    if (!node.attr.clickable && context.clickableAncestor != null) return emptyList()
+    if (
+        !node.attr.clickable &&
+        context.clickableAncestor != null &&
+        !isClickPositionEnabled(context.ruleSettings)
+    ) {
+        return emptyList()
+    }
     return listOf(
         CandidateSeed(
             strategyName = MvpStrategyName.VISIBLE_NODE_FALLBACK,
@@ -1418,7 +1426,7 @@ private fun addVisibleToUser(selector: SimpleSelector): SimpleSelector {
     )
 }
 
-private fun ensureSwipeVisibleToUser(plan: SelectorPlan): SelectorPlan = when (plan) {
+private fun ensureAnchorVisibleToUser(plan: SelectorPlan): SelectorPlan = when (plan) {
     is SelectorPlan.Simple -> plan.copy(selector = addVisibleToUser(plan.selector))
     is SelectorPlan.ParentChild -> if (plan.clickTarget == "parent") {
         plan.copy(parent = addVisibleToUser(plan.parent))
@@ -1429,7 +1437,11 @@ private fun ensureSwipeVisibleToUser(plan: SelectorPlan): SelectorPlan = when (p
     is SelectorPlan.Sibling -> plan.copy(target = addVisibleToUser(plan.target))
     is SelectorPlan.ContextSibling -> plan.copy(target = addVisibleToUser(plan.target))
     is SelectorPlan.MatchesChain -> plan.copy(target = addVisibleToUser(plan.target))
-    is SelectorPlan.AncestorDescendant -> plan.copy(descendant = addVisibleToUser(plan.descendant))
+    is SelectorPlan.AncestorDescendant -> if (plan.ancestor.at) {
+        plan.copy(ancestor = addVisibleToUser(plan.ancestor))
+    } else {
+        plan.copy(descendant = addVisibleToUser(plan.descendant))
+    }
 }
 
 private fun buildCandidate(

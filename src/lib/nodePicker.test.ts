@@ -99,6 +99,78 @@ describe("node selection options", () => {
     expect(options.map((option) => option.node.id)).toEqual([1]);
   });
 
+  it("includes large and fullscreen ancestor containers when includeFullscreenContainers is enabled", () => {
+    const snapshot = buildSnapshot([
+      node(
+        0,
+        -1,
+        attr({
+          name: "android.widget.FrameLayout",
+          left: 0,
+          top: 0,
+          right: 1080,
+          bottom: 1920,
+          childCount: 1,
+          depth: 0,
+        }),
+      ),
+      node(
+        1,
+        0,
+        attr({
+          name: "android.view.ViewGroup",
+          clickable: true,
+          left: 0,
+          top: 0,
+          right: 1080,
+          bottom: 1920,
+          childCount: 1,
+          depth: 1,
+        }),
+      ),
+      node(
+        2,
+        1,
+        attr({
+          name: "android.view.ViewGroup",
+          clickable: false,
+          left: 140,
+          top: 480,
+          right: 940,
+          bottom: 1400,
+          childCount: 1,
+          depth: 2,
+        }),
+      ),
+      node(
+        3,
+        2,
+        attr({
+          name: "android.widget.TextView",
+          text: "限时活动",
+          clickable: false,
+          left: 240,
+          top: 560,
+          right: 840,
+          bottom: 640,
+          depth: 3,
+        }),
+      ),
+    ]);
+
+    const pick = pickNodeAtPoint(snapshot, { x: 400, y: 600 });
+    expect(pick?.pickedNode.id).toBe(3);
+
+    // Default preserves existing behavior: whole-screen containers omitted
+    expect(getNodeSelectionOptions(snapshot, pick!).map((o) => o.node.id)).toEqual([3]);
+
+    // Click-position anchor picking allows selecting both the anonymous card (#2) and fullscreen containers (#1, #0)
+    const offsetOptions = getNodeSelectionOptions(snapshot, pick!, {
+      includeFullscreenContainers: true,
+    });
+    expect(offsetOptions.map((o) => o.node.id)).toEqual([3, 1, 2, 0]);
+  });
+
   it("shows a picked container as its own uncertain target without inventing a parent", () => {
     const snapshot = buildSnapshot([
       node(

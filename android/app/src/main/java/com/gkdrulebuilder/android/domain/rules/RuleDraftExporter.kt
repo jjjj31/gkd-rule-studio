@@ -113,7 +113,7 @@ private fun findWebViewActionCandidate(
     primary: SelectorCandidate,
     candidates: List<SelectorCandidate>,
 ): SelectorCandidate? {
-    if (primary.rule.action == "swipe") return primary
+    if (primary.rule.action == "swipe" || primary.rule.position != null) return primary
     if (primary.strategyName == MvpStrategyName.AD_CONTAINER_SKIP_FALLBACK) return null
     if (primary.strategyName != MvpStrategyName.STABLE_RESOURCE_SEMANTIC) return null
     return candidates.firstOrNull { candidate ->

@@ -126,8 +126,9 @@ fun buildActionPlan(
         debugAdvice = buildBaseDebugAdvice(),
     )
     val isSwipeMode = ruleSettings.action == "swipe"
+    val isPositionMode = isClickPositionEnabled(ruleSettings)
 
-    if (!isSwipeMode) {
+    if (!isSwipeMode && !isPositionMode) {
         if (hasWebOrAdContext || planCrossesLayer) {
             actionPlan = actionPlan.copy(
                 action = "clickCenter",
@@ -145,6 +146,13 @@ fun buildActionPlan(
 
         if (!targetNode.attr.clickable && hasSafeClickableAncestor(snapshot, targetNode)) {
             actionPlan = actionPlan.copy(rankAdjustment = actionPlan.rankAdjustment - 12)
+        }
+    } else if (isPositionMode) {
+        if (hasWebOrAdContext || planCrossesLayer) {
+            actionPlan = actionPlan.copy(
+                matchRoot = true,
+                fastQuery = if (hasWebOrAdContext) false else actionPlan.fastQuery,
+            )
         }
     }
 
@@ -217,10 +225,61 @@ fun buildActionPlan(
         )
     }
 
-    if (!isSwipeMode && isDangerousActionNode(targetNode)) {
+    if (!isSwipeMode && !isPositionMode && isDangerousActionNode(targetNode)) {
         actionPlan = actionPlan.copy(
             rankAdjustment = actionPlan.rankAdjustment - 60,
             riskNotes = actionPlan.riskNotes + "点击目标疑似下载、打开、详情或广告热区，禁止作为首选动作目标。",
+        )
+    }
+
+    if (isPositionMode) {
+        val resolved = resolvePositionDraft(ruleSettings.positionDraft)
+        val extraNotes = mutableListOf<String>()
+        var extraRankAdjustment = 0
+        if (resolved.ok && resolved.position != null) {
+            val resolvedAction = if (actionPlan.action == "longClickCenter") {
+                "longClickCenter"
+            } else {
+                "clickCenter"
+            }
+            actionPlan = actionPlan.copy(
+                action = resolvedAction,
+                position = resolved.position,
+            )
+            val effectiveActivityList =
+                (actionPlan.activityIds ?: configuredActivityValue)?.asList()
+            val report = evaluatePositionGuardrails(
+                position = resolved.position,
+                snapshot = snapshot,
+                anchorNode = targetNode,
+                rule = PositionRuleContext(
+                    action = resolvedAction,
+                    activityIds = effectiveActivityList,
+                    matchTime = actionPlan.matchTime?.toLong(),
+                    actionMaximum = actionPlan.actionMaximum?.toLong(),
+                    actionCd = actionPlan.actionCd?.toLong(),
+                    matches = serializePlan(plan),
+                ),
+            )
+            if (report.softWarnings.any { it.code == "dangerous-cta-at-point" }) {
+                extraRankAdjustment -= 60
+                extraNotes.add("偏移落点疑似下载、打开、详情或广告热区，请调整落点避开危险控件。")
+            }
+            for (err in report.hardErrors) {
+                extraNotes.add("偏移硬阻断：$err")
+            }
+            for (warning in report.softWarnings) {
+                extraNotes.add("偏移风险：${warning.label}（${warning.reason}）")
+            }
+        } else {
+            val firstError = resolved.errors.keys.sorted()
+                .joinToString("；") { key -> "$key：${resolved.errors[key]}" }
+            extraNotes.add("点击偏移草稿尚不完整，暂不生成 position：$firstError")
+        }
+        actionPlan = actionPlan.copy(
+            rankAdjustment = actionPlan.rankAdjustment + extraRankAdjustment,
+            riskNotes = actionPlan.riskNotes + extraNotes,
+            debugAdvice = buildClickPositionDebugAdvice(),
         )
     }
 
@@ -245,6 +304,12 @@ fun buildActionPlan(
 
     return actionPlan
 }
+
+private fun buildClickPositionDebugAdvice(): List<String> = listOf(
+    "偏移没点中目标：到 GKD 设置开启「轨迹提示」，核对真机点击红点是否落在关闭按钮上。",
+    "换机型点偏了：优先选弹窗卡片或紧邻文案作锚点（按节点偏移），避免裸全屏容器或写死像素。",
+    "点掉后误穿透底层：给选择器补 [visibleToUser=true]，并设置 actionMaximum=1 或 actionCd>=800ms。",
+)
 
 private fun buildSwipeDebugAdvice(): List<String> = listOf(
     "滑动没生效：到 GKD 设置开启「轨迹提示」，核对绿/橙落点与时长是否贴合触发节点。",
@@ -298,16 +363,30 @@ fun applyActionPlanToRule(
     } else {
         actionPlan.fastQuery ?: rule.fastQuery
     }
-    val finalAction = actionPlan.action ?: rule.action
+    val resolvedAction = if (
+        actionPlan.position != null &&
+        rule.action == "longClickCenter" &&
+        actionPlan.action == "clickCenter"
+    ) {
+        "longClickCenter"
+    } else {
+        actionPlan.action
+    }
+    val finalAction = resolvedAction ?: rule.action
     val nextSwipeArg = if (finalAction == "swipe") {
         actionPlan.swipeArg ?: rule.swipeArg
     } else {
         null
     }
+    val nextPosition = if (finalAction == "swipe") {
+        null
+    } else {
+        actionPlan.position ?: rule.position
+    }
     return rule.copy(
         fastQuery = nextFastQuery,
         activityIds = actionPlan.activityIds ?: rule.activityIds,
-        action = actionPlan.action,
+        action = resolvedAction,
         actionDelay = actionPlan.actionDelay,
         matchTime = actionPlan.matchTime,
         actionMaximum = actionPlan.actionMaximum,
@@ -316,7 +395,7 @@ fun applyActionPlanToRule(
         matchRoot = actionPlan.matchRoot,
         resetMatch = actionPlan.resetMatch,
         swipeArg = nextSwipeArg,
-        position = if (finalAction == "swipe") null else rule.position,
+        position = nextPosition,
     )
 }
 

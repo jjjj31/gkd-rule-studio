@@ -22,11 +22,17 @@ private fun nodeLabel(attr: SnapshotNodeAttr): String = firstNonEmptyOrEmpty(
 fun getNodeSelectionOptions(
     snapshot: NormalizedSnapshot,
     pickResult: NodePickResult,
-): List<SelectionOption> = buildNodeSelectionOptions(snapshot, pickResult)
+    includeFullscreenContainers: Boolean = false,
+): List<SelectionOption> = buildNodeSelectionOptions(
+    snapshot = snapshot,
+    pickResult = pickResult,
+    includeFullscreenContainers = includeFullscreenContainers,
+)
 
 fun buildNodeSelectionOptions(
     snapshot: NormalizedSnapshot,
     pickResult: NodePickResult,
+    includeFullscreenContainers: Boolean = false,
 ): List<SelectionOption> {
     val nodes = mutableListOf<Pair<NormalizedSnapshotNode, SelectionRole>>()
     nodes.add(pickResult.pickedNode to SelectionRole.PICKED)
@@ -54,8 +60,17 @@ fun buildNodeSelectionOptions(
         nodes.add(node to SelectionRole.OVERLAP)
     }
 
+    if (includeFullscreenContainers) {
+        for (ancestor in pickResult.ancestors) {
+            if (ancestor.id !in seen && isVisibleNode(ancestor)) {
+                seen.add(ancestor.id)
+                nodes.add(ancestor to SelectionRole.OVERLAP)
+            }
+        }
+    }
+
     return nodes
-        .filter { (node, _) -> !isWholeScreenNode(snapshot, node) }
+        .filter { (node, _) -> includeFullscreenContainers || !isWholeScreenNode(snapshot, node) }
         .map { (node, role) ->
             SelectionOption(
                 node = node,

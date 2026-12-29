@@ -4,9 +4,13 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import JSON5 from "json5";
 import { normalizeSnapshot } from "./snapshotNormalize";
-import { getNodeSelectionOptions, pickNodeAtPoint } from "./nodePicker";
+import { getNodeSelectionOptions, pickExistingNode, pickNodeAtPoint } from "./nodePicker";
 import { matchGkdSelectorString } from "./selectorAdapter";
-import { generateRegionSelectorCandidates } from "./regionCandidates";
+import {
+  generateRegionSelectorCandidates,
+  reapplyPositionDraftToCandidates,
+} from "./regionCandidates";
+import { getCandidateGuidance } from "./candidateGuidance";
 import { createAppRuleDraft } from "./ruleDraft";
 import { validateAppRuleDraft } from "./gkdRuleValidation";
 import { createFlowAppRuleDraft, stringifyFlowRuleDraft } from "./flowDraft";
@@ -110,6 +114,7 @@ const OPERATIONS_BY_DIR: Record<string, readonly string[]> = {
     "click-position-adaptive",
     "click-position-guardrails",
     "click-position-validation",
+    "click-position-local-candidates",
   ],
 };
 
@@ -1162,6 +1167,192 @@ function runClickPositionValidation(input: JsonRecord): JsonRecord {
   };
 }
 
+function projectOffsetCandidate(
+  candidate: ReturnType<typeof generateRegionSelectorCandidates>[number],
+  index: number,
+): JsonRecord {
+  const guidance = getCandidateGuidance(candidate, index);
+  return {
+    rank: index + 1,
+    strategyName: candidate.strategyName,
+    matches: [...candidate.rule.matches],
+    action: candidate.rule.action ?? null,
+    position: candidate.rule.position
+      ? (JSON.parse(JSON.stringify(candidate.rule.position)) as JsonRecord)
+      : null,
+    riskLevel: candidate.risk.level,
+    finalScore: candidate.risk.finalScore,
+    rankAdjustment: candidate.actionPlan.rankAdjustment,
+    rankPenalty: candidate.rankPenalty ?? 0,
+    validationStatus: candidate.validation.status ?? "satisfied",
+    hitCount: candidate.validation.hitCount,
+    clickNodeIds: sortedIds(candidate.validation.clickNodes.map((node) => node.id)),
+    supportNodeIds: sortedIds(candidate.validation.supportNodes.map((node) => node.id)),
+    riskItems: candidate.risk.items.map((item) => ({
+      label: item.label,
+      value: item.value,
+      reason: item.reason,
+    })),
+    riskNotes: [...candidate.riskNotes],
+    guidance: {
+      tone: guidance.tone,
+      label: guidance.label,
+      reason: guidance.reason,
+    },
+  };
+}
+
+function runClickPositionLocalCandidates(input: JsonRecord): JsonRecord {
+  const defaultSnapshot = buildSnapshot(input);
+  const candidateCases = input.candidateCases as Array<{
+    id: string;
+    snapshot?: RawGkdSnapshot;
+    anchorNodeId: number;
+    topCandidateCount?: number;
+    ruleSettings: RuleSettings;
+  }>;
+  const generatedByCaseId = new Map<
+    string,
+    {
+      snapshot: ParsedGkdSnapshot;
+      pick: ReturnType<typeof pickExistingNode>;
+      ruleSettings: RuleSettings;
+      candidates: ReturnType<typeof generateRegionSelectorCandidates>;
+    }
+  >();
+
+  const candidateResults = candidateCases.map((item) => {
+    const snapshot = item.snapshot
+      ? normalizeSnapshot(item.snapshot, "blob://contracts-fixture", "contracts-fixture")
+      : defaultSnapshot;
+    const anchorNode = snapshot.nodeById.get(item.anchorNodeId);
+    if (!anchorNode) {
+      throw new Error(`candidate case ${item.id}: missing anchor node #${item.anchorNodeId}`);
+    }
+    const pick = pickExistingNode(snapshot, anchorNode);
+    const candidates = generateRegionSelectorCandidates({
+      snapshot,
+      ruleSettings: item.ruleSettings,
+      pickResult: pick,
+    });
+    if (candidates.length === 0) {
+      throw new Error(`candidate case ${item.id}: produced no candidates`);
+    }
+    generatedByCaseId.set(item.id, {
+      snapshot,
+      pick,
+      ruleSettings: item.ruleSettings,
+      candidates,
+    });
+    const topCount = item.topCandidateCount ?? 3;
+    const ruleDraft = createAppRuleDraft(snapshot, candidates[0], candidates);
+    const strictValidation = validateAppRuleDraft(ruleDraft, { strict: true });
+    return {
+      id: item.id,
+      anchorNodeId: item.anchorNodeId,
+      candidateCount: candidates.length,
+      topCandidates: candidates
+        .slice(0, topCount)
+        .map((candidate, index) => projectOffsetCandidate(candidate, index)),
+      ruleDraft: JSON.parse(JSON.stringify(ruleDraft)) as JsonRecord,
+      strictValid: strictValidation.valid,
+    };
+  });
+
+  const reapplyCases = input.reapplyCases as Array<{
+    id: string;
+    baseCaseId: string;
+    nextPositionDraft: ClickPositionDraftConfig;
+  }>;
+  const reapplyResults = reapplyCases.map((item) => {
+    const base = generatedByCaseId.get(item.baseCaseId);
+    if (!base) {
+      throw new Error(`reapply case ${item.id}: unknown baseCaseId ${item.baseCaseId}`);
+    }
+    const nextSettings: RuleSettings = {
+      ...base.ruleSettings,
+      positionDraft: item.nextPositionDraft,
+    };
+    const reapplied = reapplyPositionDraftToCandidates({
+      candidates: base.candidates,
+      snapshot: base.snapshot,
+      ruleSettings: nextSettings,
+    });
+    const fresh = generateRegionSelectorCandidates({
+      snapshot: base.snapshot,
+      ruleSettings: nextSettings,
+      pickResult: base.pick,
+    });
+    const freshById = new Map(fresh.map((candidate) => [candidate.id, candidate]));
+    const matchesFresh =
+      reapplied.length === fresh.length &&
+      reapplied.every((patched) => {
+        const counterpart = freshById.get(patched.id);
+        if (!counterpart) return false;
+        return (
+          JSON.stringify(patched.rule) === JSON.stringify(counterpart.rule) &&
+          JSON.stringify(patched.actionPlan) === JSON.stringify(counterpart.actionPlan) &&
+          JSON.stringify(patched.risk) === JSON.stringify(counterpart.risk) &&
+          JSON.stringify(patched.riskNotes) === JSON.stringify(counterpart.riskNotes)
+        );
+      });
+    const top = reapplied[0];
+    return {
+      id: item.id,
+      matchesFreshRegeneration: matchesFresh,
+      topCandidate: projectOffsetCandidate(top, 0),
+    };
+  });
+
+  const selectionOptionCases = input.selectionOptionCases as Array<{
+    id: string;
+    point: { x: number; y: number };
+  }>;
+  const selectionOptionResults = selectionOptionCases.map((item) => {
+    const pick = pickNodeAtPoint(defaultSnapshot, item.point);
+    if (!pick) throw new Error(`selectionOption case ${item.id}: no hit`);
+    return {
+      id: item.id,
+      pickedNodeId: pick.pickedNode.id,
+      defaultOptionNodeIds: getNodeSelectionOptions(defaultSnapshot, pick).map(
+        (option) => option.node.id,
+      ),
+      offsetOptionNodeIds: getNodeSelectionOptions(defaultSnapshot, pick, {
+        includeFullscreenContainers: true,
+      }).map((option) => option.node.id),
+    };
+  });
+
+  const customScenarioCases = input.customScenarioCases as Array<{
+    id: string;
+    fallbackName: string;
+    input: string;
+    resolveActivityId: string | null;
+  }>;
+  const customScenarioResults = customScenarioCases.map((item) => {
+    const scenario = parseCustomScenario(item.input, null, item.fallbackName);
+    const { id: _ignoredId, ...scenarioBody } = scenario;
+    const resolveSnap =
+      item.resolveActivityId === null
+        ? null
+        : ({ activityId: item.resolveActivityId } as unknown as ParsedGkdSnapshot);
+    return {
+      id: item.id,
+      scenario: JSON.parse(JSON.stringify(scenarioBody)) as JsonRecord,
+      resolvedSettings: JSON.parse(
+        JSON.stringify(resolveCustomScenarioSettings(scenario, resolveSnap)),
+      ) as JsonRecord,
+    };
+  });
+
+  return {
+    candidateResults,
+    reapplyResults,
+    selectionOptionResults,
+    customScenarioResults,
+  };
+}
+
 function runFixture(operation: string, input: JsonRecord): JsonRecord {
   switch (operation) {
     case "snapshot-normalize":
@@ -1200,6 +1391,8 @@ function runFixture(operation: string, input: JsonRecord): JsonRecord {
       return runClickPositionGuardrails(input);
     case "click-position-validation":
       return runClickPositionValidation(input);
+    case "click-position-local-candidates":
+      return runClickPositionLocalCandidates(input);
     default:
       throw new Error(`unknown contract operation: ${operation}`);
   }
@@ -1388,6 +1581,24 @@ describe("contracts/fixtures golden parity", () => {
             (item) => (item.assessment as JsonRecord).needsRepair === false,
           ),
         ).toBe(true);
+      }
+
+      if (operation === "click-position-local-candidates") {
+        const result = expected.result as JsonRecord;
+        for (const item of result.candidateResults as Array<JsonRecord>) {
+          const draft = item.ruleDraft as AppRuleDraft;
+          const nullPaths: string[] = [];
+          collectNullPaths(draft, "ruleDraft", nullPaths);
+          expect(nullPaths).toEqual([]);
+          const forbidden: string[] = [];
+          collectForbiddenKeys(draft, "ruleDraft", forbidden);
+          expect(forbidden).toEqual([]);
+          expect(item.strictValid).toBe(true);
+          expect(validateAppRuleDraft(draft, { strict: true }).valid).toBe(true);
+        }
+        for (const item of result.reapplyResults as Array<JsonRecord>) {
+          expect(item.matchesFreshRegeneration).toBe(true);
+        }
       }
 
       if (operation === "click-position-adaptive") {
@@ -1871,6 +2082,7 @@ describe("contracts/fixtures golden parity", () => {
         "click-position-adaptive",
         "click-position-guardrails",
         "click-position-validation",
+        "click-position-local-candidates",
       ]),
     );
     const adaptiveResult = positionFixtures.find(
@@ -1923,5 +2135,33 @@ describe("contracts/fixtures golden parity", () => {
       strictResults.find((item) => item.id === "hard-error-out-of-screen-bounds")
         ?.hardErrors,
     ).not.toEqual([]);
+
+    const localCandidatesResult = positionFixtures.find(
+      (fixture) => fixture.input.operation === "click-position-local-candidates",
+    )!.expected.result as JsonRecord;
+    const localCandidateResults =
+      localCandidatesResult.candidateResults as Array<JsonRecord>;
+    const modalCase = localCandidateResults.find(
+      (item) => item.id === "kuaishou-modal-card-top-right-outside-x",
+    )!;
+    const modalTop = (modalCase.topCandidates as Array<JsonRecord>)[0];
+    expect(modalTop.clickNodeIds).toEqual([2]);
+    expect(modalTop.action).toBe("clickCenter");
+    expect(modalTop.riskLevel).toBe("low");
+    expect((modalTop.matches as string[]).join(" && ")).toContain(
+      "visibleToUser=true",
+    );
+    const bareFullscreenCase = localCandidateResults.find(
+      (item) => item.id === "bare-fullscreen-container-anchor",
+    )!;
+    expect(
+      ((bareFullscreenCase.topCandidates as Array<JsonRecord>)[0]).riskLevel,
+    ).toBe("high");
+    const dangerousCtaCase = localCandidateResults.find(
+      (item) => item.id === "offset-lands-on-dangerous-cta",
+    )!;
+    expect(
+      ((dangerousCtaCase.topCandidates as Array<JsonRecord>)[0]).riskLevel,
+    ).toBe("high");
   });
 });

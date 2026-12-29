@@ -27,6 +27,12 @@ import {
 import { scoreCandidate } from "./riskScoring";
 import { serializePlan } from "./selectorSerialize";
 import {
+  evaluatePositionGuardrails,
+  isClickPositionEnabled,
+  resolvePositionDraft,
+} from "./clickPosition";
+import { parseActivityIdsSetting } from "./customScenario";
+import {
   evaluateSwipeGuardrails,
   resolveSwipeDraftToArg,
 } from "./swipeGuardrails";
@@ -85,6 +91,7 @@ function buildRegionCandidateCacheKey(
     ruleSettings.actionDelay ?? null,
     ruleSettings.forcedTime ?? null,
     ruleSettings.matchRoot ?? null,
+    isClickPositionEnabled(ruleSettings),
   ]);
 }
 
@@ -108,6 +115,7 @@ export function resolveBestExtraFeatureSelectors(
     ...ruleSettings,
     action: "swipe",
     swipeDraft: undefined,
+    positionDraft: undefined,
   };
   const candidates = generateSelectorCandidates({
     snapshot,
@@ -369,6 +377,163 @@ export function reapplySwipeDraftToCandidates({
   });
 }
 
+const POSITION_DANGEROUS_POINT_NOTE =
+  "偏移落点疑似下载、打开、详情或广告热区，请调整落点避开危险控件。";
+
+function isPositionRiskNote(note: string): boolean {
+  return (
+    note.startsWith("偏移硬阻断：") ||
+    note.startsWith("偏移风险：") ||
+    note.startsWith("点击偏移草稿尚不完整") ||
+    note === POSITION_DANGEROUS_POINT_NOTE
+  );
+}
+
+/**
+ * 仅点击偏移草稿（坐标/基准）变化时，以 O(N) 轻量更新已有候选的规则级 position、
+ * action、风险说明与评分，避免重跑全树选择器生成。
+ */
+export function reapplyPositionDraftToCandidates({
+  candidates,
+  snapshot,
+  ruleSettings,
+}: {
+  candidates: SelectorCandidate[];
+  snapshot: ParsedGkdSnapshot;
+  ruleSettings: RuleSettings;
+}): SelectorCandidate[] {
+  if (!isClickPositionEnabled(ruleSettings) || candidates.length === 0) {
+    return candidates.slice();
+  }
+  const resolved = resolvePositionDraft(ruleSettings.positionDraft);
+  const configuredActivityIds = parseActivityIdsSetting(ruleSettings.activityIds);
+  const allowNoActivityIds =
+    configuredActivityIds.length === 0 &&
+    ruleSettings.matchTime !== null &&
+    ruleSettings.matchTime <= 30000 &&
+    ruleSettings.actionMaximum === 1 &&
+    (ruleSettings.resetMatch === "app" || ruleSettings.resetMatch === "match");
+  const configuredActivityValue =
+    configuredActivityIds.length === 1
+      ? configuredActivityIds[0]
+      : configuredActivityIds.length > 1
+        ? configuredActivityIds
+        : undefined;
+  const invalidDraftNote = resolved.ok
+    ? null
+    : `点击偏移草稿尚不完整，暂不生成 position：${Object.keys(resolved.errors)
+        .sort()
+        .map((key) => `${key}：${resolved.errors[key]}`)
+        .join("；")}`;
+
+  return candidates.map((candidate) => {
+    const hadDangerousPointPenalty = candidate.actionPlan.riskNotes.includes(
+      POSITION_DANGEROUS_POINT_NOTE,
+    );
+    const baseRankAdjustment =
+      candidate.actionPlan.rankAdjustment + (hadDangerousPointPenalty ? 60 : 0);
+    const baseRiskNotes = candidate.actionPlan.riskNotes.filter(
+      (note) => !isPositionRiskNote(note),
+    );
+    const nextRiskNotes = baseRiskNotes.slice();
+    let nextRankAdjustment = baseRankAdjustment;
+
+    const preferredAction =
+      ruleSettings.action === "longClickCenter" ||
+      (!ruleSettings.action &&
+        (candidate.rule.action === "longClickCenter" ||
+          candidate.actionPlan.action === "longClickCenter"))
+        ? "longClickCenter"
+        : "clickCenter";
+
+    const nextActionPlan = {
+      ...candidate.actionPlan,
+      riskNotes: nextRiskNotes,
+      rankAdjustment: nextRankAdjustment,
+    };
+    delete nextActionPlan.swipeArg;
+
+    const nextRule = {
+      ...candidate.rule,
+    };
+    delete nextRule.swipeArg;
+
+    if (resolved.ok) {
+      nextActionPlan.action = preferredAction;
+      nextActionPlan.position = resolved.position;
+      nextRule.action = preferredAction;
+      nextRule.position = resolved.position;
+
+      const anchorNode = candidate.validation.clickNodes[0] ?? null;
+      const report = evaluatePositionGuardrails({
+        position: resolved.position,
+        snapshot,
+        anchorNode,
+        rule: {
+          action: preferredAction,
+          matches:
+            candidate.rule.matches.length > 0
+              ? candidate.rule.matches
+              : serializePlan(candidate.plan),
+          activityIds:
+            candidate.actionPlan.activityIds ??
+            candidate.rule.activityIds ??
+            configuredActivityValue,
+          matchTime: candidate.actionPlan.matchTime,
+          actionMaximum: candidate.actionPlan.actionMaximum,
+          actionCd: candidate.actionPlan.actionCd,
+        },
+      });
+      if (
+        report.softWarnings.some(
+          (warning) => warning.code === "dangerous-cta-at-point",
+        )
+      ) {
+        nextRankAdjustment -= 60;
+        nextActionPlan.rankAdjustment = nextRankAdjustment;
+        nextRiskNotes.push(POSITION_DANGEROUS_POINT_NOTE);
+      }
+      for (let i = 0; i < report.hardErrors.length; i += 1) {
+        nextRiskNotes.push(`偏移硬阻断：${report.hardErrors[i]}`);
+      }
+      for (let i = 0; i < report.softWarnings.length; i += 1) {
+        const warning = report.softWarnings[i];
+        nextRiskNotes.push(`偏移风险：${warning.label}（${warning.reason}）`);
+      }
+    } else {
+      delete nextActionPlan.position;
+      delete nextRule.position;
+      if (ruleSettings.action) {
+        nextActionPlan.action = ruleSettings.action;
+        nextRule.action = ruleSettings.action;
+      } else {
+        delete nextActionPlan.action;
+        delete nextRule.action;
+      }
+      if (invalidDraftNote) {
+        nextRiskNotes.push(invalidDraftNote);
+      }
+    }
+
+    const nextRisk = scoreCandidate({
+      baseScore: candidate.baseScore,
+      snapshot,
+      plan: candidate.plan,
+      rule: nextRule,
+      validation: candidate.validation,
+      allowNoActivityIds,
+    });
+
+    return {
+      ...candidate,
+      actionPlan: nextActionPlan,
+      rule: nextRule,
+      risk: nextRisk,
+      riskNotes: nextRiskNotes,
+    };
+  });
+}
+
 /** 主入口：生成、去重、排序所有候选，供前端 CandidateList / CandidateSummary 渲染。 */
 export function generateRegionSelectorCandidates({
   snapshot,
@@ -382,6 +547,8 @@ export function generateRegionSelectorCandidates({
   extraFeatureNodes?: NormalizedSnapshotNode[];
 }): SelectorCandidate[] {
   const isSwipeMode = ruleSettings.action === "swipe";
+  const isPositionMode = isClickPositionEnabled(ruleSettings);
+  const isAnchorLocked = isSwipeMode || isPositionMode;
   const normalizedExtras = normalizeExtraFeatureNodes(
     pickResult,
     extraFeatureNodes,
@@ -391,14 +558,20 @@ export function generateRegionSelectorCandidates({
   let snapshotCache = regionCandidateCache.get(snapshot);
   const cached = snapshotCache?.get(cacheKey);
   if (cached) {
-    if (!isSwipeMode) {
+    if (!isSwipeMode && !isPositionMode) {
       return cached.candidates.slice();
     }
-    const patched = reapplySwipeDraftToCandidates({
-      candidates: cached.candidates,
-      snapshot,
-      ruleSettings,
-    });
+    const patched = isSwipeMode
+      ? reapplySwipeDraftToCandidates({
+          candidates: cached.candidates,
+          snapshot,
+          ruleSettings,
+        })
+      : reapplyPositionDraftToCandidates({
+          candidates: cached.candidates,
+          snapshot,
+          ruleSettings,
+        });
     const patchedClickIdsCache = new WeakMap<SelectorCandidate, number[]>();
     for (let i = 0; i < patched.length; i += 1) {
       const ids = cached.clickIdsById.get(patched[i].id);
@@ -411,7 +584,8 @@ export function generateRegionSelectorCandidates({
       pickResult.pickedNode.id,
       !hasTargetSignal(pickResult.pickedNode),
       patchedClickIdsCache,
-      isSwipeMode,
+      isAnchorLocked,
+      isPositionMode,
     );
   }
 
@@ -431,17 +605,27 @@ export function generateRegionSelectorCandidates({
           snapshot,
           ruleSettings,
         })
-      : cachedBase.candidates;
+      : isPositionMode
+        ? reapplyPositionDraftToCandidates({
+            candidates: cachedBase.candidates,
+            snapshot,
+            ruleSettings,
+          })
+        : cachedBase.candidates;
     visualTargetIds = cachedBase.visualTargetIds;
     clickIdsById = cachedBase.clickIdsById;
   } else {
     visualTargetIds = buildVisualTargetIds({
       snapshot,
       pickedNode: pickResult.pickedNode,
-      clickableAncestor: pickResult.clickableAncestor,
+      clickableAncestor: isPositionMode ? null : pickResult.clickableAncestor,
     });
     const primary = generateForPick(snapshot, ruleSettings, pickResult);
-    const sameRegionNodes = findSameRegionNodes(snapshot, pickResult.pickedNode, isSwipeMode);
+    const sameRegionNodes = findSameRegionNodes(
+      snapshot,
+      pickResult.pickedNode,
+      isAnchorLocked,
+    );
     const clickIdsCache = new WeakMap<SelectorCandidate, number[]>();
     const sameRegionCandidates = sameRegionNodes.flatMap((node) => {
       const nodePick = pickExistingNode(snapshot, node);
@@ -463,7 +647,8 @@ export function generateRegionSelectorCandidates({
       pickResult.pickedNode.id,
       !hasTargetSignal(pickResult.pickedNode),
       clickIdsCache,
-      isSwipeMode,
+      isAnchorLocked,
+      isPositionMode,
     );
     clickIdsById = new Map<string, number[]>();
     for (let i = 0; i < baseCandidates.length; i += 1) {
@@ -603,7 +788,8 @@ function sortCandidates(
   pickedNodeId: number,
   pickedIsWeak: boolean,
   clickIdsCache: WeakMap<SelectorCandidate, number[]>,
-  isSwipeMode: boolean,
+  isAnchorLocked: boolean,
+  isPositionMode: boolean,
 ): SelectorCandidate[] {
   return [...candidates].sort((a, b) => {
     const bRank = visualTargetRank(
@@ -613,7 +799,8 @@ function sortCandidates(
       pickedNodeId,
       pickedIsWeak,
       clickIdsCache,
-      isSwipeMode,
+      isAnchorLocked,
+      isPositionMode,
     );
     const aRank = visualTargetRank(
       snapshot,
@@ -622,7 +809,8 @@ function sortCandidates(
       pickedNodeId,
       pickedIsWeak,
       clickIdsCache,
-      isSwipeMode,
+      isAnchorLocked,
+      isPositionMode,
     );
     if (aRank !== bRank) return aRank - bRank;
     const bTier = candidateStabilityTier(b);
@@ -634,7 +822,10 @@ function sortCandidates(
     if (b.risk.finalScore !== a.risk.finalScore) {
       return b.risk.finalScore - a.risk.finalScore;
     }
-    return b.baseScore - a.baseScore;
+    if (b.baseScore !== a.baseScore) {
+      return b.baseScore - a.baseScore;
+    }
+    return b.risk.penaltyScore - a.risk.penaltyScore;
   });
 }
 
@@ -681,7 +872,8 @@ function visualTargetRank(
   pickedNodeId: number,
   pickedIsWeak: boolean,
   clickIdsCache: WeakMap<SelectorCandidate, number[]>,
-  isSwipeMode: boolean,
+  isAnchorLocked: boolean,
+  isPositionMode: boolean,
 ): number {
   const clickedIds = selectorClickIds(snapshot, candidate, clickIdsCache);
   if (clickedIds.length === 0) return 9;
@@ -702,7 +894,7 @@ function visualTargetRank(
       return Boolean(node && isSafeClickableVisualTarget(snapshot, node));
     });
 
-  if (!isSwipeMode && hasSafeClickableInVisualTarget && inside && strong && unique) {
+  if (!isAnchorLocked && hasSafeClickableInVisualTarget && inside && strong && unique) {
     const clickedNode = snapshot.nodeById.get(clickedIds[0]!);
     if (clickedNode && isSafeClickableVisualTarget(snapshot, clickedNode)) {
       return 0;
@@ -710,7 +902,7 @@ function visualTargetRank(
     if (exact) return 1;
   }
 
-  if (exact && strong && !pickedIsWeak) return 0;
+  if (exact && strong && (!pickedIsWeak || isPositionMode)) return 0;
   if (inside && strong) return unique ? 1 : 2;
   if (exact) return 3;
   if (inside) return unique ? 4 : 5;

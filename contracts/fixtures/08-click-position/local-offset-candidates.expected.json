@@ -1,0 +1,930 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "candidateResults": [
+      {
+        "id": "kuaishou-modal-card-top-right-outside-x",
+        "anchorNodeId": 2,
+        "candidateCount": 13,
+        "topCandidates": [
+          {
+            "rank": 1,
+            "strategyName": "ambiguousTargetNarrowing",
+            "matches": [
+              "@ViewGroup[visibleToUser=true][childCount=2] > TextView[text=\"限时邀1位好友立得\"]"
+            ],
+            "action": "clickCenter",
+            "position": {
+              "top": "-height * 0.0571",
+              "right": "-width * 0.0563"
+            },
+            "riskLevel": "low",
+            "finalScore": 96,
+            "rankAdjustment": 0,
+            "rankPenalty": 0,
+            "validationStatus": "satisfied",
+            "hitCount": 1,
+            "clickNodeIds": [
+              2
+            ],
+            "supportNodeIds": [
+              3
+            ],
+            "riskItems": [
+              {
+                "label": "基础策略",
+                "value": 88,
+                "reason": "来自 selector 策略优先级"
+              },
+              {
+                "label": "唯一命中",
+                "value": 18,
+                "reason": "当前快照只命中一个锚点节点"
+              },
+              {
+                "label": "activityIds",
+                "value": 12,
+                "reason": "规则被限制在当前 Activity"
+              },
+              {
+                "label": "结构复杂度",
+                "value": -4,
+                "reason": "使用了一跳结构关系，需要验证"
+              }
+            ],
+            "riskNotes": [],
+            "guidance": {
+              "tone": "recommend",
+              "label": "建议选这个",
+              "reason": "锚点节点唯一命中且风险低，执行偏移点击（按节点 · 右外 5.6%, 上外 5.7%）；建议开启 GKD「轨迹提示」核对真机点击红点。"
+            }
+          },
+          {
+            "rank": 2,
+            "strategyName": "ambiguousTargetNarrowing",
+            "matches": [
+              "[vid=\"ad_click_area\"] - ViewGroup[visibleToUser=true][childCount=2]"
+            ],
+            "action": "clickCenter",
+            "position": {
+              "top": "-height * 0.0571",
+              "right": "-width * 0.0563"
+            },
+            "riskLevel": "low",
+            "finalScore": 96,
+            "rankAdjustment": 0,
+            "rankPenalty": 0,
+            "validationStatus": "satisfied",
+            "hitCount": 1,
+            "clickNodeIds": [
+              2
+            ],
+            "supportNodeIds": [
+              5
+            ],
+            "riskItems": [
+              {
+                "label": "基础策略",
+                "value": 78,
+                "reason": "来自 selector 策略优先级"
+              },
+              {
+                "label": "唯一命中",
+                "value": 18,
+                "reason": "当前快照只命中一个锚点节点"
+              },
+              {
+                "label": "activityIds",
+                "value": 12,
+                "reason": "规则被限制在当前 Activity"
+              },
+              {
+                "label": "结构复杂度",
+                "value": -4,
+                "reason": "使用了一跳结构关系，需要验证"
+              }
+            ],
+            "riskNotes": [],
+            "guidance": {
+              "tone": "safe",
+              "label": "备选",
+              "reason": "偏移点击（按节点 · 右外 5.6%, 上外 5.7%）备选锚点节点；测试时建议开启 GKD「轨迹提示」核对红点。"
+            }
+          },
+          {
+            "rank": 3,
+            "strategyName": "structuralTargetFallback",
+            "matches": [
+              "ViewGroup[visibleToUser=true][childCount=2][width<=1000][height<=1230]"
+            ],
+            "action": "clickCenter",
+            "position": {
+              "top": "-height * 0.0571",
+              "right": "-width * 0.0563"
+            },
+            "riskLevel": "high",
+            "finalScore": 45,
+            "rankAdjustment": 0,
+            "rankPenalty": 0,
+            "validationStatus": "satisfied",
+            "hitCount": 1,
+            "clickNodeIds": [
+              2
+            ],
+            "supportNodeIds": [],
+            "riskItems": [
+              {
+                "label": "基础策略",
+                "value": 68,
+                "reason": "来自 selector 策略优先级"
+              },
+              {
+                "label": "唯一命中",
+                "value": 18,
+                "reason": "当前快照只命中一个锚点节点"
+              },
+              {
+                "label": "activityIds",
+                "value": 12,
+                "reason": "规则被限制在当前 Activity"
+              },
+              {
+                "label": "无特征容器偏大",
+                "value": -18,
+                "reason": "锚点节点面积超过屏幕 20% 且缺少文字/ID/子特征约束，建议补充特征约束"
+              },
+              {
+                "label": "无语义锚点",
+                "value": -35,
+                "reason": "纯匿名结构选择器缺少文字或资源 ID 锚点，同页面极易误触"
+              }
+            ],
+            "riskNotes": [],
+            "guidance": {
+              "tone": "danger",
+              "label": "不建议",
+              "reason": "偏移规则风险较高，请核对锚点节点与落点，并开启 GKD「轨迹提示」确认点击红点。"
+            }
+          }
+        ],
+        "ruleDraft": {
+          "id": "com.demo.modal",
+          "name": "Demo Modal",
+          "groups": [
+            {
+              "key": 0,
+              "name": "弹窗广告",
+              "matchTime": 10000,
+              "actionMaximum": 1,
+              "actionCd": 1200,
+              "resetMatch": "activity",
+              "rules": [
+                {
+                  "key": 0,
+                  "matches": [
+                    "@ViewGroup[visibleToUser=true][childCount=2] > TextView[text=\"限时邀1位好友立得\"]"
+                  ],
+                  "name": "子锚点收窄父容器",
+                  "activityIds": "com.demo.modal.TaskCenterActivity",
+                  "fastQuery": true,
+                  "action": "clickCenter",
+                  "position": {
+                    "top": "-height * 0.0571",
+                    "right": "-width * 0.0563"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "strictValid": true
+      },
+      {
+        "id": "bare-fullscreen-container-anchor",
+        "anchorNodeId": 1,
+        "candidateCount": 2,
+        "topCandidates": [
+          {
+            "rank": 1,
+            "strategyName": "structuralTargetFallback",
+            "matches": [
+              "ViewGroup[visibleToUser=true][childCount=0]"
+            ],
+            "action": "clickCenter",
+            "position": {
+              "top": "width * 0.5593",
+              "right": "width * 0.088"
+            },
+            "riskLevel": "high",
+            "finalScore": 0,
+            "rankAdjustment": 0,
+            "rankPenalty": 0,
+            "validationStatus": "satisfied",
+            "hitCount": 1,
+            "clickNodeIds": [
+              1
+            ],
+            "supportNodeIds": [],
+            "riskItems": [
+              {
+                "label": "基础策略",
+                "value": 69,
+                "reason": "来自 selector 策略优先级"
+              },
+              {
+                "label": "唯一命中",
+                "value": 18,
+                "reason": "当前快照只命中一个锚点节点"
+              },
+              {
+                "label": "activityIds",
+                "value": 12,
+                "reason": "规则被限制在当前 Activity"
+              },
+              {
+                "label": "裸全屏锚点",
+                "value": -60,
+                "reason": "锚点节点几乎覆盖全屏且缺少文字/ID/子特征约束，极易误触，请点「+ 加特征」或改选弹窗卡片"
+              },
+              {
+                "label": "无语义锚点",
+                "value": -35,
+                "reason": "纯匿名结构选择器缺少文字或资源 ID 锚点，同页面极易误触"
+              },
+              {
+                "label": "裸大容器锚点",
+                "value": -24,
+                "reason": "锚点覆盖较大区域且缺少文字或资源 ID 特征约束，容易在正常页面误触，建议点「+ 加特征」或改选弹窗卡片/内部稳定节点。"
+              },
+              {
+                "label": "全屏容器偏移跨屏易漂移",
+                "value": -10,
+                "reason": "锚点为全屏拉伸容器，在 16:9 / 21:9 全面屏或平板上居中弹窗或按 height 定位容易点偏，建议优先改选弹窗卡片容器作为锚点。"
+              }
+            ],
+            "riskNotes": [
+              "偏移风险：裸大容器锚点（锚点覆盖较大区域且缺少文字或资源 ID 特征约束，容易在正常页面误触，建议点「+ 加特征」或改选弹窗卡片/内部稳定节点。）",
+              "偏移风险：全屏容器偏移跨屏易漂移（锚点为全屏拉伸容器，在 16:9 / 21:9 全面屏或平板上居中弹窗或按 height 定位容易点偏，建议优先改选弹窗卡片容器作为锚点。）"
+            ],
+            "guidance": {
+              "tone": "danger",
+              "label": "不建议",
+              "reason": "锚点节点缺少特征约束，请点「+ 加特征」或换选弹窗卡片后再测试。"
+            }
+          },
+          {
+            "rank": 2,
+            "strategyName": "visibleNodeFallback",
+            "matches": [
+              "ViewGroup[visibleToUser=true][width<=1080][height<=2400]"
+            ],
+            "action": "clickCenter",
+            "position": {
+              "top": "width * 0.5593",
+              "right": "width * 0.088"
+            },
+            "riskLevel": "high",
+            "finalScore": 0,
+            "rankAdjustment": 0,
+            "rankPenalty": 0,
+            "validationStatus": "satisfied",
+            "hitCount": 1,
+            "clickNodeIds": [
+              1
+            ],
+            "supportNodeIds": [],
+            "riskItems": [
+              {
+                "label": "基础策略",
+                "value": 32,
+                "reason": "来自 selector 策略优先级"
+              },
+              {
+                "label": "唯一命中",
+                "value": 18,
+                "reason": "当前快照只命中一个锚点节点"
+              },
+              {
+                "label": "activityIds",
+                "value": 12,
+                "reason": "规则被限制在当前 Activity"
+              },
+              {
+                "label": "裸全屏锚点",
+                "value": -60,
+                "reason": "锚点节点几乎覆盖全屏且缺少文字/ID/子特征约束，极易误触，请点「+ 加特征」或改选弹窗卡片"
+              },
+              {
+                "label": "无语义锚点",
+                "value": -35,
+                "reason": "纯匿名结构选择器缺少文字或资源 ID 锚点，同页面极易误触"
+              },
+              {
+                "label": "裸大容器锚点",
+                "value": -24,
+                "reason": "锚点覆盖较大区域且缺少文字或资源 ID 特征约束，容易在正常页面误触，建议点「+ 加特征」或改选弹窗卡片/内部稳定节点。"
+              },
+              {
+                "label": "全屏容器偏移跨屏易漂移",
+                "value": -10,
+                "reason": "锚点为全屏拉伸容器，在 16:9 / 21:9 全面屏或平板上居中弹窗或按 height 定位容易点偏，建议优先改选弹窗卡片容器作为锚点。"
+              }
+            ],
+            "riskNotes": [
+              "偏移风险：裸大容器锚点（锚点覆盖较大区域且缺少文字或资源 ID 特征约束，容易在正常页面误触，建议点「+ 加特征」或改选弹窗卡片/内部稳定节点。）",
+              "偏移风险：全屏容器偏移跨屏易漂移（锚点为全屏拉伸容器，在 16:9 / 21:9 全面屏或平板上居中弹窗或按 height 定位容易点偏，建议优先改选弹窗卡片容器作为锚点。）"
+            ],
+            "guidance": {
+              "tone": "danger",
+              "label": "不建议",
+              "reason": "锚点节点缺少特征约束，请点「+ 加特征」或换选弹窗卡片后再测试。"
+            }
+          }
+        ],
+        "ruleDraft": {
+          "id": "com.demo.canvas",
+          "name": "Demo Canvas",
+          "groups": [
+            {
+              "key": 0,
+              "name": "弹窗广告",
+              "matchTime": 10000,
+              "actionMaximum": 1,
+              "actionCd": 1200,
+              "resetMatch": "activity",
+              "rules": [
+                {
+                  "key": 0,
+                  "matches": [
+                    "ViewGroup[visibleToUser=true][childCount=0]"
+                  ],
+                  "name": "匿名控件结构定位",
+                  "activityIds": "com.demo.canvas.AdOverlayActivity",
+                  "action": "clickCenter",
+                  "position": {
+                    "top": "width * 0.5593",
+                    "right": "width * 0.088"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "strictValid": true
+      },
+      {
+        "id": "offset-lands-on-dangerous-cta",
+        "anchorNodeId": 2,
+        "candidateCount": 13,
+        "topCandidates": [
+          {
+            "rank": 1,
+            "strategyName": "ambiguousTargetNarrowing",
+            "matches": [
+              "@ViewGroup[visibleToUser=true][childCount=2] > TextView[text=\"限时邀1位好友立得\"]"
+            ],
+            "action": "clickCenter",
+            "position": {
+              "left": "width * 0.5",
+              "bottom": "height * 0.1939"
+            },
+            "riskLevel": "high",
+            "finalScore": 0,
+            "rankAdjustment": -60,
+            "rankPenalty": 0,
+            "validationStatus": "satisfied",
+            "hitCount": 1,
+            "clickNodeIds": [
+              2
+            ],
+            "supportNodeIds": [
+              3
+            ],
+            "riskItems": [
+              {
+                "label": "基础策略",
+                "value": 88,
+                "reason": "来自 selector 策略优先级"
+              },
+              {
+                "label": "唯一命中",
+                "value": 18,
+                "reason": "当前快照只命中一个锚点节点"
+              },
+              {
+                "label": "activityIds",
+                "value": 12,
+                "reason": "规则被限制在当前 Activity"
+              },
+              {
+                "label": "落点危险 CTA",
+                "value": -90,
+                "reason": "偏移落点命中的控件含下载、安装、打开等高危词"
+              },
+              {
+                "label": "结构复杂度",
+                "value": -4,
+                "reason": "使用了一跳结构关系，需要验证"
+              },
+              {
+                "label": "落点命中危险 CTA 或广告热区",
+                "value": -40,
+                "reason": "偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。"
+              }
+            ],
+            "riskNotes": [
+              "偏移落点疑似下载、打开、详情或广告热区，请调整落点避开危险控件。",
+              "偏移风险：落点命中危险 CTA 或广告热区（偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。）"
+            ],
+            "guidance": {
+              "tone": "danger",
+              "label": "不建议",
+              "reason": "偏移落点存在越界或命中危险控件风险，请微调落点并开启 GKD「轨迹提示」核对红点。"
+            }
+          },
+          {
+            "rank": 2,
+            "strategyName": "ambiguousTargetNarrowing",
+            "matches": [
+              "[vid=\"ad_click_area\"] - ViewGroup[visibleToUser=true][childCount=2]"
+            ],
+            "action": "clickCenter",
+            "position": {
+              "left": "width * 0.5",
+              "bottom": "height * 0.1939"
+            },
+            "riskLevel": "high",
+            "finalScore": 0,
+            "rankAdjustment": -60,
+            "rankPenalty": 0,
+            "validationStatus": "satisfied",
+            "hitCount": 1,
+            "clickNodeIds": [
+              2
+            ],
+            "supportNodeIds": [
+              5
+            ],
+            "riskItems": [
+              {
+                "label": "基础策略",
+                "value": 78,
+                "reason": "来自 selector 策略优先级"
+              },
+              {
+                "label": "唯一命中",
+                "value": 18,
+                "reason": "当前快照只命中一个锚点节点"
+              },
+              {
+                "label": "activityIds",
+                "value": 12,
+                "reason": "规则被限制在当前 Activity"
+              },
+              {
+                "label": "落点危险 CTA",
+                "value": -90,
+                "reason": "偏移落点命中的控件含下载、安装、打开等高危词"
+              },
+              {
+                "label": "结构复杂度",
+                "value": -4,
+                "reason": "使用了一跳结构关系，需要验证"
+              },
+              {
+                "label": "落点命中危险 CTA 或广告热区",
+                "value": -40,
+                "reason": "偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。"
+              }
+            ],
+            "riskNotes": [
+              "偏移落点疑似下载、打开、详情或广告热区，请调整落点避开危险控件。",
+              "偏移风险：落点命中危险 CTA 或广告热区（偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。）"
+            ],
+            "guidance": {
+              "tone": "danger",
+              "label": "不建议",
+              "reason": "偏移落点存在越界或命中危险控件风险，请微调落点并开启 GKD「轨迹提示」核对红点。"
+            }
+          },
+          {
+            "rank": 3,
+            "strategyName": "structuralTargetFallback",
+            "matches": [
+              "ViewGroup[visibleToUser=true][childCount=2][width<=1000][height<=1230]"
+            ],
+            "action": "clickCenter",
+            "position": {
+              "left": "width * 0.5",
+              "bottom": "height * 0.1939"
+            },
+            "riskLevel": "high",
+            "finalScore": 0,
+            "rankAdjustment": -60,
+            "rankPenalty": 0,
+            "validationStatus": "satisfied",
+            "hitCount": 1,
+            "clickNodeIds": [
+              2
+            ],
+            "supportNodeIds": [],
+            "riskItems": [
+              {
+                "label": "基础策略",
+                "value": 68,
+                "reason": "来自 selector 策略优先级"
+              },
+              {
+                "label": "唯一命中",
+                "value": 18,
+                "reason": "当前快照只命中一个锚点节点"
+              },
+              {
+                "label": "activityIds",
+                "value": 12,
+                "reason": "规则被限制在当前 Activity"
+              },
+              {
+                "label": "无特征容器偏大",
+                "value": -18,
+                "reason": "锚点节点面积超过屏幕 20% 且缺少文字/ID/子特征约束，建议补充特征约束"
+              },
+              {
+                "label": "落点危险 CTA",
+                "value": -90,
+                "reason": "偏移落点命中的控件含下载、安装、打开等高危词"
+              },
+              {
+                "label": "无语义锚点",
+                "value": -35,
+                "reason": "纯匿名结构选择器缺少文字或资源 ID 锚点，同页面极易误触"
+              },
+              {
+                "label": "落点命中危险 CTA 或广告热区",
+                "value": -40,
+                "reason": "偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。"
+              }
+            ],
+            "riskNotes": [
+              "偏移落点疑似下载、打开、详情或广告热区，请调整落点避开危险控件。",
+              "偏移风险：落点命中危险 CTA 或广告热区（偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。）"
+            ],
+            "guidance": {
+              "tone": "danger",
+              "label": "不建议",
+              "reason": "偏移落点存在越界或命中危险控件风险，请微调落点并开启 GKD「轨迹提示」核对红点。"
+            }
+          }
+        ],
+        "ruleDraft": {
+          "id": "com.demo.modal",
+          "name": "Demo Modal",
+          "groups": [
+            {
+              "key": 0,
+              "name": "弹窗广告",
+              "matchTime": 10000,
+              "actionMaximum": 1,
+              "actionCd": 1200,
+              "resetMatch": "activity",
+              "rules": [
+                {
+                  "key": 0,
+                  "matches": [
+                    "@ViewGroup[visibleToUser=true][childCount=2] > TextView[text=\"限时邀1位好友立得\"]"
+                  ],
+                  "name": "子锚点收窄父容器",
+                  "activityIds": "com.demo.modal.TaskCenterActivity",
+                  "fastQuery": true,
+                  "action": "clickCenter",
+                  "position": {
+                    "left": "width * 0.5",
+                    "bottom": "height * 0.1939"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "strictValid": true
+      }
+    ],
+    "reapplyResults": [
+      {
+        "id": "reapply-to-dangerous-cta",
+        "matchesFreshRegeneration": true,
+        "topCandidate": {
+          "rank": 1,
+          "strategyName": "ambiguousTargetNarrowing",
+          "matches": [
+            "@ViewGroup[visibleToUser=true][childCount=2] > TextView[text=\"限时邀1位好友立得\"]"
+          ],
+          "action": "clickCenter",
+          "position": {
+            "left": "width * 0.5",
+            "bottom": "height * 0.1939"
+          },
+          "riskLevel": "high",
+          "finalScore": 0,
+          "rankAdjustment": -60,
+          "rankPenalty": 0,
+          "validationStatus": "satisfied",
+          "hitCount": 1,
+          "clickNodeIds": [
+            2
+          ],
+          "supportNodeIds": [
+            3
+          ],
+          "riskItems": [
+            {
+              "label": "基础策略",
+              "value": 88,
+              "reason": "来自 selector 策略优先级"
+            },
+            {
+              "label": "唯一命中",
+              "value": 18,
+              "reason": "当前快照只命中一个锚点节点"
+            },
+            {
+              "label": "activityIds",
+              "value": 12,
+              "reason": "规则被限制在当前 Activity"
+            },
+            {
+              "label": "落点危险 CTA",
+              "value": -90,
+              "reason": "偏移落点命中的控件含下载、安装、打开等高危词"
+            },
+            {
+              "label": "结构复杂度",
+              "value": -4,
+              "reason": "使用了一跳结构关系，需要验证"
+            },
+            {
+              "label": "落点命中危险 CTA 或广告热区",
+              "value": -40,
+              "reason": "偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。"
+            }
+          ],
+          "riskNotes": [
+            "偏移落点疑似下载、打开、详情或广告热区，请调整落点避开危险控件。",
+            "偏移风险：落点命中危险 CTA 或广告热区（偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。）"
+          ],
+          "guidance": {
+            "tone": "danger",
+            "label": "不建议",
+            "reason": "偏移落点存在越界或命中危险控件风险，请微调落点并开启 GKD「轨迹提示」核对红点。"
+          }
+        }
+      },
+      {
+        "id": "reapply-to-screen-ratio",
+        "matchesFreshRegeneration": true,
+        "topCandidate": {
+          "rank": 1,
+          "strategyName": "ambiguousTargetNarrowing",
+          "matches": [
+            "@ViewGroup[visibleToUser=true][childCount=2] > TextView[text=\"限时邀1位好友立得\"]"
+          ],
+          "action": "clickCenter",
+          "position": {
+            "x": "screenWidth * 0.912",
+            "y": "screenHeight * 0.2517"
+          },
+          "riskLevel": "low",
+          "finalScore": 86,
+          "rankAdjustment": 0,
+          "rankPenalty": 0,
+          "validationStatus": "satisfied",
+          "hitCount": 1,
+          "clickNodeIds": [
+            2
+          ],
+          "supportNodeIds": [
+            3
+          ],
+          "riskItems": [
+            {
+              "label": "基础策略",
+              "value": 88,
+              "reason": "来自 selector 策略优先级"
+            },
+            {
+              "label": "唯一命中",
+              "value": 18,
+              "reason": "当前快照只命中一个锚点节点"
+            },
+            {
+              "label": "activityIds",
+              "value": 12,
+              "reason": "规则被限制在当前 Activity"
+            },
+            {
+              "label": "结构复杂度",
+              "value": -4,
+              "reason": "使用了一跳结构关系，需要验证"
+            },
+            {
+              "label": "屏幕比例跨机型易漂移",
+              "value": -10,
+              "reason": "按屏幕比例（x/y）定位在小窗、分屏、折叠屏或不同宽高比机型上容易偏离，若页面存在稳定容器节点建议改用按节点偏移。"
+            }
+          ],
+          "riskNotes": [
+            "偏移风险：屏幕比例跨机型易漂移（按屏幕比例（x/y）定位在小窗、分屏、折叠屏或不同宽高比机型上容易偏离，若页面存在稳定容器节点建议改用按节点偏移。）"
+          ],
+          "guidance": {
+            "tone": "recommend",
+            "label": "建议选这个",
+            "reason": "锚点节点唯一命中且风险低，执行偏移点击（按屏幕 · 91.2%, 25.2%）；建议开启 GKD「轨迹提示」核对真机点击红点。"
+          }
+        }
+      },
+      {
+        "id": "reapply-to-invalid-draft",
+        "matchesFreshRegeneration": true,
+        "topCandidate": {
+          "rank": 1,
+          "strategyName": "ambiguousTargetNarrowing",
+          "matches": [
+            "@ViewGroup[visibleToUser=true][childCount=2] > TextView[text=\"限时邀1位好友立得\"]"
+          ],
+          "action": null,
+          "position": null,
+          "riskLevel": "high",
+          "finalScore": 36,
+          "rankAdjustment": 0,
+          "rankPenalty": 0,
+          "validationStatus": "satisfied",
+          "hitCount": 1,
+          "clickNodeIds": [
+            2
+          ],
+          "supportNodeIds": [
+            3
+          ],
+          "riskItems": [
+            {
+              "label": "基础策略",
+              "value": 88,
+              "reason": "来自 selector 策略优先级"
+            },
+            {
+              "label": "唯一命中",
+              "value": 18,
+              "reason": "当前快照只命中一个点击目标"
+            },
+            {
+              "label": "activityIds",
+              "value": 12,
+              "reason": "规则被限制在当前 Activity"
+            },
+            {
+              "label": "目标偏大",
+              "value": -18,
+              "reason": "点击目标面积超过屏幕 20%"
+            },
+            {
+              "label": "不可点击且未坐标点击",
+              "value": -22,
+              "reason": "最终点击节点 clickable=false 且未使用 clickCenter，无障碍点击可能无效"
+            },
+            {
+              "label": "父节点过大",
+              "value": -20,
+              "reason": "@ 抬升后的父节点点击区域偏大"
+            },
+            {
+              "label": "结构复杂度",
+              "value": -4,
+              "reason": "使用了一跳结构关系，需要验证"
+            }
+          ],
+          "riskNotes": [
+            "点击偏移草稿尚不完整，暂不生成 position：y：缺少垂直坐标（top/bottom/y 至少一项）"
+          ],
+          "guidance": {
+            "tone": "danger",
+            "label": "不建议",
+            "reason": "风险分较高，除非推荐项失败再测试。"
+          }
+        }
+      }
+    ],
+    "selectionOptionResults": [
+      {
+        "id": "point-on-modal-title-default-vs-offset",
+        "pickedNodeId": 3,
+        "defaultOptionNodeIds": [
+          3
+        ],
+        "offsetOptionNodeIds": [
+          3,
+          1,
+          2,
+          0
+        ]
+      }
+    ],
+    "customScenarioResults": [
+      {
+        "id": "custom-scenario-with-node-position-draft",
+        "scenario": {
+          "name": "快手弹窗外偏移",
+          "description": "用户自定义场景",
+          "detail": "由 AI 辅助生成，可继续手动调整参数。",
+          "activityIdsMode": "current",
+          "settings": {
+            "groupName": "弹窗广告",
+            "activityIds": "",
+            "matchTime": 10000,
+            "actionMaximum": 1,
+            "actionCd": 1200,
+            "resetMatch": "activity",
+            "action": "clickCenter",
+            "actionDelay": null,
+            "forcedTime": null,
+            "matchRoot": null,
+            "positionDraft": {
+              "enabled": true,
+              "anchor": "node",
+              "position": {
+                "top": "-height * 0.0571",
+                "right": "-width * 0.0563"
+              }
+            }
+          }
+        },
+        "resolvedSettings": {
+          "groupName": "弹窗广告",
+          "activityIds": "com.demo.modal.TaskCenterActivity",
+          "matchTime": 10000,
+          "actionMaximum": 1,
+          "actionCd": 1200,
+          "resetMatch": "activity",
+          "action": "clickCenter",
+          "actionDelay": null,
+          "forcedTime": null,
+          "matchRoot": null,
+          "positionDraft": {
+            "enabled": true,
+            "anchor": "node",
+            "position": {
+              "top": "-height * 0.0571",
+              "right": "-width * 0.0563"
+            }
+          }
+        }
+      },
+      {
+        "id": "custom-scenario-with-disabled-position-draft",
+        "scenario": {
+          "name": "关闭态偏移草稿",
+          "description": "用户自定义场景",
+          "detail": "由 AI 辅助生成，可继续手动调整参数。",
+          "activityIdsMode": "empty",
+          "settings": {
+            "groupName": "关闭态偏移草稿",
+            "activityIds": "",
+            "matchTime": null,
+            "actionMaximum": null,
+            "actionCd": null,
+            "resetMatch": "",
+            "actionDelay": null,
+            "forcedTime": null,
+            "matchRoot": null,
+            "positionDraft": {
+              "enabled": false,
+              "anchor": "screen",
+              "position": {
+                "x": "screenWidth * 0.912",
+                "y": "screenHeight * 0.2517"
+              }
+            }
+          }
+        },
+        "resolvedSettings": {
+          "groupName": "关闭态偏移草稿",
+          "activityIds": "",
+          "matchTime": null,
+          "actionMaximum": null,
+          "actionCd": null,
+          "resetMatch": "",
+          "actionDelay": null,
+          "forcedTime": null,
+          "matchRoot": null,
+          "positionDraft": {
+            "enabled": false,
+            "anchor": "screen",
+            "position": {
+              "x": "screenWidth * 0.912",
+              "y": "screenHeight * 0.2517"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,9 +1,13 @@
 package com.gkdrulebuilder.android.domain.flow
 
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
+import com.gkdrulebuilder.android.domain.rules.ClickPositionAnchor
+import com.gkdrulebuilder.android.domain.rules.ClickPositionDraftConfig
 import com.gkdrulebuilder.android.domain.rules.RuleSettings
 import com.gkdrulebuilder.android.domain.rules.SwipeDraftConfig as RuleSwipeDraft
+import com.gkdrulebuilder.android.domain.rules.detectPositionAnchor
 import com.gkdrulebuilder.android.domain.rules.isDynamicActivityId
+import com.gkdrulebuilder.android.domain.rules.resolvePositionDraft
 import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue as SwipeCoordValue
 import com.gkdrulebuilder.android.domain.swipe.GkdPosition as SwipePosition
 import com.gkdrulebuilder.android.domain.swipe.SwipeCoordinateAnchor
@@ -81,6 +85,17 @@ fun parseCustomScenario(
     }
 
     val swipeDraft = normalizeSwipeDraftFromPayload(payload["swipeArg"])
+    val positionDraft = normalizePositionDraftFromPayload(
+        rawDraft = payload["positionDraft"],
+        rawPosition = payload["position"],
+    )
+    val rawAction = normalizeAction(payload["action"])
+    val resolvedAction = when {
+        swipeDraft != null -> "swipe"
+        positionDraft?.enabled == true ->
+            if (rawAction == "longClickCenter") "longClickCenter" else "clickCenter"
+        else -> rawAction
+    }
 
     return CustomScenario(
         id = "custom-$nowMs",
@@ -95,11 +110,12 @@ fun parseCustomScenario(
             actionMaximum = readOptionalNumber(payload["actionMaximum"]),
             actionCd = readOptionalNumber(payload["actionCd"]),
             resetMatch = normalizeResetMatch(payload["resetMatch"]),
-            action = if (swipeDraft != null) "swipe" else normalizeAction(payload["action"]),
+            action = resolvedAction,
             actionDelay = readOptionalNumber(payload["actionDelay"]),
             forcedTime = readOptionalNumber(payload["forcedTime"]),
             matchRoot = readOptionalBoolean(payload["matchRoot"]),
             swipeDraft = swipeDraft,
+            positionDraft = positionDraft,
         ),
     )
 }
@@ -158,6 +174,9 @@ fun RuleSettings.toScenarioSettingsJsonObject(): JsonObject = buildJsonObject {
                 put("duration", draft.duration)
             },
         )
+    }
+    positionDraft?.let { draft ->
+        put("positionDraft", draft.toJsonObject())
     }
 }
 
@@ -371,6 +390,46 @@ private fun normalizeSwipeDraftFromPayload(value: JsonElement?): RuleSwipeDraft?
         start = swipeArg.start,
         end = resolvedEnd,
         duration = swipeArg.duration,
+    )
+}
+
+private fun normalizePositionDraftFromPayload(
+    rawDraft: JsonElement?,
+    rawPosition: JsonElement?,
+): ClickPositionDraftConfig? {
+    val draftObj = rawDraft as? JsonObject
+    val rawPos = if (draftObj != null) draftObj["position"] else rawPosition
+    val coerced = coercePosition(rawPos) ?: return null
+
+    val resolved = resolvePositionDraft(
+        ClickPositionDraftConfig(
+            enabled = true,
+            anchor = ClickPositionAnchor.CUSTOM,
+            position = coerced,
+        ),
+    )
+    if (!resolved.ok || resolved.position == null) return null
+
+    val enabled = if (draftObj != null) {
+        readOptionalBoolean(draftObj["enabled"]) ?: true
+    } else {
+        true
+    }
+    val detectedAnchor = detectPositionAnchor(resolved.position)
+    val explicitAnchor = (draftObj?.get("anchor") as? JsonPrimitive)
+        ?.takeIf { it.isString }
+        ?.content
+        ?.let(ClickPositionAnchor::fromWire)
+    val anchor = if (explicitAnchor == ClickPositionAnchor.CUSTOM) {
+        ClickPositionAnchor.CUSTOM
+    } else {
+        detectedAnchor
+    }
+
+    return ClickPositionDraftConfig(
+        enabled = enabled,
+        anchor = anchor,
+        position = resolved.position,
     )
 }
 

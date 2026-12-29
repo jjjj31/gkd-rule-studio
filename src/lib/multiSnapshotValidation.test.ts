@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MultiSnapshotValidationPanel } from "../components/MultiSnapshotValidationPanel";
-import type { AppRuleDraft, GkdSwipeArg } from "../types/ruleDraft";
+import type { AppRuleDraft, GkdPosition, GkdSwipeArg } from "../types/ruleDraft";
 import type {
   ParsedGkdSnapshot,
   RawGkdSnapshot,
@@ -386,7 +386,104 @@ describe("multi-snapshot rule validation", () => {
     expect(result.message).toContain("起点");
     expect(result.message).not.toContain("终点");
   });
+
+  it("fails a positive click-position sample when the evaluated offset goes out of screen bounds", () => {
+    const app = positionApp({ right: "-width * 0.9", top: "-height * 0.05" });
+    const result = evaluateMultiSnapshotSample({
+      sample: sample(70, "positive"),
+      snapshot: snapshotSized(70, "弹窗卡片", 400, 800),
+      app,
+      run: { token: 1, appKey: "pos-oob" },
+    });
+    expect(result.verdict).toBe("fail");
+    expect(result.message).toContain("越界");
+    expect(result.message).toContain("420,");
+    expect(result.message).toContain("400×800");
+  });
+
+  it("fails a positive click-position sample when position expression fails evaluation (div-by-zero)", () => {
+    const app = positionApp({ left: "100 / (width - width)", top: "height * 0.5" });
+    const result = evaluateMultiSnapshotSample({
+      sample: sample(71, "positive"),
+      snapshot: snapshotSized(71, "弹窗卡片", 1080, 2400),
+      app,
+      run: { token: 1, appKey: "pos-div0" },
+    });
+    expect(result.verdict).toBe("fail");
+    expect(result.message).toContain("求值失败");
+  });
+
+  it("passes a positive click-position sample with valid outside-node micro-offset across resolutions", () => {
+    const app = positionApp({ right: "-width * 0.0563", top: "-height * 0.0571" });
+    const result = evaluateMultiSnapshotSample({
+      sample: sample(72, "positive"),
+      snapshot: snapshotSized(72, "弹窗卡片", 720, 1600),
+      app,
+      run: { token: 1, appKey: "pos-ok" },
+    });
+    expect(result.verdict).toBe("pass");
+    expect(result.message).not.toContain("漂移");
+  });
+
+  it("appends a soft drift warning when a positive click-position sample lands on a dangerous CTA button", () => {
+    const app = positionApp({ left: "width * 0.5", bottom: "height * 0.15" });
+    const snapWithCta = normalizeSnapshot(
+      {
+        id: 73,
+        appId: "com.demo",
+        activityId: "com.demo.MainActivity",
+        screenWidth: 1080,
+        screenHeight: 2400,
+        isLandscape: false,
+        appInfo: { id: "com.demo", name: "Demo" },
+        nodes: [
+          node(0, -1, attr({ name: "android.widget.FrameLayout", childCount: 1, right: 1080, bottom: 2400, width: 1080, height: 2400 })),
+          node(1, 0, attr({ name: "android.view.ViewGroup", text: "弹窗卡片", visibleToUser: true, left: 140, top: 660, right: 940, bottom: 1640, width: 800, height: 980, childCount: 1 })),
+          node(2, 1, attr({ name: "android.widget.Button", text: "立即下载", clickable: true, visibleToUser: true, left: 240, top: 1400, right: 840, bottom: 1580, width: 600, height: 180 })),
+        ],
+      },
+      "blob:cta-73",
+      "73.zip",
+    );
+    const result = evaluateMultiSnapshotSample({
+      sample: sample(73, "positive"),
+      snapshot: snapWithCta,
+      app,
+      run: { token: 1, appKey: "pos-cta" },
+    });
+    expect(result.verdict).toBe("pass");
+    expect(result.message).toContain("漂移");
+    expect(result.message).toContain("立即下载");
+  });
+
+  it("keeps a non-triggering negative click-position sample passing", () => {
+    const app = positionApp({ right: "-width * 0.0563", top: "-height * 0.0571" });
+    const result = evaluateMultiSnapshotSample({
+      sample: sample(74, "negative"),
+      snapshot: snapshotSized(74, "普通页面", 720, 1600),
+      app,
+      run: { token: 1, appKey: "pos-neg" },
+    });
+    expect(result.verdict).toBe("pass");
+  });
 });
+
+function positionApp(position: GkdPosition): AppRuleDraft {
+  return {
+    id: "com.demo",
+    name: "Demo",
+    groups: [{
+      key: 0,
+      name: "弹窗关闭",
+      rules: [{
+        key: 0,
+        matches: ['[text="弹窗卡片"][visibleToUser=true]'],
+        action: "clickCenter",
+        position,
+      }],
+    }],
+  };
+}
 
 function swipeApp(swipeArg: GkdSwipeArg): AppRuleDraft {
   return {

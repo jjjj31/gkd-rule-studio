@@ -24,6 +24,7 @@ import type {
 } from "../types/ruleDraft";
 import { applyActionPlanToRule, buildActionPlan } from "./actionPlan";
 import { candidateDedupeKey } from "./candidateIdentity";
+import { isClickPositionEnabled } from "./clickPosition";
 import { parseActivityIdsSetting } from "./customScenario";
 import { scoreCandidate } from "./riskScoring";
 import {
@@ -53,8 +54,8 @@ interface CandidateSeed {
 /** 候选点击目标偏离用户所选控件（且不是其可点祖先）时的排序降权分。 */
 const OFF_TARGET_RANK_PENALTY = 25;
 
-/** 滑动模式下应跳过的点击专属策略：这些策略会把可点击父容器/广告容器抬上来。 */
-const SWIPE_SKIPPED_STRATEGIES: Record<string, true> = {
+/** 滑动或点击偏移模式下应跳过的点击专属抬升策略：这些策略会把可点击父容器/广告容器抬上来。 */
+const ANCHOR_LOCKED_SKIPPED_STRATEGIES: Record<string, true> = {
   clickableAncestorFallback: true,
   clickParentDirectChildText: true,
   clickParentByChildIdVid: true,
@@ -65,6 +66,8 @@ export function generateSelectorCandidates(
   context: GenerationContext,
 ): SelectorCandidate[] {
   const isSwipeMode = context.ruleSettings.action === "swipe";
+  const isPositionMode = isClickPositionEnabled(context.ruleSettings);
+  const isAnchorLocked = isSwipeMode || isPositionMode;
   const rawSeeds = [
     ...stableResourceSemantic(context),
     ...exactVid(context),
@@ -86,16 +89,17 @@ export function generateSelectorCandidates(
   ];
   const seeds = rawSeeds
     .filter(
-      (seed) => !isSwipeMode || SWIPE_SKIPPED_STRATEGIES[seed.strategyName] !== true,
+      (seed) =>
+        !isAnchorLocked || ANCHOR_LOCKED_SKIPPED_STRATEGIES[seed.strategyName] !== true,
     )
     .map((seed) =>
-      isSwipeMode ? { ...seed, plan: ensureSwipeVisibleToUser(seed.plan) } : seed,
+      isAnchorLocked ? { ...seed, plan: ensureAnchorVisibleToUser(seed.plan) } : seed,
     );
 
   const visualTargetIds = buildVisualTargetIds({
     snapshot: context.snapshot,
     pickedNode: context.pickedNode,
-    clickableAncestor: context.clickableAncestor,
+    clickableAncestor: isPositionMode ? null : context.clickableAncestor,
   });
   const candidates = seeds
     .map((seed, index) => buildCandidate(context, seed, index, visualTargetIds))
@@ -602,7 +606,13 @@ function clickableAncestorFallback(context: GenerationContext): CandidateSeed[] 
 function visibleNodeFallback(context: GenerationContext): CandidateSeed[] {
   const node = context.pickedNode;
   if (preferredTextualAttr(node) || childStableSelector(node)) return [];
-  if (!node.attr.clickable && context.clickableAncestor) return [];
+  if (
+    !node.attr.clickable &&
+    context.clickableAncestor &&
+    !isClickPositionEnabled(context.ruleSettings)
+  ) {
+    return [];
+  }
 
   return [
     {
@@ -1438,8 +1448,8 @@ function addVisibleToUser(selector: SimpleSelector): SimpleSelector {
   };
 }
 
-/** 滑动模式下给目标选择器默认补 [visibleToUser=true]，防止 ViewPager 离屏节点反复狂滑。 */
-function ensureSwipeVisibleToUser(plan: SelectorPlan): SelectorPlan {
+/** 滑动/点击偏移模式下给锚点或触发目标默认补 [visibleToUser=true]，防止离屏残留节点误触。 */
+function ensureAnchorVisibleToUser(plan: SelectorPlan): SelectorPlan {
   switch (plan.kind) {
     case "simple":
       return { kind: "simple", selector: addVisibleToUser(plan.selector) };
@@ -1454,7 +1464,9 @@ function ensureSwipeVisibleToUser(plan: SelectorPlan): SelectorPlan {
     case "matchesChain":
       return { ...plan, target: addVisibleToUser(plan.target) };
     case "ancestorDescendant":
-      return { ...plan, descendant: addVisibleToUser(plan.descendant) };
+      return plan.ancestor.at
+        ? { ...plan, ancestor: addVisibleToUser(plan.ancestor) }
+        : { ...plan, descendant: addVisibleToUser(plan.descendant) };
   }
 }
 

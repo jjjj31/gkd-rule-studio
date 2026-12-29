@@ -1,10 +1,14 @@
 package com.gkdrulebuilder.android.domain.rules
 
+import com.gkdrulebuilder.android.domain.core.NodePoint
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
 import com.gkdrulebuilder.android.domain.core.nodeArea
+import com.gkdrulebuilder.android.domain.core.pickNodeAtPoint
 import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
 
+private val SEMANTIC_RULE_SELECTOR_PATTERN =
+    Regex("""\b(?:text|desc|id|vid)\s*(?:=|!=|\*=|\^=|\$=|~=)""")
 private val AD_LIKE_WORD_PATTERN = Regex("""\bad\b""")
 private val SKIP_DIGIT_PREFIX_PATTERN = Regex(
     """^(?:跳过|skip)[\s|｜·•:：\-/()（）]*\d+""",
@@ -46,24 +50,76 @@ fun scoreCandidate(
     }
 
     val target = validation.clickNodes.firstOrNull()
+    val rulePosition = rule.position
+    val isClickPosition = rule.action != "swipe" && rulePosition != null
+    val positionReport = if (isClickPosition) {
+        evaluatePositionGuardrails(
+            position = rulePosition!!,
+            snapshot = snapshot,
+            anchorNode = target,
+            rule = rule,
+        )
+    } else {
+        null
+    }
+    val evaluatedPointTargets = if (isClickPosition) {
+        collectEvaluatedClickPointTargets(snapshot, positionReport, target)
+    } else {
+        emptyList()
+    }
+
     addHitCountScore(items, validation.hitCount)
     addActivityScore(items, rule.activityIds, allowNoActivityIds)
-    addBoundsScore(items, snapshot, target, rule)
-    addClickableScore(items, target, rule.action)
-    addTextRiskScore(items, validation.clickNodes, plan, rule.action)
+    addBoundsScore(items, snapshot, target, rule, plan)
+    addClickableScore(items, target, rule.action, isClickPosition)
+    addTextRiskScore(
+        items,
+        validation.clickNodes,
+        plan,
+        rule.action,
+        isClickPosition,
+        evaluatedPointTargets,
+        target,
+        snapshot,
+    )
     addAnonymousAnchorScore(items, plan)
     addDynamicCountdownScore(items, plan)
-    addAdSdkOverlayScore(items, validation.clickNodes, rule.action)
+    addAdSdkOverlayScore(
+        items,
+        validation.clickNodes,
+        rule.action,
+        isClickPosition,
+        evaluatedPointTargets,
+        target,
+        snapshot,
+    )
     addAdSdkSignatureScore(items, validation.clickNodes)
-    addAdContextScore(items, snapshot, validation.clickNodes, rule.action)
-    addParentRiskScore(items, snapshot, plan, validation)
+    addAdContextScore(
+        items,
+        snapshot,
+        validation.clickNodes,
+        rule.action,
+        isClickPosition,
+        evaluatedPointTargets,
+        target,
+    )
+    addParentRiskScore(items, snapshot, plan, validation, isClickPosition)
     addComplexityScore(items, plan)
+    addPositionGuardrailScore(items, positionReport)
 
     if (rule.action == "swipe") {
         for (index in items.indices) {
             if (items[index].reason.contains("点击目标")) {
                 items[index] = items[index].copy(
                     reason = items[index].reason.replace("点击目标", "触发节点"),
+                )
+            }
+        }
+    } else if (isClickPosition) {
+        for (index in items.indices) {
+            if (items[index].reason.contains("点击目标")) {
+                items[index] = items[index].copy(
+                    reason = items[index].reason.replace("点击目标", "锚点节点"),
                 )
             }
         }
@@ -175,11 +231,13 @@ private fun addBoundsScore(
     snapshot: NormalizedSnapshot,
     target: NormalizedSnapshotNode?,
     rule: RuleDraft,
+    plan: SelectorPlan,
 ) {
     if (target == null) return
     val screenArea = snapshot.screenWidth.toDouble() * snapshot.screenHeight.toDouble()
     val ratio = if (screenArea > 0.0) nodeArea(target.attr) / screenArea else 1.0
     val isSwipe = rule.action == "swipe"
+    val isClickPosition = !isSwipe && rule.position != null
 
     if (isSwipe) {
         if (ratio <= 0.03) {
@@ -233,6 +291,64 @@ private fun addBoundsScore(
                     label = "目标过大",
                     value = -35,
                     reason = "触发节点面积超过屏幕 35% 且无具体锚点，可能是泛化整屏容器",
+                ),
+            )
+        }
+        return
+    }
+
+    if (isClickPosition) {
+        if (ratio <= 0.03) {
+            items.add(
+                RiskItem(
+                    label = "小目标",
+                    value = 12,
+                    reason = "锚点节点面积不超过屏幕 3%",
+                ),
+            )
+            return
+        }
+        if (ratio <= 0.08) {
+            items.add(
+                RiskItem(
+                    label = "目标尺寸",
+                    value = 6,
+                    reason = "锚点节点面积不超过屏幕 8%",
+                ),
+            )
+            return
+        }
+        val hasNodeSemantic = !target.attr.text.isNullOrEmpty() ||
+            !target.attr.desc.isNullOrEmpty() ||
+            !target.attr.id.isNullOrEmpty() ||
+            !target.attr.vid.isNullOrEmpty()
+        val hasFeatureConstraint = hasNodeSemantic ||
+            planHasSemanticFeature(plan) ||
+            ruleSelectorsHaveSemanticFeature(rule)
+        if (hasFeatureConstraint) return
+
+        if (ratio > 0.85) {
+            items.add(
+                RiskItem(
+                    label = "裸全屏锚点",
+                    value = -60,
+                    reason = "锚点节点几乎覆盖全屏且缺少文字/ID/子特征约束，极易误触，请点「+ 加特征」或改选弹窗卡片",
+                ),
+            )
+        } else if (ratio > 0.35) {
+            items.add(
+                RiskItem(
+                    label = "无特征大容器锚点",
+                    value = -35,
+                    reason = "锚点节点面积超过屏幕 35% 且缺少文字/ID/子特征约束，建议点「+ 加特征」或改选弹窗卡片",
+                ),
+            )
+        } else if (ratio > 0.2) {
+            items.add(
+                RiskItem(
+                    label = "无特征容器偏大",
+                    value = -18,
+                    reason = "锚点节点面积超过屏幕 20% 且缺少文字/ID/子特征约束，建议补充特征约束",
                 ),
             )
         }
@@ -314,9 +430,26 @@ private fun addClickableScore(
     items: MutableList<RiskItem>,
     target: NormalizedSnapshotNode?,
     action: String?,
+    isClickPosition: Boolean,
 ) {
     if (target == null) return
     if (action == "swipe") return
+
+    if (isClickPosition) {
+        val isCompatible = action == null ||
+            action == "clickCenter" ||
+            action == "longClickCenter"
+        if (!isCompatible) {
+            items.add(
+                RiskItem(
+                    label = "动作与偏移坐标冲突",
+                    value = -50,
+                    reason = "action \"$action\" 与 position 冲突，节点点击会静默忽略偏移坐标，请改用 clickCenter",
+                ),
+            )
+        }
+        return
+    }
 
     if (target.attr.clickable) {
         items.add(
@@ -346,15 +479,7 @@ private fun addClickableScore(
 }
 
 private fun addAnonymousAnchorScore(items: MutableList<RiskItem>, plan: SelectorPlan) {
-    val hasSemanticAnchor = getPlanSelectors(plan).any { selector ->
-        selector.conditions.any { condition ->
-            condition.attr == SelectorAttr.ID ||
-                condition.attr == SelectorAttr.VID ||
-                condition.attr == SelectorAttr.TEXT ||
-                condition.attr == SelectorAttr.DESC
-        }
-    }
-    if (hasSemanticAnchor) return
+    if (planHasSemanticFeature(plan)) return
     items.add(
         RiskItem(
             label = "无语义锚点",
@@ -369,10 +494,41 @@ private fun addTextRiskScore(
     clickNodes: List<NormalizedSnapshotNode>,
     plan: SelectorPlan,
     action: String?,
+    isClickPosition: Boolean,
+    evaluatedPointTargets: List<NormalizedSnapshotNode>,
+    anchorNode: NormalizedSnapshotNode?,
+    snapshot: NormalizedSnapshot,
 ) {
     if (clickNodes.isEmpty()) return
 
-    if (action != "swipe") {
+    if (isClickPosition) {
+        val hasDangerousPointHit = evaluatedPointTargets.any { node ->
+            val textDesc = listOf(node.attr.text, node.attr.desc)
+                .filter { !it.isNullOrEmpty() }
+                .joinToString(" ")
+                .lowercase()
+            if (RiskWords.DANGEROUS_CLICK_WORDS.any { word -> textDesc.contains(word.lowercase()) }) {
+                return@any true
+            }
+            if (isLargeSelfAnchor(snapshot, node, anchorNode)) {
+                return@any false
+            }
+            val idVid = listOf(node.attr.id, node.attr.vid)
+                .filter { !it.isNullOrEmpty() }
+                .joinToString(" ")
+                .lowercase()
+            RiskWords.DANGEROUS_CLICK_WORDS.any { word -> idVid.contains(word.lowercase()) }
+        }
+        if (hasDangerousPointHit) {
+            items.add(
+                RiskItem(
+                    label = "落点危险 CTA",
+                    value = -90,
+                    reason = "偏移落点命中的控件含下载、安装、打开等高危词",
+                ),
+            )
+        }
+    } else if (action != "swipe") {
         val hasDangerousHit = clickNodes.any { node ->
             val nodeText = listOf(node.attr.text, node.attr.desc, node.attr.id, node.attr.vid)
                 .filter { !it.isNullOrEmpty() }
@@ -429,8 +585,27 @@ private fun addAdSdkOverlayScore(
     items: MutableList<RiskItem>,
     clickNodes: List<NormalizedSnapshotNode>,
     action: String?,
+    isClickPosition: Boolean,
+    evaluatedPointTargets: List<NormalizedSnapshotNode>,
+    anchorNode: NormalizedSnapshotNode?,
+    snapshot: NormalizedSnapshot,
 ) {
     if (action == "swipe") return
+    if (isClickPosition) {
+        val hasPointOverlay = evaluatedPointTargets.any { node ->
+            !isLargeSelfAnchor(snapshot, node, anchorNode) && isAdSdkOverlayTarget(node)
+        }
+        if (hasPointOverlay) {
+            items.add(
+                RiskItem(
+                    label = "落点广告遮罩热区",
+                    value = -90,
+                    reason = "偏移落点命中广告 SDK 遮罩/热区，可能打开广告详情",
+                ),
+            )
+        }
+        return
+    }
     if (!clickNodes.any(::isAdSdkOverlayTarget)) return
     items.add(
         RiskItem(
@@ -462,10 +637,27 @@ private fun addAdContextScore(
     snapshot: NormalizedSnapshot,
     clickNodes: List<NormalizedSnapshotNode>,
     action: String?,
+    isClickPosition: Boolean,
+    evaluatedPointTargets: List<NormalizedSnapshotNode>,
+    anchorNode: NormalizedSnapshotNode?,
 ) {
     val target = clickNodes.firstOrNull() ?: return
 
-    if (action != "swipe" && clickNodes.any { isLargeAdHotArea(snapshot, it) }) {
+    if (isClickPosition) {
+        val hasPointHotArea = evaluatedPointTargets.any { node ->
+            !isLargeSelfAnchor(snapshot, node, anchorNode) && isLargeAdHotArea(snapshot, node)
+        }
+        if (hasPointHotArea) {
+            items.add(
+                RiskItem(
+                    label = "落点广告热区",
+                    value = -90,
+                    reason = "偏移落点命中广告热区或整屏广告容器",
+                ),
+            )
+            return
+        }
+    } else if (action != "swipe" && clickNodes.any { isLargeAdHotArea(snapshot, it) }) {
         items.add(
             RiskItem(
                 label = "广告热区",
@@ -496,7 +688,9 @@ private fun addParentRiskScore(
     snapshot: NormalizedSnapshot,
     plan: SelectorPlan,
     validation: SelectorValidation,
+    isClickPosition: Boolean,
 ) {
+    if (isClickPosition) return
     if (plan !is SelectorPlan.ParentChild || plan.clickTarget != "parent") return
     val parent = validation.clickNodes.firstOrNull() ?: return
     val child = validation.supportNodes.firstOrNull() ?: return
@@ -530,6 +724,85 @@ private fun addComplexityScore(items: MutableList<RiskItem>, plan: SelectorPlan)
             },
         ),
     )
+}
+
+private fun addPositionGuardrailScore(
+    items: MutableList<RiskItem>,
+    positionReport: PositionGuardrailReport?,
+) {
+    if (positionReport == null) return
+    for (err in positionReport.hardErrors) {
+        items.add(
+            RiskItem(
+                label = "偏移坐标错误",
+                value = -50,
+                reason = err,
+            ),
+        )
+    }
+    for (warning in positionReport.softWarnings) {
+        items.add(
+            RiskItem(
+                label = warning.label,
+                value = warning.penalty,
+                reason = warning.reason,
+            ),
+        )
+    }
+}
+
+private fun collectEvaluatedClickPointTargets(
+    snapshot: NormalizedSnapshot,
+    positionReport: PositionGuardrailReport?,
+    anchorNode: NormalizedSnapshotNode?,
+): List<NormalizedSnapshotNode> {
+    val evaluation = positionReport?.evaluation ?: return emptyList()
+    if (!evaluation.inBounds) return emptyList()
+    val targetPoint = NodePoint(
+        x = Math.round(evaluation.x).toInt(),
+        y = Math.round(evaluation.y).toInt(),
+    )
+    val pick = pickNodeAtPoint(snapshot, targetPoint) ?: return emptyList()
+    val targets = mutableListOf(pick.pickedNode)
+    val screenArea = snapshot.screenWidth.toDouble() * snapshot.screenHeight.toDouble()
+    val clickableAncestor = pick.clickableAncestor
+    if (
+        clickableAncestor != null &&
+        clickableAncestor.id != pick.pickedNode.id &&
+        (anchorNode == null || clickableAncestor.id != anchorNode.id) &&
+        screenArea > 0.0 &&
+        nodeArea(clickableAncestor.attr) / screenArea <= 0.25
+    ) {
+        targets.add(clickableAncestor)
+    }
+    return targets
+}
+
+private fun isLargeSelfAnchor(
+    snapshot: NormalizedSnapshot,
+    node: NormalizedSnapshotNode,
+    anchorNode: NormalizedSnapshotNode?,
+): Boolean {
+    if (anchorNode == null || node.id != anchorNode.id) return false
+    val screenArea = snapshot.screenWidth.toDouble() * snapshot.screenHeight.toDouble()
+    return screenArea > 0.0 && nodeArea(node.attr) / screenArea > 0.35
+}
+
+private fun planHasSemanticFeature(plan: SelectorPlan): Boolean =
+    getPlanSelectors(plan).any { selector ->
+        selector.conditions.any { condition ->
+            condition.attr == SelectorAttr.ID ||
+                condition.attr == SelectorAttr.VID ||
+                condition.attr == SelectorAttr.TEXT ||
+                condition.attr == SelectorAttr.DESC
+        }
+    }
+
+private fun ruleSelectorsHaveSemanticFeature(rule: RuleDraft): Boolean {
+    val selectors = ArrayList<String>(rule.matches.size + (rule.anyMatches?.size ?: 0))
+    selectors.addAll(rule.matches)
+    rule.anyMatches?.let(selectors::addAll)
+    return selectors.any { SEMANTIC_RULE_SELECTOR_PATTERN.containsMatchIn(it) }
 }
 
 private fun hasContext(plan: SelectorPlan): Boolean =

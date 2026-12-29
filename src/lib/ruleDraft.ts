@@ -95,8 +95,10 @@ function findWebViewActionCandidate(
   primary: SelectorCandidate,
   candidates: SelectorCandidate[],
 ): SelectorCandidate | null {
-  // 滑动规则只生成规则级 swipeArg，绝不能被 adContainerSkipFallback 的 clickCenter 覆盖。
-  if (primary.rule.action === "swipe") return primary;
+  // 滑动规则或点击偏移规则只落规则级，绝不能被 adContainerSkipFallback 的普通 clickCenter 覆盖。
+  if (primary.rule.action === "swipe" || Boolean(primary.rule.position)) {
+    return primary;
+  }
   if (primary.strategyName === "adContainerSkipFallback") return null;
   if (primary.strategyName !== "stableResourceSemantic") return null;
 
