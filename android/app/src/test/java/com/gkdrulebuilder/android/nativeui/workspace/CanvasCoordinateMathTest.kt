@@ -272,4 +272,116 @@ class CanvasCoordinateMathTest {
     private fun assertFloatEquals(expected: Float, actual: Float) {
         assertEquals(expected.toDouble(), actual.toDouble(), epsilon.toDouble())
     }
+
+    @Test
+    fun magnifierModeAndGestureIsolationSeparateOffsetFromAnchorRepick() {
+        assertEquals(
+            MagnifierVisualMode.OFFSET_RED,
+            resolveMagnifierVisualMode(
+                isClickPositionMode = true,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.ADJUST_OFFSET,
+            ),
+        )
+        assertTrue(
+            shouldAdjustOffsetOnCanvasGesture(
+                isClickPositionMode = true,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.ADJUST_OFFSET,
+            ),
+        )
+
+        assertEquals(
+            MagnifierVisualMode.ANCHOR_BLUE,
+            resolveMagnifierVisualMode(
+                isClickPositionMode = true,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.REPICK_ANCHOR,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldAdjustOffsetOnCanvasGesture(
+                isClickPositionMode = true,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.REPICK_ANCHOR,
+            ),
+        )
+
+        assertEquals(
+            MagnifierVisualMode.ANCHOR_BLUE,
+            resolveMagnifierVisualMode(
+                isClickPositionMode = true,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.ADD_FEATURE,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldAdjustOffsetOnCanvasGesture(
+                isClickPositionMode = true,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.ADD_FEATURE,
+            ),
+        )
+
+        assertEquals(
+            MagnifierVisualMode.ANCHOR_BLUE,
+            resolveMagnifierVisualMode(
+                isClickPositionMode = false,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.NORMAL,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldAdjustOffsetOnCanvasGesture(
+                isClickPositionMode = false,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.NORMAL,
+            ),
+        )
+    }
+
+    @Test
+    fun offsetConnectorGeometryMapsInBoundsOutsideNodeAndOutOfBoundsTarget() {
+        val anchorBounds = ScreenRect(left = 150f, top = 770f, right = 930f, bottom = 1620f)
+        val inBoundsOutsideNode = computeOffsetConnectorGeometry(
+            anchorBounds = anchorBounds,
+            targetPixel = com.gkdrulebuilder.android.domain.rules.PositionPixelPoint(966.0, 716.0),
+            snapshotWidth = 1080,
+            snapshotHeight = 2400,
+            viewport = portraitViewport,
+        )
+        assertEquals(false, inBoundsOutsideNode.isOutOfBounds)
+        assertFloatEquals(
+            portraitViewport.imageLeft + 540f * portraitViewport.scale,
+            inBoundsOutsideNode.anchorCenter.x,
+        )
+        assertFloatEquals(
+            portraitViewport.imageLeft + 966f * portraitViewport.scale,
+            inBoundsOutsideNode.targetPoint.x,
+        )
+        assertEquals(inBoundsOutsideNode.targetPoint, inBoundsOutsideNode.clampedTargetPoint)
+
+        val outOfBounds = computeOffsetConnectorGeometry(
+            anchorBounds = anchorBounds,
+            targetPixel = com.gkdrulebuilder.android.domain.rules.PositionPixelPoint(1300.0, -40.0),
+            snapshotWidth = 1080,
+            snapshotHeight = 2400,
+            viewport = portraitViewport,
+        )
+        assertTrue(outOfBounds.isOutOfBounds)
+        assertFloatEquals(
+            portraitViewport.imageLeft + 1080f * portraitViewport.scale,
+            outOfBounds.clampedTargetPoint.x,
+        )
+        assertFloatEquals(
+            portraitViewport.imageTop,
+            outOfBounds.clampedTargetPoint.y,
+        )
+    }
+
+    @Test
+    fun clampPixelToSnapshotBoundsClampsToPhysicalScreenRange() {
+        val clampedLow = clampPixelToSnapshotBounds(-5.0, -10.0, 1080, 2400)
+        assertEquals(0.0, clampedLow.x, 0.001)
+        assertEquals(0.0, clampedLow.y, 0.001)
+
+        val clampedHigh = clampPixelToSnapshotBounds(1200.0, 2500.0, 1080, 2400)
+        assertEquals(1080.0, clampedHigh.x, 0.001)
+        assertEquals(2400.0, clampedHigh.y, 0.001)
+    }
 }

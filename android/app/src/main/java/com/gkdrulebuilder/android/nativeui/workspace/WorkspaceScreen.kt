@@ -53,18 +53,23 @@ import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
 import com.gkdrulebuilder.android.domain.core.NodePickResult
 import com.gkdrulebuilder.android.domain.core.nodeLabel
+import com.gkdrulebuilder.android.domain.rules.ClickPositionAnchor
+import com.gkdrulebuilder.android.domain.rules.ClickPositionDraftConfig
 import com.gkdrulebuilder.android.domain.rules.MvpStrategyName
 import com.gkdrulebuilder.android.domain.rules.RiskLevel
 import com.gkdrulebuilder.android.domain.rules.RuleSettings
 import com.gkdrulebuilder.android.domain.rules.RuleSettingsPreset
 import com.gkdrulebuilder.android.domain.rules.SelectorCandidate
 import com.gkdrulebuilder.android.domain.rules.createAppRuleDraft
+import com.gkdrulebuilder.android.domain.rules.detectPositionAnchor
+import com.gkdrulebuilder.android.domain.rules.formatPositionSummary
 import com.gkdrulebuilder.android.domain.rules.stringifyRuleDraft
 import com.gkdrulebuilder.android.nativeui.CanvasPickIntent
 import com.gkdrulebuilder.android.nativeui.StudioAppController
 import com.gkdrulebuilder.android.nativeui.StudioMessageTone
 import com.gkdrulebuilder.android.nativeui.StudioOverlay
 import com.gkdrulebuilder.android.nativeui.WorkspaceMode
+import com.gkdrulebuilder.android.nativeui.hasActivePickSubmode
 import com.gkdrulebuilder.android.nativeui.design.GkdBottomSheetShell
 import com.gkdrulebuilder.android.nativeui.design.GkdCard
 import com.gkdrulebuilder.android.nativeui.design.GkdCircleIconButton
@@ -119,7 +124,7 @@ fun WorkspaceScreen(
     val tokens = GkdTheme.tokens
 
     val drawerOpen = state.candidateDrawerOpen
-    val pickArmed = state.pickIntent != CanvasPickIntent.NORMAL
+    val pickArmed = hasActivePickSubmode(state.pickIntent)
     BackHandler(enabled = drawerOpen || pickArmed) {
         if (drawerOpen) {
             workspaceController.closeCandidateDrawer()
@@ -162,6 +167,8 @@ fun WorkspaceScreen(
                 is WorkspaceLoadState.Ready -> {
                     val bundle = loadState.bundle
                     val isSwipeMode = state.actionMode == ACTION_MODE_SWIPE
+                    val aiPositionPreview = state.activeAiPositionPreview
+                    val isClickPositionActive = state.isClickPositionEnabled || aiPositionPreview != null
                     val currentSwipeDraft = state.swipeDraft ?: defaultSwipeDraft()
                     val swipeOverlayDraft = if (isSwipeMode && state.pickResult != null) {
                         currentSwipeDraft
@@ -256,10 +263,41 @@ fun WorkspaceScreen(
                                 onSwipePixelsChanged = { points, commit ->
                                     workspaceController.updateSwipeFromPixels(points, commit)
                                 },
+                                clickPositionOverlay = state.canvasClickPositionOverlay,
+                                isClickPositionMode = isClickPositionActive,
+                                pickIntent = if (aiPositionPreview != null && !state.isClickPositionEnabled) {
+                                    CanvasPickIntent.ADJUST_OFFSET
+                                } else {
+                                    state.pickIntent
+                                },
+                                onOffsetPointChanged = { point, commit ->
+                                    workspaceController.updateClickPositionFromCanvas(point, commit)
+                                },
+                                onSelectCanvasIntent = if (state.isClickPositionEnabled) {
+                                    { intent -> workspaceController.setClickPositionCanvasIntent(intent) }
+                                } else {
+                                    null
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f),
                             )
+                            if (state.showLargeContainerOffsetBanner) {
+                                val aim = state.lastAimedPoint ?: state.pickResult?.point
+                                if (aim != null) {
+                                    Spacer(Modifier.height(6.dp))
+                                    LargeContainerOffsetBanner(
+                                        aimX = aim.x,
+                                        aimY = aim.y,
+                                        onEnableOffset = {
+                                            workspaceController.enableClickPositionFromLastAim()
+                                        },
+                                        onDismiss = {
+                                            workspaceController.dismissLargeContainerOffsetBanner()
+                                        },
+                                    )
+                                }
+                            }
                             if (isSwipeMode) {
                                 Spacer(Modifier.height(8.dp))
                                 Box(
@@ -291,6 +329,91 @@ fun WorkspaceScreen(
                                         },
                                     )
                                 }
+                            } else if (aiPositionPreview != null) {
+                                Spacer(Modifier.height(8.dp))
+                                val previewDraft = ClickPositionDraftConfig(
+                                    enabled = true,
+                                    anchor = detectPositionAnchor(aiPositionPreview.position),
+                                    position = aiPositionPreview.position,
+                                )
+                                val previewValidation = remember(
+                                    previewDraft,
+                                    bundle.snapshot.id,
+                                    aiPositionPreview.anchorNode?.id,
+                                ) {
+                                    validateClickPositionDraft(
+                                        draft = previewDraft,
+                                        snapshot = bundle.snapshot,
+                                        anchorNode = aiPositionPreview.anchorNode,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 220.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                ) {
+                                    ClickPositionBar(
+                                        snapshot = bundle.snapshot,
+                                        anchorNode = aiPositionPreview.anchorNode,
+                                        draft = previewDraft,
+                                        evaluation = aiPositionPreview.evaluation ?: previewValidation.evaluation,
+                                        fieldErrors = previewValidation.fieldErrors,
+                                        hardErrors = previewValidation.hardErrors,
+                                        softWarnings = previewValidation.softWarnings,
+                                        focusErrorTrigger = state.positionFocusErrorTick,
+                                        repickAnchorArmed = false,
+                                        addFeatureArmed = false,
+                                        extraFeatures = emptyList(),
+                                        preservesLongClickAction = false,
+                                        onToggleAddFeature = {},
+                                        onRemoveExtraFeature = {},
+                                        onDisableOffset = { workspaceController.disableClickPositionMode() },
+                                        onSwitchAnchor = { workspaceController.switchClickPositionAnchor(it) },
+                                        onNudge = { dx, dy -> workspaceController.nudgeClickPosition(dx, dy) },
+                                        onExpressionChange = { axis, key, value ->
+                                            workspaceController.updateClickPositionExpression(axis, key, value)
+                                        },
+                                        onSwitchAxisKey = { axis, newKey ->
+                                            workspaceController.switchClickPositionAxisKey(axis, newKey)
+                                        },
+                                    )
+                                }
+                            } else if (state.isClickPositionEnabled && state.ruleSettings.positionDraft != null) {
+                                Spacer(Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 220.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                ) {
+                                    ClickPositionBar(
+                                        snapshot = bundle.snapshot,
+                                        anchorNode = state.pickResult?.pickedNode,
+                                        draft = state.ruleSettings.positionDraft,
+                                        evaluation = state.positionEvaluation,
+                                        fieldErrors = state.positionFieldErrors,
+                                        hardErrors = state.positionHardErrors,
+                                        softWarnings = state.positionSoftWarnings,
+                                        focusErrorTrigger = state.positionFocusErrorTick,
+                                        repickAnchorArmed = state.pickIntent == CanvasPickIntent.REPICK_ANCHOR,
+                                        addFeatureArmed = state.pickIntent == CanvasPickIntent.ADD_FEATURE,
+                                        extraFeatures = state.extraFeatureChipItems,
+                                        preservesLongClickAction = state.ruleSettings.action == "longClickCenter" ||
+                                            state.selectedCandidate?.rule?.action == "longClickCenter",
+                                        onToggleAddFeature = { workspaceController.toggleAddFeature() },
+                                        onRemoveExtraFeature = { workspaceController.removeExtraFeature(it) },
+                                        onDisableOffset = { workspaceController.disableClickPositionMode() },
+                                        onSwitchAnchor = { workspaceController.switchClickPositionAnchor(it) },
+                                        onNudge = { dx, dy -> workspaceController.nudgeClickPosition(dx, dy) },
+                                        onExpressionChange = { axis, key, value ->
+                                            workspaceController.updateClickPositionExpression(axis, key, value)
+                                        },
+                                        onSwitchAxisKey = { axis, newKey ->
+                                            workspaceController.switchClickPositionAxisKey(axis, newKey)
+                                        },
+                                    )
+                                }
                             } else {
                                 state.pickResult?.let { pick ->
                                     Spacer(Modifier.height(8.dp))
@@ -303,6 +426,11 @@ fun WorkspaceScreen(
                                         onToggleAddFeature = { workspaceController.toggleAddFeature() },
                                         onRemoveExtraFeature = {
                                             workspaceController.removeExtraFeature(it)
+                                        },
+                                        showClickPositionToggle = true,
+                                        clickPositionEnabled = state.isClickPositionEnabled,
+                                        onToggleClickPosition = {
+                                            workspaceController.toggleClickPositionMode()
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
@@ -380,6 +508,9 @@ fun WorkspaceScreen(
                                         onCopyFeedback = {
                                             workspaceController.copyPromptFeedback(it)
                                         },
+                                        onRestoreCandidatePosition = {
+                                            workspaceController.restorePromptCandidatePosition(it)
+                                        },
                                     )
 
                                     WorkspaceTab.STEPS -> FlowStepsTabContent(
@@ -441,6 +572,9 @@ fun WorkspaceScreen(
                                         },
                                         onRefreshConfig = {
                                             workspaceController.refreshAiConfig()
+                                        },
+                                        onRestoreCandidatePosition = {
+                                            workspaceController.restoreAiCandidatePosition(it)
                                         },
                                     )
                                 }
@@ -1050,10 +1184,14 @@ private fun CandidateTabContent(
     if (state.swipeHardErrors.isNotEmpty()) {
         SwipeHardErrorsNotice(errors = state.swipeHardErrors)
     }
+    if (state.positionHardErrors.isNotEmpty()) {
+        ClickPositionHardErrorsNotice(errors = state.positionHardErrors)
+    }
     VisualStackStrip(
         stackNodes = state.stackNodes,
         pickedNodeId = picked.id,
         clickableAncestorId = pickResult.clickableAncestor?.id,
+        isPositionMode = state.isClickPositionEnabled,
         onSelectStackNode = onSelectStackNode,
     )
     when {
@@ -1062,6 +1200,8 @@ private fun CandidateTabContent(
         selectedCandidate != null -> {
             CandidateSummaryCard(
                 candidate = selectedCandidate,
+                snapshot = snapshot,
+                anchorNode = picked,
                 rank = if (selectedIndex >= 0) selectedIndex + 1 else 1,
                 candidateCount = state.candidates.size,
                 onOpenDrawer = onOpenDrawer,
@@ -1070,6 +1210,7 @@ private fun CandidateTabContent(
                 isImporting = state.isImportingToGkd,
                 canImport = state.canImportToGkd,
                 canCopy = state.canCopyJson5,
+                hasPosition = selectedCandidate.rule.position != null,
                 json5Preview = json5Preview,
                 showJson5Preview = showJson5Preview,
                 onTogglePreview = { showJson5Preview = !showJson5Preview },
@@ -1084,6 +1225,7 @@ private fun CandidateTabContent(
     PickedNodeSummaryCard(
         snapshot = snapshot,
         pickResult = pickResult,
+        isPositionMode = state.isClickPositionEnabled,
         onSelectStackNode = onSelectStackNode,
         onCopySummary = onCopySummary,
     )
@@ -1093,6 +1235,7 @@ private fun CandidateTabContent(
 private fun PickedNodeSummaryCard(
     snapshot: NormalizedSnapshot,
     pickResult: NodePickResult,
+    isPositionMode: Boolean,
     onSelectStackNode: (NormalizedSnapshotNode) -> Unit,
     onCopySummary: () -> Unit,
 ) {
@@ -1108,14 +1251,17 @@ private fun PickedNodeSummaryCard(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = "当前目标",
+                text = if (isPositionMode) "锚点节点" else "当前目标",
                 color = tokens.text,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = tokens.fontFamily,
                 modifier = Modifier.weight(1f),
             )
-            GkdStatusPill(text = "选点", tone = GkdPillTone.PRIMARY)
+            GkdStatusPill(
+                text = if (isPositionMode) "锚点" else "选点",
+                tone = if (isPositionMode) GkdPillTone.SUCCESS else GkdPillTone.PRIMARY,
+            )
         }
         Text(
             text = nodeDisplayLabel(picked),
@@ -1202,6 +1348,7 @@ private fun VisualStackStrip(
     stackNodes: List<NormalizedSnapshotNode>,
     pickedNodeId: Int,
     clickableAncestorId: Int?,
+    isPositionMode: Boolean,
     onSelectStackNode: (NormalizedSnapshotNode) -> Unit,
 ) {
     val tokens = GkdTheme.tokens
@@ -1215,17 +1362,25 @@ private fun VisualStackStrip(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = "视觉摞快速切换（${stackNodes.size}）",
+                text = if (isPositionMode) {
+                    "快捷改选锚点（${stackNodes.size}）"
+                } else {
+                    "视觉摞快速切换（${stackNodes.size}）"
+                },
                 color = tokens.text,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = tokens.fontFamily,
                 modifier = Modifier.weight(1f),
             )
-            GkdStatusPill(text = "绿色 = 命中", tone = GkdPillTone.SUCCESS)
+            GkdStatusPill(text = if (isPositionMode) "锁落点" else "绿色 = 命中", tone = GkdPillTone.SUCCESS)
         }
         Text(
-            text = "点击同摞节点切换选点目标，候选规则与画布高亮会同步重算。",
+            text = if (isPositionMode) {
+                "点击任意层切换锚点节点，偏移落点红准星锁在原位不跳变，公式自动重算。"
+            } else {
+                "点击同摞节点切换选点目标，候选规则与画布高亮会同步重算。"
+            },
             color = tokens.muted,
             fontSize = 11.5.sp,
             fontFamily = tokens.fontFamily,
@@ -1372,6 +1527,8 @@ private fun NoCandidatesNotice() {
 @Composable
 private fun CandidateSummaryCard(
     candidate: SelectorCandidate,
+    snapshot: NormalizedSnapshot,
+    anchorNode: NormalizedSnapshotNode?,
     rank: Int,
     candidateCount: Int,
     onOpenDrawer: () -> Unit,
@@ -1380,6 +1537,9 @@ private fun CandidateSummaryCard(
     val fastQuery = candidate.rule.fastQuery == true || candidate.actionPlan.fastQuery == true
     val riskNotes = candidateRiskNotes(candidate)
     val selectorPreview = candidate.rule.matches.joinToString("\n").ifBlank { "（无选择器）" }
+    val posSummary = candidate.rule.position?.takeUnless { it.isEmpty() }?.let { pos ->
+        formatPositionSummary(pos, snapshot, candidate.validation.clickNodes.firstOrNull() ?: anchorNode)
+    }
     WorkspaceBlock(
         padding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1405,6 +1565,12 @@ private fun CandidateSummaryCard(
             if (fastQuery) {
                 GkdStatusPill(text = "fastQuery", tone = GkdPillTone.PRIMARY)
             }
+        }
+        if (posSummary != null) {
+            GkdStatusPill(
+                text = "偏移点击（$posSummary）",
+                tone = GkdPillTone.SUCCESS,
+            )
         }
         Text(
             text = humanStrategyTitle(candidate.strategyName),
@@ -1493,6 +1659,7 @@ private fun CandidateActionsCard(
     isImporting: Boolean,
     canImport: Boolean,
     canCopy: Boolean,
+    hasPosition: Boolean,
     json5Preview: String?,
     showJson5Preview: Boolean,
     onTogglePreview: () -> Unit,
@@ -1541,7 +1708,11 @@ private fun CandidateActionsCard(
             )
         }
         Text(
-            text = "「加入测试」会把当前候选实时同步到 GKD 测试集合；写入时会自动检测重名规则组并顺延命名（例如「开屏广告 (2)」）。",
+            text = if (hasPosition) {
+                "$POSITION_TRAIL_HINT 「加入测试」会把当前候选实时同步到 GKD 测试集合。"
+            } else {
+                "「加入测试」会把当前候选实时同步到 GKD 测试集合；写入时会自动检测重名规则组并顺延命名（例如「开屏广告 (2)」）。"
+            },
             color = tokens.muted,
             fontSize = 11.5.sp,
             lineHeight = 16.sp,
@@ -1557,6 +1728,102 @@ private fun CandidateActionsCard(
             )
             if (showJson5Preview) {
                 WorkspaceCodeBlock(text = json5Preview)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LargeContainerOffsetBanner(
+    aimX: Int,
+    aimY: Int,
+    onEnableOffset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tokens = GkdTheme.tokens
+    Surface(
+        shape = tokens.controlShape,
+        color = tokens.warnSoft,
+        border = BorderStroke(1.dp, tokens.warn.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "点中了大容器？保留刚瞄准的 ($aimX, $aimY)",
+                color = tokens.text,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                fontFamily = tokens.fontFamily,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            GkdPrimaryButton(
+                text = "设为偏移落点",
+                onClick = onEnableOffset,
+                compact = true,
+            )
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = GkdLucideIcons.X,
+                    contentDescription = "关闭大容器偏移提示",
+                    tint = tokens.text2,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClickPositionHardErrorsNotice(
+    errors: List<String>,
+) {
+    val tokens = GkdTheme.tokens
+    Surface(
+        shape = tokens.controlShape,
+        color = tokens.dangerSoft,
+        border = BorderStroke(1.dp, tokens.danger.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "点击偏移坐标需要修正（修正前无法复制、测试或写入 GKD）",
+                color = tokens.danger,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = tokens.fontFamily,
+            )
+            errors.take(3).forEach { error ->
+                Text(
+                    text = "• $error",
+                    color = tokens.danger,
+                    fontSize = 11.5.sp,
+                    fontFamily = tokens.fontFamily,
+                )
+            }
+            if (errors.size > 3) {
+                Text(
+                    text = "还有 ${errors.size - 3} 项，请在上方偏移控制栏查看",
+                    color = tokens.danger,
+                    fontSize = 11.5.sp,
+                    fontFamily = tokens.fontFamily,
+                )
             }
         }
     }

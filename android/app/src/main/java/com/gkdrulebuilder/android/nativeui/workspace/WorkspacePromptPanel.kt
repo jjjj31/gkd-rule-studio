@@ -27,8 +27,12 @@ import androidx.compose.ui.unit.sp
 import com.gkdrulebuilder.android.domain.ai.AiCandidateVerification
 import com.gkdrulebuilder.android.domain.ai.AiRuleCandidate
 import com.gkdrulebuilder.android.domain.ai.AiVerificationStatus
+import com.gkdrulebuilder.android.domain.ai.candidateHasPositionRule
+import com.gkdrulebuilder.android.domain.ai.collectCandidatePositionSummaries
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
+import com.gkdrulebuilder.android.domain.rules.formatPositionSummary
+import kotlin.math.roundToInt
 import com.gkdrulebuilder.android.nativeui.WorkspaceMode
 import com.gkdrulebuilder.android.nativeui.design.GkdDangerButton
 import com.gkdrulebuilder.android.nativeui.design.GkdFilledTextField
@@ -54,6 +58,7 @@ fun WorkspacePromptPanel(
     onCopyStaticFailurePrompt: () -> Unit,
     onDismissStaticFailure: () -> Unit,
     onCopyFeedback: (List<WorkspaceFeedbackItem>) -> Unit,
+    onRestoreCandidatePosition: (String) -> Unit = {},
 ) {
     val promptState = state.promptState
     val isFlow = state.mode == WorkspaceMode.FLOW
@@ -79,12 +84,14 @@ fun WorkspacePromptPanel(
     if (promptState.results.isNotEmpty()) {
         WorkspacePromptCandidateList(
             state = state,
+            snapshot = snapshot,
             promptState = promptState,
             isFlow = isFlow,
             onSelectCandidate = onSelectCandidate,
             onAddToTest = onAddToTest,
             onCopyJson5 = onCopyJson5,
             onImportToGkd = onImportToGkd,
+            onRestoreCandidatePosition = onRestoreCandidatePosition,
             onCopyFeedback = onCopyFeedback,
         )
     } else if (!promptState.isProcessing) {
@@ -137,10 +144,19 @@ private fun WorkspacePromptHelpCard(
             text = if (isFlow) {
                 "流程：${state.flowName.trim().ifBlank { FLOW_DEFAULT_NAME }} · ${state.steps.size} 步 · 当前快照 #${snapshot.id}"
             } else {
+                val nodeSummary = state.pickResult?.pickedNode?.let {
+                    val role = if (state.isClickPositionEnabled) "锚点节点" else "目标节点"
+                    "$role #${it.id} ${workspacePromptNodeLabel(it)}"
+                } ?: "尚未选择目标节点"
+                val offsetNote = if (state.isClickPositionEnabled) {
+                    val px = state.positionEvaluation
+                    val posText = px?.let { " · 期望落点 (${it.x.roundToInt()}, ${it.y.roundToInt()})" }.orEmpty()
+                    " · 点击偏移$posText"
+                } else {
+                    ""
+                }
                 "上下文：$appName · ${shortActivityLabel(snapshot.activityId)} · " +
-                    "${snapshot.screenWidth}x${snapshot.screenHeight} · " +
-                    (state.pickResult?.pickedNode?.let { "目标节点 #${it.id} ${workspacePromptNodeLabel(it)}" }
-                        ?: "尚未选择目标节点")
+                    "${snapshot.screenWidth}x${snapshot.screenHeight} · $nodeSummary$offsetNote"
             },
             color = tokens.text2,
             fontSize = 12.sp,
@@ -149,7 +165,9 @@ private fun WorkspacePromptHelpCard(
         )
         Text(
             text = if (isFlow) {
-                "提示词将包含流程名/说明、步骤顺序与 preKeys、每步快照与选点、场景参数、节点树摘要以及点击/滑动硬约束。"
+                "提示词将包含流程名/说明、步骤顺序与 preKeys、每步快照与选点、场景参数、节点树摘要以及点击/偏移/滑动硬约束。"
+            } else if (state.isClickPositionEnabled) {
+                "提示词将自动注入点击偏移硬约束（规则级 action: clickCenter + 相对 position）、当前锚点边界与期望落点像素，并允许 AI 改选同弹窗内更稳锚点重算偏移。"
             } else {
                 "提示词将包含应用/页面/分辨率、主目标与视觉摞、邻近文本与祖先节点、场景参数、端侧 Few-Shot 示例与点击/滑动硬约束。"
             },
@@ -259,15 +277,18 @@ private fun WorkspacePromptStaticFailureCard(
 @Composable
 private fun WorkspacePromptCandidateList(
     state: WorkspaceUiState,
+    snapshot: NormalizedSnapshot,
     promptState: WorkspacePromptState,
     isFlow: Boolean,
     onSelectCandidate: (String) -> Unit,
     onAddToTest: (String) -> Unit,
     onCopyJson5: (String) -> Unit,
     onImportToGkd: (String) -> Unit,
+    onRestoreCandidatePosition: (String) -> Unit,
     onCopyFeedback: (List<WorkspaceFeedbackItem>) -> Unit,
 ) {
     val tokens = GkdTheme.tokens
+    val desiredOffset = state.currentDesiredOffsetPoint
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -290,21 +311,32 @@ private fun WorkspacePromptCandidateList(
     }
     val selectedId = promptState.selectedResult?.candidate?.id
     promptState.results.forEachIndexed { index, result ->
+        val positionPreview = remember(result, snapshot.id, state.pickResult?.pickedNode?.id, desiredOffset) {
+            resolveAiCandidatePositionPreview(
+                snapshot = snapshot,
+                result = result,
+                fallbackAnchorNode = state.pickResult?.pickedNode,
+                desiredOffsetPoint = desiredOffset,
+            )
+        }
         WorkspaceAiCandidateCard(
             result = result,
             rank = index + 1,
             selected = result.candidate.id == selectedId,
             flowMode = isFlow,
             isImporting = state.isImportingToGkd,
+            positionPreview = positionPreview,
             onSelect = { onSelectCandidate(result.candidate.id) },
             onAddToTest = { onAddToTest(result.candidate.id) },
             onCopyJson5 = { onCopyJson5(result.candidate.id) },
             onImportToGkd = { onImportToGkd(result.candidate.id) },
+            onRestorePosition = { onRestoreCandidatePosition(result.candidate.id) },
         )
     }
     WorkspaceFeedbackSection(
         results = promptState.results,
         flowMode = isFlow,
+        isClickPositionMode = state.isClickPositionEnabled,
         snapshotId = state.activeSnapshotId,
         actionLabel = "复制测试反馈提示词",
         actionEnabled = true,
@@ -350,6 +382,8 @@ internal fun WorkspaceAiCandidateCard(
     onAddToTest: () -> Unit,
     onCopyJson5: () -> Unit,
     onImportToGkd: () -> Unit,
+    positionPreview: AiCandidatePositionPreview? = null,
+    onRestorePosition: (() -> Unit)? = null,
 ) {
     val candidate = result.candidate
     val verification = result.verification
@@ -396,6 +430,8 @@ internal fun WorkspaceAiCandidateCard(
             repairChanges = result.repairChanges,
             selectors = selectors,
             swipeSummaries = swipeSummaries,
+            positionPreview = positionPreview,
+            onRestorePosition = onRestorePosition,
             selected = selected,
             flowMode = flowMode,
         )
@@ -449,6 +485,8 @@ private fun WorkspaceAiCandidateDetails(
     repairChanges: List<String>,
     selectors: List<String>,
     swipeSummaries: List<WorkspaceSwipeSummary>,
+    positionPreview: AiCandidatePositionPreview?,
+    onRestorePosition: (() -> Unit)?,
     selected: Boolean,
     flowMode: Boolean,
 ) {
@@ -502,15 +540,101 @@ private fun WorkspaceAiCandidateDetails(
     }
     WorkspaceAiCandidateSelectorSummary(selectors = selectors)
     WorkspaceAiCandidateSwipeSummary(swipeSummaries = swipeSummaries)
+    WorkspaceAiCandidatePositionSummary(
+        candidate = candidate,
+        positionPreview = positionPreview,
+        onRestorePosition = onRestorePosition,
+    )
     if (selected) {
         GkdStatusPill(
-            text = if (verification == null && flowMode) {
-                "已选中：流程候选请在真机逐步验证"
-            } else {
-                "已选中：画布已同步高亮命中/支持节点"
+            text = when {
+                positionPreview != null ->
+                    "已选中：画布已预览绿锚点与红准星，可拖动红环放大镜或 ±2px 原地微调"
+
+                verification == null && flowMode ->
+                    "已选中：流程候选请在真机逐步验证"
+
+                else ->
+                    "已选中：画布已同步高亮命中/支持节点"
             },
             tone = GkdPillTone.PRIMARY,
         )
+    }
+}
+
+@Composable
+private fun WorkspaceAiCandidatePositionSummary(
+    candidate: AiRuleCandidate,
+    positionPreview: AiCandidatePositionPreview?,
+    onRestorePosition: (() -> Unit)?,
+) {
+    val tokens = GkdTheme.tokens
+    val summaries = remember(candidate) { collectCandidatePositionSummaries(candidate) }
+    if (positionPreview == null && summaries.isEmpty()) return
+
+    Surface(
+        shape = tokens.controlShape,
+        color = tokens.surface,
+        border = BorderStroke(1.dp, tokens.border),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val summaryText = positionPreview?.summary
+                    ?: summaries.firstOrNull()?.let { formatPositionSummary(it.position) }
+                    ?: "点击偏移"
+                Text(
+                    text = "偏移点击：$summaryText",
+                    color = tokens.text,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = tokens.fontFamily,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (positionPreview?.isOverridden == true) {
+                    GkdStatusPill(text = "已微调落点", tone = GkdPillTone.WARN)
+                }
+            }
+            positionPreview?.evaluation?.let { eval ->
+                val coordText = if (eval.inBounds) {
+                    "实算落点：(${eval.x.roundToInt()}, ${eval.y.roundToInt()})"
+                } else {
+                    "落点越界：(${eval.x.roundToInt()}, ${eval.y.roundToInt()})"
+                }
+                Text(
+                    text = coordText,
+                    color = if (eval.inBounds) tokens.muted else tokens.danger,
+                    fontSize = 11.sp,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                )
+            }
+            positionPreview?.deviationText?.let { devText ->
+                val devTone = when (positionPreview.deviationTier) {
+                    "exact" -> GkdPillTone.SUCCESS
+                    "soft_drift" -> GkdPillTone.WARN
+                    else -> GkdPillTone.DANGER
+                }
+                GkdStatusPill(text = devText, tone = devTone)
+            }
+            if (positionPreview?.isOverridden == true && onRestorePosition != null) {
+                GkdTonalButton(
+                    text = "恢复 AI 原坐标",
+                    icon = GkdLucideIcons.RotateCcw,
+                    onClick = onRestorePosition,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 
@@ -640,10 +764,12 @@ internal fun WorkspaceFeedbackSection(
     actionLabel: String,
     actionEnabled: Boolean,
     onAction: (List<WorkspaceFeedbackItem>) -> Unit,
+    isClickPositionMode: Boolean = false,
 ) {
     if (results.isEmpty()) return
     val tokens = GkdTheme.tokens
     val resultKey = results.joinToString("|") { it.candidate.id }
+    val hasPositionCandidate = isClickPositionMode || results.any { candidateHasPositionRule(it.candidate) }
     var checkedIds by remember(resultKey) { mutableStateOf(emptySet<String>()) }
     var selectedOptions by remember(resultKey) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var notes by remember(resultKey) { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -660,12 +786,33 @@ internal fun WorkspaceFeedbackSection(
             fontFamily = tokens.fontFamily,
         )
         Text(
-            text = "勾选真机测试过的候选，选择结果（有效 / 无效 / 误触 / 滑动偏短偏长方向错等）并可选填备注。",
+            text = if (hasPositionCandidate) {
+                "勾选真机测试过的候选，按根因选择结果（未触发 / 误触发 / 点偏了 / 点对了没反应 / 其他）；坐标或时机问题可保留已命中锚点精准修正。"
+            } else {
+                "勾选真机测试过的候选，选择结果（有效 / 无效 / 误触 / 滑动偏短偏长方向错等）并可选填备注。"
+            },
             color = tokens.muted,
             fontSize = 12.sp,
             lineHeight = 17.sp,
             fontFamily = tokens.fontFamily,
         )
+        if (hasPositionCandidate) {
+            Surface(
+                shape = tokens.controlShape,
+                color = tokens.primarySoft,
+                border = BorderStroke(1.dp, tokens.primary.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = POSITION_TRAIL_HINT,
+                    color = tokens.onPrimarySoft,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    fontFamily = tokens.fontFamily,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                )
+            }
+        }
         results.forEachIndexed { index, result ->
             val candidate = result.candidate
             WorkspaceFeedbackRow(
@@ -674,6 +821,7 @@ internal fun WorkspaceFeedbackSection(
                 checked = candidate.id in checkedIds,
                 selectedValue = selectedOptions[candidate.id],
                 note = notes[candidate.id].orEmpty(),
+                forcePositionOptions = isClickPositionMode && !candidateHasSwipeRule(candidate),
                 onCheckedChange = { isChecked ->
                     checkedIds = if (isChecked) {
                         checkedIds + candidate.id
@@ -697,11 +845,13 @@ internal fun WorkspaceFeedbackSection(
                     .filter { it.candidate.id in checkedIds }
                     .map { result ->
                         val candidate = result.candidate
-                        val options = feedbackOptionsForCandidate(candidate)
+                        val options = resolveFeedbackOptionsForRow(
+                            candidate = candidate,
+                            forcePositionOptions = isClickPositionMode && !candidateHasSwipeRule(candidate),
+                        )
                         val value = selectedOptions[candidate.id].orEmpty()
                         val option = options.firstOrNull { it.value == value }
-                            ?: options.firstOrNull { it.value == "not-triggered" }
-                            ?: options.first()
+                            ?: defaultFeedbackOption(options)
                         WorkspaceFeedbackItem(
                             candidate = candidate,
                             option = option,
@@ -719,6 +869,20 @@ internal fun WorkspaceFeedbackSection(
     }
 }
 
+internal fun resolveFeedbackOptionsForRow(
+    candidate: AiRuleCandidate,
+    forcePositionOptions: Boolean,
+): List<WorkspaceFeedbackOption> = when {
+    candidateHasSwipeRule(candidate) -> WORKSPACE_SWIPE_FEEDBACK_OPTIONS
+    forcePositionOptions || candidateHasPositionRule(candidate) -> WORKSPACE_POSITION_FEEDBACK_OPTIONS
+    else -> WORKSPACE_CLICK_FEEDBACK_OPTIONS
+}
+
+private fun defaultFeedbackOption(options: List<WorkspaceFeedbackOption>): WorkspaceFeedbackOption =
+    options.firstOrNull { it.value == "position-off-target" }
+        ?: options.firstOrNull { it.value == "not-triggered" }
+        ?: options.first()
+
 @Composable
 private fun WorkspaceFeedbackRow(
     candidate: AiRuleCandidate,
@@ -726,17 +890,20 @@ private fun WorkspaceFeedbackRow(
     checked: Boolean,
     selectedValue: String?,
     note: String,
+    forcePositionOptions: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onSelectOption: (String) -> Unit,
     onNoteChange: (String) -> Unit,
 ) {
     val tokens = GkdTheme.tokens
-    val options = remember(candidate) { feedbackOptionsForCandidate(candidate) }
-    val currentValue = selectedValue
-        ?: options.firstOrNull { it.value == "not-triggered" }?.value
-        ?: options.first().value
+    val options = remember(candidate, forcePositionOptions) {
+        resolveFeedbackOptionsForRow(candidate, forcePositionOptions)
+    }
+    val currentValue = selectedValue ?: defaultFeedbackOption(options).value
     val currentOption = options.firstOrNull { it.value == currentValue } ?: options.first()
     var menuExpanded by remember(candidate.id) { mutableStateOf(false) }
+    val isSwipe = candidateHasSwipeRule(candidate)
+    val isPos = !isSwipe && (forcePositionOptions || candidateHasPositionRule(candidate))
 
     Surface(
         shape = tokens.controlShape,
@@ -768,8 +935,16 @@ private fun WorkspaceFeedbackRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 GkdStatusPill(
-                    text = if (candidateHasSwipeRule(candidate)) "滑动" else "点击",
-                    tone = if (candidateHasSwipeRule(candidate)) GkdPillTone.WARN else GkdPillTone.PRIMARY,
+                    text = when {
+                        isSwipe -> "滑动"
+                        isPos -> "偏移"
+                        else -> "点击"
+                    },
+                    tone = when {
+                        isSwipe -> GkdPillTone.WARN
+                        isPos -> GkdPillTone.SUCCESS
+                        else -> GkdPillTone.PRIMARY
+                    },
                 )
             }
             if (checked) {
@@ -780,10 +955,34 @@ private fun WorkspaceFeedbackRow(
                     onMenuExpandedChange = { menuExpanded = it },
                     onSelectOption = onSelectOption,
                 )
+                if (isPos) {
+                    val policyHint = when {
+                        isPositionTriggerOrAnchorFeedback(currentOption.category) ->
+                            "触发/锚点类问题：下一轮将更换锚点 selector，禁止复现失败 matches。"
+
+                        isPositionCoordOrTimingFeedback(currentOption.category) ->
+                            "坐标/时机类问题：下一轮允许保留已命中锚点 matches，集中调整 position 或时机参数。"
+
+                        else -> null
+                    }
+                    if (policyHint != null) {
+                        Text(
+                            text = policyHint,
+                            color = tokens.muted,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            fontFamily = tokens.fontFamily,
+                        )
+                    }
+                }
                 GkdFilledTextField(
                     value = note,
                     onValueChange = onNoteChange,
-                    placeholder = "测试备注（可选，如停在哪一步/哪个页面）",
+                    placeholder = if (isPos) {
+                        "测试备注（可选，如开启轨迹提示后看到红点偏左/偏下）"
+                    } else {
+                        "测试备注（可选，如停在哪一步/哪个页面）"
+                    },
                     singleLine = true,
                 )
             }

@@ -49,6 +49,7 @@ import com.gkdrulebuilder.android.domain.rules.GkdPosition
 import com.gkdrulebuilder.android.domain.rules.GkdSwipeArg
 import com.gkdrulebuilder.android.domain.rules.RuleDraft
 import com.gkdrulebuilder.android.domain.rules.StringOrList
+import com.gkdrulebuilder.android.domain.rules.formatPositionSummary
 import com.gkdrulebuilder.android.domain.rules.toJsonObject
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -105,6 +106,32 @@ fun splitInlineTestingItems(items: List<InlineRuleTestItem>): InlineTestingSecti
         active = sorted.filter { it.status == InlineTestStatus.TESTING },
         finished = sorted.filter { it.status != InlineTestStatus.TESTING },
     )
+}
+
+fun inlineTestItemHasPosition(item: InlineRuleTestItem): Boolean =
+    item.app.groups.any { group ->
+        val groupPos = group.position
+        (groupPos != null && !groupPos.isEmpty()) ||
+            group.rules.any { rule ->
+                val pos = rule.position
+                pos != null && !pos.isEmpty()
+            }
+    }
+
+fun inlineTestItemPositionSummary(item: InlineRuleTestItem): String? {
+    for (group in item.app.groups) {
+        for (rule in group.rules) {
+            val pos = rule.position
+            if (pos != null && !pos.isEmpty()) {
+                return formatPositionSummary(pos)
+            }
+        }
+        val groupPos = group.position
+        if (groupPos != null && !groupPos.isEmpty()) {
+            return formatPositionSummary(groupPos)
+        }
+    }
+    return null
 }
 
 fun decodeInlineTestingState(raw: String?): InlineRuleTestingState {
@@ -754,11 +781,19 @@ private fun InlineTestCard(
                 )
             }
 
-            if ((syncError != null && testing) || imported) {
+            val positionSummary = inlineTestItemPositionSummary(item)
+            if ((syncError != null && testing) || imported || positionSummary != null) {
                 Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (positionSummary != null) {
+                        GkdStatusPill(
+                            text = "偏移 · $positionSummary",
+                            tone = GkdPillTone.PRIMARY,
+                        )
+                    }
                     if (syncError != null && testing) {
                         GkdStatusPill(text = "待同步 GKD", tone = GkdPillTone.WARN)
                     }
@@ -766,6 +801,15 @@ private fun InlineTestCard(
                         GkdStatusPill(text = "已写入 GKD 本地规则", tone = GkdPillTone.SUCCESS)
                     }
                 }
+            }
+            if (positionSummary != null && testing) {
+                Text(
+                    text = "建议开启 GKD「轨迹提示」，真机一眼确认点击红点是否落在关闭按钮上。",
+                    color = tokens.muted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    fontFamily = tokens.fontFamily,
+                )
             }
 
             Row(

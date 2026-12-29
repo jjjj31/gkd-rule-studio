@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -62,8 +63,10 @@ import com.gkdrulebuilder.android.domain.core.NodePickResult
 import com.gkdrulebuilder.android.domain.core.NodePoint
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
+import com.gkdrulebuilder.android.domain.rules.PositionPixelPoint
 import com.gkdrulebuilder.android.domain.swipe.SwipeDraftConfig
 import com.gkdrulebuilder.android.domain.swipe.SwipePixelPoints
+import com.gkdrulebuilder.android.nativeui.CanvasPickIntent
 import com.gkdrulebuilder.android.nativeui.design.GkdLucideIcons
 import com.gkdrulebuilder.android.nativeui.design.GkdPrimaryButton
 import com.gkdrulebuilder.android.nativeui.design.GkdTheme
@@ -89,6 +92,15 @@ private val LensSupportColor = Color(0xFFF59E0B)
 private val LensExtraFeatureColor = Color(0xFFA78BFA)
 private val CrosshairColor = Color(0xEB60A5FA)
 private val CrosshairShadow = Color(0xB80F172A)
+private val OffsetAnchorColor = Color(0xFF22C55E)
+private val OffsetAnchorFill = Color(0x2422C55E)
+private val OffsetCrosshairCoral = Color(0xFFFB7185)
+private val OffsetCrosshairCore = Color(0xFFF43F5E)
+private val OffsetCrosshairHalo = Color(0x3DF43F5E)
+private val OffsetOobWarning = Color(0xFFEF4444)
+private val OffsetOobCore = Color(0xFFDC2626)
+private val OffsetOobHalo = Color(0x52EF4444)
+private val OffsetRingColor = Color(0xFFE11D48)
 
 private sealed interface ScreenshotDecodeState {
     data object Loading : ScreenshotDecodeState
@@ -135,6 +147,11 @@ fun ScreenshotMagnifierCanvas(
     swipeDraft: SwipeDraftConfig? = null,
     magnifierEnabled: Boolean = true,
     onSwipePixelsChanged: ((SwipePixelPoints, Boolean) -> Unit)? = null,
+    clickPositionOverlay: ClickPositionCanvasOverlay? = null,
+    isClickPositionMode: Boolean = false,
+    pickIntent: CanvasPickIntent = CanvasPickIntent.NORMAL,
+    onOffsetPointChanged: ((PositionPixelPoint, Boolean) -> Unit)? = null,
+    onSelectCanvasIntent: ((CanvasPickIntent) -> Unit)? = null,
 ) {
     val tokens = GkdTheme.tokens
     val stageShape = if (tokens.isCyberpunk) tokens.controlShape else RoundedCornerShape(16.dp)
@@ -156,11 +173,15 @@ fun ScreenshotMagnifierCanvas(
     }
     var magnifier by remember(snapshot.id) { mutableStateOf<MagnifierState?>(null) }
     var activeSwipeDrag by remember(snapshot.id) { mutableStateOf<SwipeHandleDrag?>(null) }
+    var activeOffsetDrag by remember(snapshot.id) { mutableStateOf<PositionPixelPoint?>(null) }
     val currentOnPointSelected = rememberUpdatedState(onPointSelected)
     val currentOnSwipePixelsChanged = rememberUpdatedState(onSwipePixelsChanged)
     val currentSwipeDraft = rememberUpdatedState(swipeDraft)
     val currentPickResult = rememberUpdatedState(pickResult)
     val currentMagnifierEnabled = rememberUpdatedState(magnifierEnabled)
+    val currentIsClickPositionMode = rememberUpdatedState(isClickPositionMode)
+    val currentPickIntent = rememberUpdatedState(pickIntent)
+    val currentOnOffsetPointChanged = rememberUpdatedState(onOffsetPointChanged)
 
     val resolvedSwipePixels = remember(swipeDraft, snapshot, pickResult?.pickedNode) {
         if (swipeDraft == null) {
@@ -174,6 +195,21 @@ fun ScreenshotMagnifierCanvas(
         }
     }
     val displayedSwipePixels = activeSwipeDrag?.points ?: resolvedSwipePixels
+    val displayedOffsetOverlay = remember(clickPositionOverlay, activeOffsetDrag, snapshot.screenWidth, snapshot.screenHeight) {
+        val base = clickPositionOverlay ?: return@remember null
+        val dragged = activeOffsetDrag ?: return@remember base
+        base.copy(
+            targetPixel = dragged,
+            isOutOfBounds = dragged.x < 0.0 ||
+                dragged.x > snapshot.screenWidth.toDouble() ||
+                dragged.y < 0.0 ||
+                dragged.y > snapshot.screenHeight.toDouble(),
+        )
+    }
+    val magnifierVisualMode = resolveMagnifierVisualMode(
+        isClickPositionMode = isClickPositionMode,
+        pickIntent = pickIntent,
+    )
 
     LaunchedEffect(screenshotBytes, decodeRetryToken) {
         decodeState = ScreenshotDecodeState.Loading
@@ -184,6 +220,11 @@ fun ScreenshotMagnifierCanvas(
     LaunchedEffect(magnifierEnabled) {
         if (!magnifierEnabled) {
             magnifier = null
+        }
+    }
+    LaunchedEffect(isClickPositionMode, pickIntent) {
+        if (!shouldAdjustOffsetOnCanvasGesture(isClickPositionMode, pickIntent)) {
+            activeOffsetDrag = null
         }
     }
 
@@ -347,6 +388,60 @@ fun ScreenshotMagnifierCanvas(
                                 return@awaitEachGesture
                             }
 
+                            val adjustingOffset = shouldAdjustOffsetOnCanvasGesture(
+                                isClickPositionMode = currentIsClickPositionMode.value,
+                                pickIntent = currentPickIntent.value,
+                            ) && currentOnOffsetPointChanged.value != null
+
+                            if (adjustingOffset) {
+                                var lastPosition = down.position
+                                var committed = false
+                                var latestPoint = screenToSnapshotPoint(
+                                    screenX = lastPosition.x,
+                                    screenY = lastPosition.y,
+                                    viewport = viewportAt(),
+                                    snapshotWidth = snapshot.screenWidth,
+                                    snapshotHeight = snapshot.screenHeight,
+                                ).let { PositionPixelPoint(it.x.toDouble(), it.y.toDouble()) }
+                                try {
+                                    down.consume()
+                                    magnifier = magnifierAt(lastPosition)
+                                    activeOffsetDrag = latestPoint
+                                    currentOnOffsetPointChanged.value?.invoke(latestPoint, false)
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        lastPosition = change.position
+                                        magnifier = magnifierAt(lastPosition)
+                                        val snapPoint = screenToSnapshotPoint(
+                                            screenX = lastPosition.x,
+                                            screenY = lastPosition.y,
+                                            viewport = viewportAt(),
+                                            snapshotWidth = snapshot.screenWidth,
+                                            snapshotHeight = snapshot.screenHeight,
+                                        )
+                                        latestPoint = PositionPixelPoint(
+                                            snapPoint.x.toDouble(),
+                                            snapPoint.y.toDouble(),
+                                        )
+                                        activeOffsetDrag = latestPoint
+                                        currentOnOffsetPointChanged.value?.invoke(latestPoint, false)
+                                        change.consume()
+                                        if (!change.pressed) {
+                                            committed = true
+                                            break
+                                        }
+                                    }
+                                } finally {
+                                    magnifier = null
+                                    activeOffsetDrag = null
+                                    if (committed) {
+                                        currentOnOffsetPointChanged.value?.invoke(latestPoint, true)
+                                    }
+                                }
+                                return@awaitEachGesture
+                            }
+
                             try {
                                 down.consume()
                                 var lastPosition = down.position
@@ -441,15 +536,35 @@ fun ScreenshotMagnifierCanvas(
                                 strokeWidth = 2.5.dp.toPx(),
                             )
                         }
-                        pickResult?.pickedNode?.let { picked ->
-                            drawNodeHighlight(
-                                node = picked,
+                        if (displayedOffsetOverlay != null) {
+                            val anchorForDraw = displayedOffsetOverlay.anchorNode ?: pickResult?.pickedNode
+                            anchorForDraw?.let { anchor ->
+                                drawNodeHighlight(
+                                    node = anchor,
+                                    viewport = viewport,
+                                    color = OffsetAnchorColor,
+                                    fill = OffsetAnchorFill,
+                                    dashed = false,
+                                    strokeWidth = 2.5.dp.toPx(),
+                                )
+                            }
+                            drawClickPositionOverlay(
+                                overlay = displayedOffsetOverlay,
+                                fallbackAnchorNode = pickResult?.pickedNode,
+                                snapshot = snapshot,
                                 viewport = viewport,
-                                color = PickedColor,
-                                fill = PickedFill,
-                                dashed = false,
-                                strokeWidth = 2.5.dp.toPx(),
                             )
+                        } else {
+                            pickResult?.pickedNode?.let { picked ->
+                                drawNodeHighlight(
+                                    node = picked,
+                                    viewport = viewport,
+                                    color = PickedColor,
+                                    fill = PickedFill,
+                                    dashed = false,
+                                    strokeWidth = 2.5.dp.toPx(),
+                                )
+                            }
                         }
                         displayedSwipePixels?.let { points ->
                             drawSwipeArrow(
@@ -475,6 +590,9 @@ fun ScreenshotMagnifierCanvas(
                             supportNodes = supportNodes,
                             extraFeatureNodes = extraFeatureNodes,
                             coordPaint = coordPaint,
+                            visualMode = magnifierVisualMode,
+                            pickIntent = pickIntent,
+                            clickPositionOverlay = displayedOffsetOverlay,
                         )
                     }
                 }
@@ -551,6 +669,8 @@ fun ScreenshotMagnifierCanvas(
                         pickResult = pickResult,
                         magnifierEnabled = magnifierEnabled,
                         hasSwipeOverlay = displayedSwipePixels != null,
+                        isClickPositionMode = isClickPositionMode,
+                        pickIntent = pickIntent,
                     )
                     if (hintText != null) {
                         Surface(
@@ -579,6 +699,8 @@ fun ScreenshotMagnifierCanvas(
                 hitCount = hitNodes.size,
                 supportCount = supportNodes.size,
                 extraFeatureCount = extraFeatureNodes.size,
+                isOffsetOverlay = isClickPositionMode || displayedOffsetOverlay != null,
+                isOffsetOutOfBounds = displayedOffsetOverlay?.isOutOfBounds == true,
                 swipeDurationText = if (
                     displayedSwipePixels != null &&
                     decodeState is ScreenshotDecodeState.Ready
@@ -591,6 +713,20 @@ fun ScreenshotMagnifierCanvas(
                     .align(Alignment.BottomStart)
                     .padding(start = 10.dp, bottom = 10.dp),
             )
+
+            if (
+                isClickPositionMode &&
+                onSelectCanvasIntent != null &&
+                decodeState is ScreenshotDecodeState.Ready
+            ) {
+                ClickPositionFloatingCapsule(
+                    pickIntent = pickIntent,
+                    onSelectIntent = onSelectCanvasIntent,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 10.dp, bottom = 10.dp),
+                )
+            }
         }
     }
 }
@@ -786,11 +922,125 @@ private fun canvasHintText(
     pickResult: NodePickResult?,
     magnifierEnabled: Boolean,
     hasSwipeOverlay: Boolean,
+    isClickPositionMode: Boolean,
+    pickIntent: CanvasPickIntent,
 ): String? = when {
+    pickIntent == CanvasPickIntent.ADD_FEATURE -> "拖动放大镜选择补充特征节点，松手确认"
+    isClickPositionMode && pickIntent == CanvasPickIntent.REPICK_ANCHOR ->
+        "改锚点：拖动蓝环放大镜重选稳定节点（落点坐标锁在原位）"
+
+    isClickPositionMode -> "定偏移点：拖动红环放大镜精调落点（锚点已锁定）"
     magnifierEnabled && pickResult == null -> "按住并拖动 2.6× 放大镜选点，松手确认"
     magnifierEnabled && pickResult != null -> "拖动 2.6× 放大镜选择节点，松手确认"
     hasSwipeOverlay -> "拖动起点 / 终点圆点微调轨迹；要换目标请点「重选触发节点」"
     else -> null
+}
+
+private fun DrawScope.drawClickPositionOverlay(
+    overlay: ClickPositionCanvasOverlay,
+    fallbackAnchorNode: NormalizedSnapshotNode?,
+    snapshot: NormalizedSnapshot,
+    viewport: CanvasViewportMetrics,
+) {
+    if (viewport.scale <= 0f) return
+    val anchorNode = overlay.anchorNode ?: fallbackAnchorNode
+    val anchorBounds = anchorNode?.let { node ->
+        ScreenRect(
+            left = minOf(node.attr.left, node.attr.right).toFloat(),
+            top = minOf(node.attr.top, node.attr.bottom).toFloat(),
+            right = maxOf(node.attr.left, node.attr.right).toFloat(),
+            bottom = maxOf(node.attr.top, node.attr.bottom).toFloat(),
+        )
+    }
+    val geometry = computeOffsetConnectorGeometry(
+        anchorBounds = anchorBounds,
+        targetPixel = overlay.targetPixel,
+        snapshotWidth = snapshot.screenWidth,
+        snapshotHeight = snapshot.screenHeight,
+        viewport = viewport,
+    )
+    val anchorCenter = Offset(geometry.anchorCenter.x, geometry.anchorCenter.y)
+    val target = Offset(geometry.clampedTargetPoint.x, geometry.clampedTargetPoint.y)
+    val isOob = overlay.isOutOfBounds || geometry.isOutOfBounds
+    val lineColor = if (isOob) OffsetOobWarning else OffsetCrosshairCoral
+    val haloColor = if (isOob) OffsetOobHalo else OffsetCrosshairHalo
+    val ringColor = if (isOob) OffsetOobWarning else OffsetCrosshairCoral
+    val coreColor = if (isOob) OffsetOobCore else OffsetCrosshairCore
+
+    if (anchorNode != null) {
+        drawLine(
+            color = Color(0x880F172A),
+            start = anchorCenter,
+            end = target,
+            strokeWidth = 3.2.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()), 0f),
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = lineColor,
+            start = anchorCenter,
+            end = target,
+            strokeWidth = 1.8.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()), 0f),
+            cap = StrokeCap.Round,
+        )
+        drawCircle(
+            color = Color.White,
+            radius = 5.5.dp.toPx(),
+            center = anchorCenter,
+        )
+        drawCircle(
+            color = OffsetAnchorColor,
+            radius = 4.dp.toPx(),
+            center = anchorCenter,
+        )
+    }
+
+    val arm = 13.dp.toPx()
+    drawCircle(
+        color = haloColor,
+        radius = 15.dp.toPx(),
+        center = target,
+    )
+    drawCircle(
+        color = ringColor,
+        radius = 9.5.dp.toPx(),
+        center = target,
+        style = Stroke(width = 2.dp.toPx()),
+    )
+    drawLine(
+        color = CrosshairShadow,
+        start = Offset(target.x - arm, target.y),
+        end = Offset(target.x + arm, target.y),
+        strokeWidth = 3.dp.toPx(),
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = CrosshairShadow,
+        start = Offset(target.x, target.y - arm),
+        end = Offset(target.x, target.y + arm),
+        strokeWidth = 3.dp.toPx(),
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = Color.White,
+        start = Offset(target.x - arm, target.y),
+        end = Offset(target.x + arm, target.y),
+        strokeWidth = 1.6.dp.toPx(),
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = Color.White,
+        start = Offset(target.x, target.y - arm),
+        end = Offset(target.x, target.y + arm),
+        strokeWidth = 1.6.dp.toPx(),
+        cap = StrokeCap.Round,
+    )
+    drawCircle(
+        color = coreColor,
+        radius = 3.dp.toPx(),
+        center = target,
+    )
 }
 
 private fun DrawScope.drawMagnifier(
@@ -803,6 +1053,9 @@ private fun DrawScope.drawMagnifier(
     supportNodes: List<NormalizedSnapshotNode>,
     extraFeatureNodes: List<NormalizedSnapshotNode>,
     coordPaint: Paint,
+    visualMode: MagnifierVisualMode,
+    pickIntent: CanvasPickIntent,
+    clickPositionOverlay: ClickPositionCanvasOverlay?,
 ) {
     val placement = magnifier.placement
     val lensSize = placement.size
@@ -894,18 +1147,38 @@ private fun DrawScope.drawMagnifier(
                 strokeWidth = 2.dp.toPx(),
             )
         }
-        pickResult?.pickedNode?.let { picked ->
-            drawMagnifiedNodeHighlight(
-                node = picked,
-                placement = placement,
-                fingerSnapshotX = fingerSnapshotX,
-                fingerSnapshotY = fingerSnapshotY,
-                zoomedScale = zoomedScale,
-                color = LensPickedColor,
-                fill = Color(0x293B82F6),
-                dashed = false,
-                strokeWidth = 2.dp.toPx(),
-            )
+        val isOffsetLens = visualMode == MagnifierVisualMode.OFFSET_RED
+        val lensCrosshairColor = if (isOffsetLens) OffsetCrosshairCoral else CrosshairColor
+
+        if (clickPositionOverlay != null) {
+            val anchorForLens = clickPositionOverlay.anchorNode ?: pickResult?.pickedNode
+            anchorForLens?.let { anchor ->
+                drawMagnifiedNodeHighlight(
+                    node = anchor,
+                    placement = placement,
+                    fingerSnapshotX = fingerSnapshotX,
+                    fingerSnapshotY = fingerSnapshotY,
+                    zoomedScale = zoomedScale,
+                    color = LensHitColor,
+                    fill = Color(0x2922C55E),
+                    dashed = false,
+                    strokeWidth = 2.dp.toPx(),
+                )
+            }
+        } else {
+            pickResult?.pickedNode?.let { picked ->
+                drawMagnifiedNodeHighlight(
+                    node = picked,
+                    placement = placement,
+                    fingerSnapshotX = fingerSnapshotX,
+                    fingerSnapshotY = fingerSnapshotY,
+                    zoomedScale = zoomedScale,
+                    color = LensPickedColor,
+                    fill = Color(0x293B82F6),
+                    dashed = false,
+                    strokeWidth = 2.dp.toPx(),
+                )
+            }
         }
 
         val crosshairInset = lensSize * 0.18f
@@ -926,17 +1199,17 @@ private fun DrawScope.drawMagnifier(
             strokeWidth = 2.5.dp.toPx(),
         )
         drawLine(
-            color = CrosshairColor,
+            color = lensCrosshairColor,
             start = horizontalStart,
             end = horizontalEnd,
-            strokeWidth = 1.4.dp.toPx(),
+            strokeWidth = 1.6.dp.toPx(),
             cap = StrokeCap.Round,
         )
         drawLine(
-            color = CrosshairColor,
+            color = lensCrosshairColor,
             start = verticalStart,
             end = verticalEnd,
-            strokeWidth = 1.4.dp.toPx(),
+            strokeWidth = 1.6.dp.toPx(),
             cap = StrokeCap.Round,
         )
         drawCircle(
@@ -946,21 +1219,29 @@ private fun DrawScope.drawMagnifier(
         )
     }
 
-    // 双层外环：外圈主色描边（#2563EB）+ 内圈亮白描边，1:1 复刻 WebView 放大镜。
+    val isOffsetLens = visualMode == MagnifierVisualMode.OFFSET_RED
+    val ringAccentColor = if (isOffsetLens) OffsetRingColor else PickedColor
+
+    // 双层外环：红环（定偏移点）vs 蓝环（改锚点/普通选点）+ 内圈亮白描边。
     drawCircle(
-        color = PickedColor,
-        radius = lensRadius + 1.dp.toPx(),
+        color = ringAccentColor,
+        radius = lensRadius + 1.5.dp.toPx(),
         center = center,
-        style = Stroke(width = 2.dp.toPx()),
+        style = Stroke(width = 3.dp.toPx()),
     )
     drawCircle(
         color = Color.White,
         radius = lensRadius - 1.25.dp.toPx(),
         center = center,
-        style = Stroke(width = 2.5.dp.toPx()),
+        style = Stroke(width = 2.dp.toPx()),
     )
 
-    val coordinateText = "${magnifier.snapshotPoint.x}, ${magnifier.snapshotPoint.y}"
+    val coordPrefix = when {
+        isOffsetLens -> "落点 "
+        pickIntent == CanvasPickIntent.REPICK_ANCHOR -> "锚点 "
+        else -> ""
+    }
+    val coordinateText = "$coordPrefix${magnifier.snapshotPoint.x}, ${magnifier.snapshotPoint.y}"
     val labelPaddingX = 8.dp.toPx()
     val labelPaddingY = 4.dp.toPx()
     val labelWidth = coordPaint.measureText(coordinateText) + labelPaddingX * 2f
@@ -1002,7 +1283,7 @@ private fun DrawScope.drawMagnifier(
             style = Stroke(width = 2.dp.toPx()),
         )
         drawCircle(
-            color = PickedColor,
+            color = ringAccentColor,
             radius = 2.dp.toPx(),
             center = magnifier.finger,
         )
@@ -1055,15 +1336,75 @@ private fun DrawScope.drawMagnifiedNodeHighlight(
     )
 }
 
+@Composable
+private fun ClickPositionFloatingCapsule(
+    pickIntent: CanvasPickIntent,
+    onSelectIntent: (CanvasPickIntent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = GkdTheme.tokens
+    val isRepickAnchor = pickIntent == CanvasPickIntent.REPICK_ANCHOR
+    val isAdjustOffset = !isRepickAnchor && pickIntent != CanvasPickIntent.ADD_FEATURE
+    Surface(
+        shape = CircleShape,
+        color = Color(0xEB0F172A),
+        border = BorderStroke(1.dp, Color(0x5C94A3B8)),
+        shadowElevation = 4.dp,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (isRepickAnchor) Color(0xFF2563EB) else Color.Transparent,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { onSelectIntent(CanvasPickIntent.REPICK_ANCHOR) },
+            ) {
+                Text(
+                    text = "◎ 改锚点",
+                    color = if (isRepickAnchor) Color.White else Color(0xFFCBD5E1),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = tokens.fontFamily,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = if (isAdjustOffset) OffsetRingColor else Color.Transparent,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { onSelectIntent(CanvasPickIntent.ADJUST_OFFSET) },
+            ) {
+                Text(
+                    text = "⊕ 定偏移点",
+                    color = if (isAdjustOffset) Color.White else Color(0xFFCBD5E1),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = tokens.fontFamily,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
 /**
- * 舞台左下角半透明胶囊图例（`● 选点 / ● 命中 / ● 支持`），纯展示、不挂载任何手势，
- * 绝不拦截画布的点选与拖动。
+ * 舞台左下角半透明胶囊图例：
+ * - 普通/滑动模式：`● 选点 / ● 命中 / ● 支持`
+ * - 点击偏移模式：`● 锚点 / ● 偏移落点`（精简避让右下角悬浮胶囊）
  */
 @Composable
 private fun StageLegend(
     hitCount: Int,
     supportCount: Int,
     extraFeatureCount: Int,
+    isOffsetOverlay: Boolean,
+    isOffsetOutOfBounds: Boolean,
     swipeDurationText: String?,
     modifier: Modifier = Modifier,
 ) {
@@ -1071,41 +1412,61 @@ private fun StageLegend(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        StageLegendPill(
-            label = "选点",
-            color = Color(0xFF3B82F6),
-            shape = tokens.chipShape,
-        )
-        StageLegendPill(
-            label = if (hitCount > 0) "命中 $hitCount" else "命中",
-            color = Color(0xFF22C55E),
-            shape = tokens.chipShape,
-        )
-        StageLegendPill(
-            label = if (supportCount > 0) "支持 $supportCount" else "支持",
-            color = Color(0xFFF59E0B),
-            shape = tokens.chipShape,
-        )
-        if (extraFeatureCount > 0) {
+        if (isOffsetOverlay) {
             StageLegendPill(
-                label = "特征 $extraFeatureCount",
-                color = Color(0xFFA78BFA),
-                shape = tokens.chipShape,
-            )
-        }
-        if (swipeDurationText != null) {
-            StageLegendPill(
-                label = "起点",
-                color = SwipeStartColor,
+                label = "锚点",
+                color = OffsetAnchorColor,
                 shape = tokens.chipShape,
             )
             StageLegendPill(
-                label = "终点 $swipeDurationText ms",
-                color = SwipeEndColor,
+                label = if (isOffsetOutOfBounds) "越界落点" else "偏移落点",
+                color = if (isOffsetOutOfBounds) OffsetOobWarning else OffsetCrosshairCore,
                 shape = tokens.chipShape,
             )
+            if (extraFeatureCount > 0) {
+                StageLegendPill(
+                    label = "特征 $extraFeatureCount",
+                    color = Color(0xFFA78BFA),
+                    shape = tokens.chipShape,
+                )
+            }
+        } else {
+            StageLegendPill(
+                label = "选点",
+                color = Color(0xFF3B82F6),
+                shape = tokens.chipShape,
+            )
+            StageLegendPill(
+                label = if (hitCount > 0) "命中 $hitCount" else "命中",
+                color = Color(0xFF22C55E),
+                shape = tokens.chipShape,
+            )
+            StageLegendPill(
+                label = if (supportCount > 0) "支持 $supportCount" else "支持",
+                color = Color(0xFFF59E0B),
+                shape = tokens.chipShape,
+            )
+            if (extraFeatureCount > 0) {
+                StageLegendPill(
+                    label = "特征 $extraFeatureCount",
+                    color = Color(0xFFA78BFA),
+                    shape = tokens.chipShape,
+                )
+            }
+            if (swipeDurationText != null) {
+                StageLegendPill(
+                    label = "起点",
+                    color = SwipeStartColor,
+                    shape = tokens.chipShape,
+                )
+                StageLegendPill(
+                    label = "终点 $swipeDurationText ms",
+                    color = SwipeEndColor,
+                    shape = tokens.chipShape,
+                )
+            }
         }
     }
 }

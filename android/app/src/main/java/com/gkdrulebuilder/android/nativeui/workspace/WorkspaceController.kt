@@ -15,25 +15,36 @@ import com.gkdrulebuilder.android.device.DeviceServiceHints
 import com.gkdrulebuilder.android.domain.ai.AiModelConfig
 import com.gkdrulebuilder.android.domain.ai.AiRuleCandidate
 import com.gkdrulebuilder.android.domain.ai.AiVerificationStatus
+import com.gkdrulebuilder.android.domain.ai.candidateHasPositionRule
 import com.gkdrulebuilder.android.domain.ai.normalizeAiConfig
 import com.gkdrulebuilder.android.domain.core.NodePickResult
 import com.gkdrulebuilder.android.domain.core.NodePoint
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
 import com.gkdrulebuilder.android.domain.core.buildVisualTargetIds
+import com.gkdrulebuilder.android.domain.core.getNodeSelectionOptions
 import com.gkdrulebuilder.android.domain.core.pickExistingNode
 import com.gkdrulebuilder.android.domain.core.pickNodeAtPoint
+import com.gkdrulebuilder.android.domain.flow.FlowStepActionKind
 import com.gkdrulebuilder.android.domain.flow.InlineAiMode
 import com.gkdrulebuilder.android.domain.flow.StartOfflineCandidateInput
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
+import com.gkdrulebuilder.android.domain.rules.ClickPositionAnchor
+import com.gkdrulebuilder.android.domain.rules.ClickPositionDraftConfig
 import com.gkdrulebuilder.android.domain.rules.DEFAULT_SWIPE_PRESET_ID
+import com.gkdrulebuilder.android.domain.rules.GkdPosition
+import com.gkdrulebuilder.android.domain.rules.GkdPositionEvaluation
+import com.gkdrulebuilder.android.domain.rules.PositionPixelPoint
+import com.gkdrulebuilder.android.domain.rules.PositionSoftWarning
 import com.gkdrulebuilder.android.domain.rules.RULE_SETTINGS_PRESETS
 import com.gkdrulebuilder.android.domain.rules.RuleSettings
 import com.gkdrulebuilder.android.domain.rules.RuleSettingsPreset
 import com.gkdrulebuilder.android.domain.rules.SelectorCandidate
 import com.gkdrulebuilder.android.domain.rules.createAppRuleDraft
+import com.gkdrulebuilder.android.domain.rules.detectPositionAnchor
 import com.gkdrulebuilder.android.domain.rules.generateRegionSelectorCandidates
 import com.gkdrulebuilder.android.domain.rules.getRuleSettingsPresetsForMode
+import com.gkdrulebuilder.android.domain.rules.reapplyPositionDraftToCandidates
 import com.gkdrulebuilder.android.domain.rules.stringifyRuleDraft
 import com.gkdrulebuilder.android.domain.rules.toJsonObject
 import com.gkdrulebuilder.android.domain.swipe.SwipeCoordinateAnchor
@@ -48,6 +59,7 @@ import com.gkdrulebuilder.android.nativeui.MainTab
 import com.gkdrulebuilder.android.nativeui.StudioAppController
 import com.gkdrulebuilder.android.nativeui.StudioMessageTone
 import com.gkdrulebuilder.android.nativeui.WorkspaceMode
+import com.gkdrulebuilder.android.nativeui.unwindCanvasPickIntent
 import com.gkdrulebuilder.android.nativeui.extras.NativeDebugLogger
 import com.gkdrulebuilder.android.nativeui.extras.collectSavedApiKeys
 import kotlinx.coroutines.CancellationException
@@ -146,6 +158,13 @@ data class WorkspaceUiState(
     val swipeHardErrors: List<String> = emptyList(),
     val swipeSoftWarnings: List<SwipeSoftWarning> = emptyList(),
     val swipeFocusErrorTick: Int = 0,
+    val positionFieldErrors: Map<String, String> = emptyMap(),
+    val positionHardErrors: List<String> = emptyList(),
+    val positionSoftWarnings: List<PositionSoftWarning> = emptyList(),
+    val positionEvaluation: GkdPositionEvaluation? = null,
+    val positionFocusErrorTick: Int = 0,
+    val lastAimedPoint: NodePoint? = null,
+    val dismissedLargeContainerNodeId: Int? = null,
     val extraFeatureNodeIds: List<Int> = emptyList(),
     val pickIntent: CanvasPickIntent = CanvasPickIntent.NORMAL,
     val steps: List<FlowWorkspaceStep> = emptyList(),
@@ -203,6 +222,105 @@ data class WorkspaceUiState(
             ids = extraFeatureNodeIds,
             primaryNodeId = pickResult?.pickedNode?.id,
         )
+
+    val isClickPositionEnabled: Boolean
+        get() = isClickPositionModeActive(actionMode, ruleSettings)
+
+    val hasPositionBlockingError: Boolean
+        get() = isClickPositionEnabled && positionHardErrors.isNotEmpty()
+
+    val currentDesiredOffsetPoint: PositionPixelPoint?
+        get() {
+            if (!isClickPositionEnabled) return null
+            positionEvaluation?.let { return PositionPixelPoint(it.x, it.y) }
+            val snapshot = readyBundle?.snapshot
+            if (snapshot != null) {
+                resolvePositionPixelPoint(
+                    draft = ruleSettings.positionDraft,
+                    snapshot = snapshot,
+                    anchorNode = pickResult?.pickedNode,
+                )?.let { return it }
+            }
+            return lastAimedPoint?.let { PositionPixelPoint(it.x.toDouble(), it.y.toDouble()) }
+        }
+
+    val showLargeContainerOffsetBanner: Boolean
+        get() = shouldShowLargeContainerOffsetBanner(
+            snapshot = readyBundle?.snapshot,
+            pickResult = pickResult,
+            actionMode = actionMode,
+            isOffsetEnabled = isClickPositionEnabled,
+            dismissedNodeId = dismissedLargeContainerNodeId,
+        )
+
+    val activeAiPositionPreview: AiCandidatePositionPreview?
+        get() {
+            if (actionMode == ACTION_MODE_SWIPE) return null
+            val snapshot = readyBundle?.snapshot ?: return null
+            return when (activeTab) {
+                WorkspaceTab.AI -> {
+                    val session = aiState.activeSession ?: return null
+                    if (session.snapshotId != null && session.snapshotId != snapshot.id) {
+                        return null
+                    }
+                    resolveAiCandidatePositionPreview(
+                        snapshot = snapshot,
+                        result = session.selectedResult,
+                        fallbackAnchorNode = pickResult?.pickedNode,
+                        desiredOffsetPoint = session.desiredOffsetPoint ?: currentDesiredOffsetPoint,
+                    )
+                }
+
+                WorkspaceTab.PROMPT -> resolveAiCandidatePositionPreview(
+                    snapshot = snapshot,
+                    result = promptState.selectedResult,
+                    fallbackAnchorNode = pickResult?.pickedNode,
+                    desiredOffsetPoint = currentDesiredOffsetPoint,
+                )
+
+                else -> null
+            }
+        }
+
+    val canvasClickPositionOverlay: ClickPositionCanvasOverlay?
+        get() {
+            if (actionMode == ACTION_MODE_SWIPE) return null
+            val aiPreview = activeAiPositionPreview
+            if (aiPreview != null) {
+                val eval = aiPreview.evaluation ?: return null
+                return ClickPositionCanvasOverlay(
+                    anchorNode = aiPreview.anchorNode,
+                    targetPixel = PositionPixelPoint(eval.x, eval.y),
+                    isOutOfBounds = !eval.inBounds,
+                    label = if (aiPreview.isOverridden) "已微调落点" else "AI 落点预览",
+                )
+            }
+            if (!isClickPositionEnabled) return null
+            val draft = ruleSettings.positionDraft ?: return null
+            val anchorNode = pickResult?.pickedNode
+            val eval = positionEvaluation ?: readyBundle?.snapshot?.let { snapshot ->
+                resolvePositionPixelPoint(draft, snapshot, anchorNode)?.let { point ->
+                    val inBounds = point.x >= 0.0 &&
+                        point.y >= 0.0 &&
+                        point.x <= snapshot.screenWidth.toDouble() &&
+                        point.y <= snapshot.screenHeight.toDouble()
+                    GkdPositionEvaluation(x = point.x, y = point.y, inBounds = inBounds)
+                }
+            }
+            if (eval != null) {
+                return ClickPositionCanvasOverlay(
+                    anchorNode = anchorNode,
+                    targetPixel = PositionPixelPoint(eval.x, eval.y),
+                    isOutOfBounds = !eval.inBounds,
+                )
+            }
+            val fallback = lastAimedPoint ?: pickResult?.point ?: return null
+            return ClickPositionCanvasOverlay(
+                anchorNode = anchorNode,
+                targetPixel = PositionPixelPoint(fallback.x.toDouble(), fallback.y.toDouble()),
+                isOutOfBounds = true,
+            )
+        }
 
     val hasSwipeBlockingError: Boolean
         get() = (
@@ -326,6 +444,12 @@ class WorkspaceController(
             swipeFieldErrors = emptyMap(),
             swipeHardErrors = emptyList(),
             swipeSoftWarnings = emptyList(),
+            positionFieldErrors = emptyMap(),
+            positionHardErrors = emptyList(),
+            positionSoftWarnings = emptyList(),
+            positionEvaluation = null,
+            lastAimedPoint = null,
+            dismissedLargeContainerNodeId = null,
         ).stoppedPromptAndAiWork()
         loadActive()
     }
@@ -418,6 +542,7 @@ class WorkspaceController(
         } else {
             state.lastSwipeScenarioId
         }
+        val positionActive = isClickPositionModeActive(state.actionMode, applied.ruleSettings)
         var nextState = state.copy(
             scenePresetId = preset.id,
             ruleSettings = applied.ruleSettings,
@@ -425,14 +550,18 @@ class WorkspaceController(
                 ?: if (presetMode(preset) == ACTION_MODE_SWIPE) defaultSwipeDraft() else null,
             lastClickScenarioId = nextLastClick,
             lastSwipeScenarioId = nextLastSwipe,
-            pickIntent = CanvasPickIntent.NORMAL,
+            pickIntent = if (positionActive) {
+                CanvasPickIntent.ADJUST_OFFSET
+            } else {
+                CanvasPickIntent.NORMAL
+            },
             candidates = emptyList(),
             selectedCandidateId = null,
             hitNodes = emptyList(),
             supportNodes = emptyList(),
             candidateDrawerOpen = false,
         )
-        nextState = withSwipeStatus(nextState)
+        nextState = withActionDraftStatus(nextState)
         nextState = syncActiveFlowStep(nextState)
         uiState = nextState
         if (snapshot != null && pick != null) {
@@ -471,6 +600,7 @@ class WorkspaceController(
 
         val previousMatchesKey = currentSelectedCandidate()?.let(::candidateMatchesKey)
         val pick = state.pickResult
+        val positionActive = isClickPositionModeActive(outcome.actionMode, outcome.ruleSettings)
         var nextState = state.copy(
             actionMode = outcome.actionMode,
             scenePresetId = outcome.scenarioId,
@@ -483,14 +613,18 @@ class WorkspaceController(
                 state.extraFeatureNodeIds,
                 pick?.pickedNode?.id,
             ),
-            pickIntent = CanvasPickIntent.NORMAL,
+            pickIntent = if (positionActive) {
+                CanvasPickIntent.ADJUST_OFFSET
+            } else {
+                CanvasPickIntent.NORMAL
+            },
             candidates = emptyList(),
             selectedCandidateId = null,
             hitNodes = emptyList(),
             supportNodes = emptyList(),
             candidateDrawerOpen = false,
         )
-        nextState = withSwipeStatus(nextState)
+        nextState = withActionDraftStatus(nextState)
         nextState = syncActiveFlowStep(nextState)
         uiState = nextState
         if (snapshot != null && pick != null) {
@@ -527,7 +661,7 @@ class WorkspaceController(
             swipeDraft = nextDraft,
             ruleSettings = nextRuleSettings,
         )
-        nextState = withSwipeStatus(nextState)
+        nextState = withActionDraftStatus(nextState)
         nextState = syncActiveFlowStep(nextState)
         uiState = nextState
         if (regenerate && nextState.actionMode == ACTION_MODE_SWIPE) {
@@ -595,6 +729,588 @@ class WorkspaceController(
         updateSwipeDraft(nextDraft = nextDraft, regenerate = true)
     }
 
+    fun dismissLargeContainerOffsetBanner() {
+        val nodeId = uiState.pickResult?.pickedNode?.id ?: return
+        uiState = uiState.copy(dismissedLargeContainerNodeId = nodeId)
+    }
+
+    fun toggleClickPositionMode() {
+        val state = uiState
+        if (state.actionMode == ACTION_MODE_SWIPE) return
+        if (state.isClickPositionEnabled) {
+            disableClickPositionMode()
+            return
+        }
+        val snapshot = state.readyBundle?.snapshot ?: return
+        val pick = state.pickResult ?: run {
+            controller.showMessage("请先在截图上选择锚点节点")
+            return
+        }
+        val aim = state.lastAimedPoint ?: pick.point
+        val nextDraft = enableClickPositionDraft(
+            existingDraft = state.ruleSettings.positionDraft,
+            snapshot = snapshot,
+            anchorNode = pick.pickedNode,
+            aimPoint = PositionPixelPoint(aim.x.toDouble(), aim.y.toDouble()),
+        )
+        activateClickPositionDraft(
+            snapshot = snapshot,
+            pick = pick,
+            nextDraft = nextDraft,
+            switchToCandidates = false,
+        )
+    }
+
+    fun enableClickPositionFromLastAim() {
+        val state = uiState
+        if (state.actionMode == ACTION_MODE_SWIPE) return
+        val snapshot = state.readyBundle?.snapshot ?: return
+        val pick = state.pickResult ?: return
+        val aim = state.lastAimedPoint ?: pick.point
+        val nextDraft = enableClickPositionDraft(
+            existingDraft = null,
+            snapshot = snapshot,
+            anchorNode = pick.pickedNode,
+            aimPoint = PositionPixelPoint(aim.x.toDouble(), aim.y.toDouble()),
+        )
+        activateClickPositionDraft(
+            snapshot = snapshot,
+            pick = pick,
+            nextDraft = nextDraft,
+            switchToCandidates = true,
+        )
+        controller.showMessage(
+            "已将 (${aim.x}, ${aim.y}) 设为点击偏移落点，可拖动红环准星微调",
+            StudioMessageTone.SUCCESS,
+        )
+    }
+
+    private fun activateClickPositionDraft(
+        snapshot: NormalizedSnapshot,
+        pick: NodePickResult,
+        nextDraft: ClickPositionDraftConfig,
+        switchToCandidates: Boolean,
+    ) {
+        val state = uiState
+        val previousMatchesKey = currentSelectedCandidate()?.let(::candidateMatchesKey)
+        val nextSettings = state.ruleSettings.copy(positionDraft = nextDraft)
+        var nextState = state.copy(
+            ruleSettings = nextSettings,
+            stackNodes = buildStackNodes(snapshot, pick, includeFullscreenContainers = true),
+            pickIntent = CanvasPickIntent.ADJUST_OFFSET,
+            dismissedLargeContainerNodeId = null,
+            activeTab = if (switchToCandidates) WorkspaceTab.CANDIDATES else state.activeTab,
+        )
+        nextState = withActionDraftStatus(nextState)
+        nextState = syncActiveFlowStep(nextState)
+        uiState = nextState
+        regenerateCandidates(
+            snapshot = snapshot,
+            pickResult = pick,
+            ruleSettings = nextSettings,
+            preferredMatchesKey = previousMatchesKey,
+            snapshotId = snapshot.id,
+            scenarioId = nextState.scenePresetId,
+            persistSelection = true,
+            switchToCandidates = switchToCandidates,
+            keepExistingCandidates = true,
+        )
+    }
+
+    fun disableClickPositionMode() {
+        val state = uiState
+        if (state.activeAiPositionPreview != null && !state.isClickPositionEnabled) {
+            uiState = state.copy(activeTab = WorkspaceTab.CANDIDATES)
+            return
+        }
+        if (!state.isClickPositionEnabled) return
+        val snapshot = state.readyBundle?.snapshot
+        val pick = state.pickResult
+        val previousMatchesKey = currentSelectedCandidate()?.let(::candidateMatchesKey)
+        val disabledDraft = disableClickPositionDraft(state.ruleSettings.positionDraft)
+        val nextSettings = state.ruleSettings.copy(positionDraft = disabledDraft)
+        var nextState = state.copy(
+            ruleSettings = nextSettings,
+            pickIntent = CanvasPickIntent.NORMAL,
+            stackNodes = if (snapshot != null && pick != null) {
+                buildStackNodes(snapshot, pick, includeFullscreenContainers = false)
+            } else {
+                state.stackNodes
+            },
+            positionFieldErrors = emptyMap(),
+            positionHardErrors = emptyList(),
+            positionSoftWarnings = emptyList(),
+            positionEvaluation = null,
+        )
+        nextState = withActionDraftStatus(nextState)
+        nextState = syncActiveFlowStep(nextState)
+        uiState = nextState
+        if (snapshot != null && pick != null) {
+            regenerateCandidates(
+                snapshot = snapshot,
+                pickResult = pick,
+                ruleSettings = nextSettings,
+                preferredMatchesKey = previousMatchesKey,
+                snapshotId = snapshot.id,
+                scenarioId = nextState.scenePresetId,
+                persistSelection = true,
+                switchToCandidates = false,
+                keepExistingCandidates = true,
+            )
+        }
+    }
+
+    fun setClickPositionCanvasIntent(intent: CanvasPickIntent) {
+        val state = uiState
+        if (!state.isClickPositionEnabled) return
+        val normalized = when (intent) {
+            CanvasPickIntent.REPICK_ANCHOR -> CanvasPickIntent.REPICK_ANCHOR
+            else -> CanvasPickIntent.ADJUST_OFFSET
+        }
+        if (state.pickIntent != normalized) {
+            uiState = state.copy(pickIntent = normalized)
+        }
+    }
+
+    fun updateClickPositionFromCanvas(
+        point: PositionPixelPoint,
+        commit: Boolean = true,
+    ) {
+        val state = uiState
+        val snapshot = state.readyBundle?.snapshot ?: return
+        val aiPreview = state.activeAiPositionPreview
+        if (aiPreview != null) {
+            val previewDraft = ClickPositionDraftConfig(
+                enabled = true,
+                anchor = detectPositionAnchor(aiPreview.position),
+                position = aiPreview.position,
+            )
+            val updated = updateClickPositionFromPixel(
+                draft = previewDraft,
+                pixel = point,
+                snapshot = snapshot,
+                anchorNode = aiPreview.anchorNode,
+            )
+            overrideActiveAiCandidatePosition(
+                preview = aiPreview,
+                nextPosition = updated.position,
+                snapshot = snapshot,
+            )
+            return
+        }
+        if (!state.isClickPositionEnabled) return
+        val anchorNode = state.pickResult?.pickedNode
+        val currentDraft = state.ruleSettings.positionDraft ?: enableClickPositionDraft(
+            existingDraft = null,
+            snapshot = snapshot,
+            anchorNode = anchorNode,
+            aimPoint = point,
+        )
+        val nextDraft = updateClickPositionFromPixel(
+            draft = currentDraft,
+            pixel = point,
+            snapshot = snapshot,
+            anchorNode = anchorNode,
+        )
+        applyPositionDraftUpdate(
+            nextDraft = nextDraft,
+            persist = commit,
+            aimedPoint = NodePoint(point.x.toInt(), point.y.toInt()),
+        )
+    }
+
+    fun nudgeClickPosition(dx: Int, dy: Int) {
+        val state = uiState
+        val snapshot = state.readyBundle?.snapshot ?: return
+        val aiPreview = state.activeAiPositionPreview
+        if (aiPreview != null) {
+            val previewDraft = ClickPositionDraftConfig(
+                enabled = true,
+                anchor = detectPositionAnchor(aiPreview.position),
+                position = aiPreview.position,
+            )
+            val updated = nudgeClickPositionDraft(
+                draft = previewDraft,
+                dx = dx,
+                dy = dy,
+                snapshot = snapshot,
+                anchorNode = aiPreview.anchorNode,
+                fallbackPixel = aiPreview.evaluation?.let { PositionPixelPoint(it.x, it.y) },
+            )
+            overrideActiveAiCandidatePosition(
+                preview = aiPreview,
+                nextPosition = updated.position,
+                snapshot = snapshot,
+            )
+            return
+        }
+        if (!state.isClickPositionEnabled) return
+        val anchorNode = state.pickResult?.pickedNode
+        val draft = state.ruleSettings.positionDraft ?: return
+        val nextDraft = nudgeClickPositionDraft(
+            draft = draft,
+            dx = dx,
+            dy = dy,
+            snapshot = snapshot,
+            anchorNode = anchorNode,
+            fallbackPixel = state.currentDesiredOffsetPoint,
+        )
+        applyPositionDraftUpdate(nextDraft = nextDraft, persist = true)
+    }
+
+    fun switchClickPositionAnchor(anchor: ClickPositionAnchor) {
+        if (anchor != ClickPositionAnchor.NODE && anchor != ClickPositionAnchor.SCREEN) return
+        val state = uiState
+        val snapshot = state.readyBundle?.snapshot ?: return
+        val aiPreview = state.activeAiPositionPreview
+        if (aiPreview != null) {
+            val previewDraft = ClickPositionDraftConfig(
+                enabled = true,
+                anchor = detectPositionAnchor(aiPreview.position),
+                position = aiPreview.position,
+            )
+            val transition = switchClickPositionAnchorDraft(
+                draft = previewDraft,
+                nextAnchor = anchor,
+                snapshot = snapshot,
+                anchorNode = aiPreview.anchorNode,
+                fallbackPixel = aiPreview.evaluation?.let { PositionPixelPoint(it.x, it.y) },
+            )
+            if (!transition.ok) {
+                controller.showMessage(
+                    transition.errors.values.firstOrNull() ?: "无法切换定位基准",
+                    StudioMessageTone.ERROR,
+                )
+                return
+            }
+            overrideActiveAiCandidatePosition(
+                preview = aiPreview,
+                nextPosition = transition.draft.position,
+                snapshot = snapshot,
+            )
+            return
+        }
+        if (!state.isClickPositionEnabled) return
+        val draft = state.ruleSettings.positionDraft ?: return
+        val transition = switchClickPositionAnchorDraft(
+            draft = draft,
+            nextAnchor = anchor,
+            snapshot = snapshot,
+            anchorNode = state.pickResult?.pickedNode,
+            fallbackPixel = state.currentDesiredOffsetPoint,
+        )
+        if (!transition.ok) {
+            controller.showMessage(
+                transition.errors.values.firstOrNull() ?: "无法切换定位基准",
+                StudioMessageTone.ERROR,
+            )
+            return
+        }
+        applyPositionDraftUpdate(nextDraft = transition.draft, persist = true)
+    }
+
+    fun updateClickPositionExpression(
+        axis: String,
+        key: String,
+        value: String,
+    ) {
+        val state = uiState
+        val snapshot = state.readyBundle?.snapshot
+        val aiPreview = state.activeAiPositionPreview
+        if (aiPreview != null && snapshot != null) {
+            val previewDraft = ClickPositionDraftConfig(
+                enabled = true,
+                anchor = detectPositionAnchor(aiPreview.position),
+                position = aiPreview.position,
+            )
+            val updated = updateClickPositionAxisExpression(
+                draft = previewDraft,
+                axis = axis,
+                key = key,
+                value = value,
+            )
+            overrideActiveAiCandidatePosition(
+                preview = aiPreview,
+                nextPosition = updated.position,
+                snapshot = snapshot,
+            )
+            return
+        }
+        if (!state.isClickPositionEnabled) return
+        val draft = state.ruleSettings.positionDraft ?: return
+        val nextDraft = updateClickPositionAxisExpression(
+            draft = draft,
+            axis = axis,
+            key = key,
+            value = value,
+        )
+        applyPositionDraftUpdate(nextDraft = nextDraft, persist = true)
+    }
+
+    fun switchClickPositionAxisKey(
+        axis: String,
+        newKey: String,
+    ) {
+        val state = uiState
+        val snapshot = state.readyBundle?.snapshot
+        val aiPreview = state.activeAiPositionPreview
+        if (aiPreview != null && snapshot != null) {
+            val previewDraft = ClickPositionDraftConfig(
+                enabled = true,
+                anchor = detectPositionAnchor(aiPreview.position),
+                position = aiPreview.position,
+            )
+            val updated = switchClickPositionAxisKey(
+                draft = previewDraft,
+                axis = axis,
+                newKey = newKey,
+                snapshot = snapshot,
+                anchorNode = aiPreview.anchorNode,
+            )
+            overrideActiveAiCandidatePosition(
+                preview = aiPreview,
+                nextPosition = updated.position,
+                snapshot = snapshot,
+            )
+            return
+        }
+        if (!state.isClickPositionEnabled) return
+        val draft = state.ruleSettings.positionDraft ?: return
+        val nextDraft = switchClickPositionAxisKey(
+            draft = draft,
+            axis = axis,
+            newKey = newKey,
+            snapshot = snapshot,
+            anchorNode = state.pickResult?.pickedNode,
+        )
+        applyPositionDraftUpdate(nextDraft = nextDraft, persist = true)
+    }
+
+    fun restoreAiCandidatePosition(candidateId: String) {
+        val state = uiState
+        val session = state.aiState.activeSession ?: return
+        val snapshot = resolveAiSnapshot(session, state) ?: return
+        val pickedNode = session.nodeId?.let { snapshot.nodeById[it] }
+            ?: state.pickResult?.pickedNode?.takeIf { snapshot.id == state.activeSnapshotId }
+        val allowActionDelay = (if (session.mode == WorkspaceMode.FLOW) {
+            state.activeFlowStep?.ruleSettings?.actionDelay
+        } else {
+            state.ruleSettings.actionDelay
+        } ?: 0) >= 1000
+        val restored = restoreAiCandidatePositionOverride(
+            results = session.results,
+            candidateId = candidateId,
+            snapshot = snapshot,
+            pickedNode = pickedNode,
+            allowActionDelay = allowActionDelay,
+            desiredOffsetPoint = session.desiredOffsetPoint ?: state.currentDesiredOffsetPoint,
+            isClickPositionMode = session.isClickPositionMode || state.isClickPositionEnabled,
+        )
+        val nextStore = state.aiState.store.updateResultsInPlace(
+            sessionId = session.id,
+            results = restored,
+            now = nowProvider(),
+        )
+        val selected = nextStore.activeSession?.selectedResult
+        var next = state.copy(aiState = state.aiState.copy(store = nextStore))
+        if (snapshot.id == next.activeSnapshotId) {
+            val (hits, supports) = highlightNodesFor(snapshot, selected)
+            next = next.copy(hitNodes = hits, supportNodes = supports)
+        }
+        uiState = next
+        controller.showMessage("已恢复 AI 原坐标", StudioMessageTone.SUCCESS)
+    }
+
+    fun restorePromptCandidatePosition(candidateId: String) {
+        val state = uiState
+        val snapshot = state.readyBundle?.snapshot ?: return
+        val pickedNode = if (state.mode == WorkspaceMode.FLOW) {
+            state.activeFlowStep?.pickResult?.pickedNode ?: state.pickResult?.pickedNode
+        } else {
+            state.pickResult?.pickedNode
+        }
+        val allowActionDelay = (state.ruleSettings.actionDelay ?: 0) >= 1000
+        val restored = restoreAiCandidatePositionOverride(
+            results = state.promptState.results,
+            candidateId = candidateId,
+            snapshot = snapshot,
+            pickedNode = pickedNode,
+            allowActionDelay = allowActionDelay,
+            desiredOffsetPoint = state.currentDesiredOffsetPoint,
+            isClickPositionMode = state.isClickPositionEnabled,
+        )
+        val selected = restored.firstOrNull { it.candidate.id == state.promptState.selectedCandidateId }
+            ?: restored.firstOrNull()
+        val (hits, supports) = highlightNodesFor(snapshot, selected)
+        uiState = state.copy(
+            promptState = state.promptState.copy(results = restored),
+            hitNodes = hits,
+            supportNodes = supports,
+        )
+        controller.showMessage("已恢复 AI 原坐标", StudioMessageTone.SUCCESS)
+    }
+
+    private fun overrideActiveAiCandidatePosition(
+        preview: AiCandidatePositionPreview,
+        nextPosition: GkdPosition,
+        snapshot: NormalizedSnapshot,
+    ) {
+        val state = uiState
+        when (state.activeTab) {
+            WorkspaceTab.AI -> {
+                val session = state.aiState.activeSession ?: return
+                val pickedNode = session.nodeId?.let { snapshot.nodeById[it] }
+                    ?: state.pickResult?.pickedNode
+                val allowActionDelay = (if (session.mode == WorkspaceMode.FLOW) {
+                    state.activeFlowStep?.ruleSettings?.actionDelay
+                } else {
+                    state.ruleSettings.actionDelay
+                } ?: 0) >= 1000
+                val updatedResults = applyAiCandidatePositionOverride(
+                    results = session.results,
+                    candidateId = preview.candidateId,
+                    nextPosition = nextPosition,
+                    snapshot = snapshot,
+                    pickedNode = pickedNode,
+                    allowActionDelay = allowActionDelay,
+                    desiredOffsetPoint = session.desiredOffsetPoint ?: state.currentDesiredOffsetPoint,
+                    isClickPositionMode = true,
+                )
+                val nextStore = state.aiState.store.updateResultsInPlace(
+                    sessionId = session.id,
+                    results = updatedResults,
+                    now = nowProvider(),
+                )
+                uiState = state.copy(aiState = state.aiState.copy(store = nextStore))
+            }
+
+            WorkspaceTab.PROMPT -> {
+                val pickedNode = if (state.mode == WorkspaceMode.FLOW) {
+                    state.activeFlowStep?.pickResult?.pickedNode ?: state.pickResult?.pickedNode
+                } else {
+                    state.pickResult?.pickedNode
+                }
+                val allowActionDelay = (state.ruleSettings.actionDelay ?: 0) >= 1000
+                val updatedResults = applyAiCandidatePositionOverride(
+                    results = state.promptState.results,
+                    candidateId = preview.candidateId,
+                    nextPosition = nextPosition,
+                    snapshot = snapshot,
+                    pickedNode = pickedNode,
+                    allowActionDelay = allowActionDelay,
+                    desiredOffsetPoint = state.currentDesiredOffsetPoint,
+                    isClickPositionMode = true,
+                )
+                uiState = state.copy(
+                    promptState = state.promptState.copy(results = updatedResults),
+                )
+            }
+
+            else -> Unit
+        }
+    }
+
+    private fun applyPositionDraftUpdate(
+        nextDraft: ClickPositionDraftConfig,
+        persist: Boolean,
+        aimedPoint: NodePoint? = null,
+    ) {
+        val state = uiState
+        val snapshot = state.readyBundle?.snapshot
+        val pick = state.pickResult
+        val nextSettings = state.ruleSettings.copy(positionDraft = nextDraft)
+        val updatedCandidates = if (snapshot != null && state.candidates.isNotEmpty()) {
+            reapplyPositionDraftToCandidates(
+                candidates = state.candidates,
+                snapshot = snapshot,
+                ruleSettings = nextSettings,
+            )
+        } else {
+            state.candidates
+        }
+        val selected = updatedCandidates.firstOrNull { it.id == state.selectedCandidateId }
+            ?: updatedCandidates.firstOrNull()
+        var nextState = state.copy(
+            ruleSettings = nextSettings,
+            candidates = updatedCandidates,
+            selectedCandidateId = selected?.id,
+            hitNodes = selected?.validation?.clickNodes ?: state.hitNodes,
+            supportNodes = selected?.validation?.supportNodes ?: state.supportNodes,
+            lastAimedPoint = aimedPoint ?: state.lastAimedPoint,
+        )
+        nextState = withActionDraftStatus(nextState, selected)
+        nextState = syncActiveFlowStep(nextState)
+        uiState = nextState
+        if (persist && snapshot != null && pick != null) {
+            saveSnapshotSelection(
+                snapshotId = snapshot.id,
+                pickResult = pick,
+                selectedMatchesKey = selected?.let(::candidateMatchesKey),
+                scenarioId = nextState.scenePresetId,
+                positionDraft = nextDraft,
+            )
+        }
+    }
+
+    private fun reanchorToPickedNode(
+        snapshot: NormalizedSnapshot,
+        newPick: NodePickResult,
+    ) {
+        val state = uiState
+        val currentDraft = state.ruleSettings.positionDraft ?: return
+        val transition = reanchorClickPositionDraft(
+            draft = currentDraft,
+            snapshot = snapshot,
+            oldAnchorNode = state.pickResult?.pickedNode,
+            newAnchorNode = newPick.pickedNode,
+            fallbackPixel = state.currentDesiredOffsetPoint,
+        )
+        if (!transition.ok) {
+            controller.showMessage(
+                transition.errors.values.firstOrNull() ?: "无法以该节点作为锚点，请改选其它节点",
+                StudioMessageTone.ERROR,
+            )
+            return
+        }
+        val previousMatchesKey = currentSelectedCandidate()?.let(::candidateMatchesKey)
+        val nextSettings = state.ruleSettings.copy(positionDraft = transition.draft)
+        val nextExtraIds = normalizeExtraFeatureNodeIds(
+            state.extraFeatureNodeIds,
+            newPick.pickedNode.id,
+        )
+        var nextState = state.copy(
+            pickResult = newPick,
+            stackNodes = buildStackNodes(snapshot, newPick, includeFullscreenContainers = true),
+            ruleSettings = nextSettings,
+            extraFeatureNodeIds = nextExtraIds,
+            pickIntent = CanvasPickIntent.ADJUST_OFFSET,
+            hitNodes = emptyList(),
+            supportNodes = emptyList(),
+            candidates = emptyList(),
+            selectedCandidateId = null,
+            candidateDrawerOpen = false,
+            dismissedLargeContainerNodeId = null,
+        ).clearedPromptResults()
+        cancelPromptWork()
+        nextState = withActionDraftStatus(nextState)
+        nextState = syncActiveFlowStep(nextState)
+        uiState = nextState
+        controller.showMessage(
+            "已改选锚点「${nodeLabelText(newPick.pickedNode)}」，落点保持不变",
+            StudioMessageTone.SUCCESS,
+        )
+        regenerateCandidates(
+            snapshot = snapshot,
+            pickResult = newPick,
+            ruleSettings = nextSettings,
+            preferredMatchesKey = previousMatchesKey,
+            snapshotId = snapshot.id,
+            scenarioId = nextState.scenePresetId,
+            persistSelection = true,
+            switchToCandidates = false,
+        )
+    }
+
     fun toggleRepick() {
         val state = uiState
         if (state.pickResult == null) return
@@ -610,8 +1326,13 @@ class WorkspaceController(
     fun toggleAddFeature() {
         val state = uiState
         val pick = state.pickResult ?: return
+        val baseIntent = if (state.isClickPositionEnabled) {
+            CanvasPickIntent.ADJUST_OFFSET
+        } else {
+            CanvasPickIntent.NORMAL
+        }
         if (state.pickIntent == CanvasPickIntent.ADD_FEATURE) {
-            uiState = state.copy(pickIntent = CanvasPickIntent.NORMAL)
+            uiState = state.copy(pickIntent = baseIntent)
             return
         }
         val normalized = normalizeExtraFeatureNodeIds(
@@ -621,7 +1342,7 @@ class WorkspaceController(
         if (normalized.size >= MAX_EXTRA_FEATURE_NODES) {
             uiState = state.copy(
                 extraFeatureNodeIds = normalized,
-                pickIntent = CanvasPickIntent.NORMAL,
+                pickIntent = baseIntent,
             )
             controller.showMessage("最多添加 $MAX_EXTRA_FEATURE_NODES 个补充特征节点")
             return
@@ -633,8 +1354,12 @@ class WorkspaceController(
     }
 
     fun cancelPickIntent() {
-        if (uiState.pickIntent != CanvasPickIntent.NORMAL) {
-            uiState = uiState.copy(pickIntent = CanvasPickIntent.NORMAL)
+        val nextIntent = unwindCanvasPickIntent(
+            intent = uiState.pickIntent,
+            positionOffsetEnabled = uiState.isClickPositionEnabled,
+        )
+        if (uiState.pickIntent != nextIntent) {
+            uiState = uiState.copy(pickIntent = nextIntent)
         }
     }
 
@@ -649,7 +1374,7 @@ class WorkspaceController(
                 persistSelection = true,
             )
         } else {
-            uiState = syncActiveFlowStep(withSwipeStatus(uiState))
+            uiState = syncActiveFlowStep(withActionDraftStatus(uiState))
         }
     }
 
@@ -658,6 +1383,11 @@ class WorkspaceController(
         val result = pickNodeAtPoint(snapshot, point)
         val state = uiState
         val primaryPick = state.pickResult
+        val returnIntent = if (state.isClickPositionEnabled) {
+            CanvasPickIntent.ADJUST_OFFSET
+        } else {
+            CanvasPickIntent.NORMAL
+        }
         if (state.pickIntent == CanvasPickIntent.ADD_FEATURE && primaryPick != null) {
             if (result == null) {
                 controller.showMessage("该位置未命中可见节点，请调整选点位置后重试")
@@ -675,14 +1405,14 @@ class WorkspaceController(
                 }
                 uiState = state.copy(
                     extraFeatureNodeIds = mutation.ids,
-                    pickIntent = CanvasPickIntent.NORMAL,
+                    pickIntent = returnIntent,
                 )
                 controller.showMessage(mutation.message ?: "无法添加该特征节点")
                 return
             }
             uiState = state.copy(
                 extraFeatureNodeIds = mutation.ids,
-                pickIntent = CanvasPickIntent.NORMAL,
+                pickIntent = returnIntent,
             )
             controller.showMessage(
                 "已添加联合特征：${nodeLabelText(result.pickedNode)}（需同时出现才触发）",
@@ -694,6 +1424,15 @@ class WorkspaceController(
             return
         }
 
+        if (state.pickIntent == CanvasPickIntent.REPICK_ANCHOR && state.isClickPositionEnabled) {
+            if (result == null) {
+                controller.showMessage("该位置未命中可见节点，请调整选点位置后重试")
+                return
+            }
+            reanchorToPickedNode(snapshot = snapshot, newPick = result)
+            return
+        }
+
         if (result == null) {
             controller.showMessage("该位置未命中可见节点，请调整选点位置后重试")
             return
@@ -702,15 +1441,21 @@ class WorkspaceController(
             snapshot = snapshot,
             result = result,
             switchToCandidates = true,
+            aimedPoint = point,
         )
     }
 
     fun selectStackNode(node: NormalizedSnapshotNode) {
         val snapshot = uiState.readyBundle?.snapshot ?: return
         val existing = snapshot.nodeById[node.id] ?: node
+        val picked = pickExistingNode(snapshot, existing)
+        if (uiState.isClickPositionEnabled) {
+            reanchorToPickedNode(snapshot = snapshot, newPick = picked)
+            return
+        }
         applyPickResult(
             snapshot = snapshot,
-            result = pickExistingNode(snapshot, existing),
+            result = picked,
             switchToCandidates = true,
         )
     }
@@ -719,6 +1464,7 @@ class WorkspaceController(
         snapshot: NormalizedSnapshot,
         result: NodePickResult,
         switchToCandidates: Boolean,
+        aimedPoint: NodePoint? = null,
     ) {
         val state = uiState
         val previousMatchesKey = currentSelectedCandidate()?.let(::candidateMatchesKey)
@@ -726,20 +1472,32 @@ class WorkspaceController(
             state.extraFeatureNodeIds,
             result.pickedNode.id,
         )
+        val nextDismissed = state.dismissedLargeContainerNodeId
+            ?.takeIf { it == result.pickedNode.id }
         var nextState = state.copy(
             pickResult = result,
-            stackNodes = buildStackNodes(snapshot, result),
+            stackNodes = buildStackNodes(
+                snapshot = snapshot,
+                result = result,
+                includeFullscreenContainers = state.isClickPositionEnabled,
+            ),
             hitNodes = emptyList(),
             supportNodes = emptyList(),
             candidates = emptyList(),
             selectedCandidateId = null,
             candidateDrawerOpen = false,
             extraFeatureNodeIds = nextExtraIds,
-            pickIntent = CanvasPickIntent.NORMAL,
+            pickIntent = if (state.isClickPositionEnabled) {
+                CanvasPickIntent.ADJUST_OFFSET
+            } else {
+                CanvasPickIntent.NORMAL
+            },
+            lastAimedPoint = aimedPoint ?: result.point,
+            dismissedLargeContainerNodeId = nextDismissed,
             activeTab = if (switchToCandidates) WorkspaceTab.CANDIDATES else state.activeTab,
         ).clearedPromptResults()
         cancelPromptWork()
-        nextState = withSwipeStatus(nextState)
+        nextState = withActionDraftStatus(nextState)
         uiState = nextState
         regenerateCandidates(
             snapshot = snapshot,
@@ -778,6 +1536,7 @@ class WorkspaceController(
     private fun buildStackNodes(
         snapshot: NormalizedSnapshot,
         result: NodePickResult,
+        includeFullscreenContainers: Boolean = false,
     ): List<NormalizedSnapshotNode> {
         val picked = result.pickedNode
         val visualTargetIds = buildVisualTargetIds(
@@ -791,6 +1550,15 @@ class WorkspaceController(
                 if (nodeId == picked.id) return@forEach
                 val candidate = snapshot.nodeById[nodeId] ?: return@forEach
                 if (none { it.id == candidate.id }) add(candidate)
+            }
+            if (includeFullscreenContainers) {
+                getNodeSelectionOptions(
+                    snapshot = snapshot,
+                    pickResult = result,
+                    includeFullscreenContainers = true,
+                ).forEach { option ->
+                    if (none { it.id == option.node.id }) add(option.node)
+                }
             }
         }
     }
@@ -819,6 +1587,12 @@ class WorkspaceController(
             swipeFieldErrors = emptyMap(),
             swipeHardErrors = emptyList(),
             swipeSoftWarnings = emptyList(),
+            positionFieldErrors = emptyMap(),
+            positionHardErrors = emptyList(),
+            positionSoftWarnings = emptyList(),
+            positionEvaluation = null,
+            lastAimedPoint = null,
+            dismissedLargeContainerNodeId = null,
         ).stoppedPromptAndAiWork()
         loadJob = scope.launch {
             try {
@@ -874,8 +1648,14 @@ class WorkspaceController(
             previousSwipeDraft = uiState.swipeDraft,
             preserveSwipeDraftForSwipePreset = uiState.swipeDraft != null,
         )
+        val restoredRuleSettings = applied.ruleSettings.copy(
+            positionDraft = remembered?.positionDraft,
+        )
+        val restoredPositionActive = isClickPositionModeActive(targetMode, restoredRuleSettings)
         val restoredPick = restorePickResult(snapshot, remembered)
-        val restoredStackNodes = restoredPick?.let { buildStackNodes(snapshot, it) }.orEmpty()
+        val restoredStackNodes = restoredPick?.let {
+            buildStackNodes(snapshot, it, includeFullscreenContainers = restoredPositionActive)
+        }.orEmpty()
         val nextLastClick = if (presetMode(preset) == ACTION_MODE_CLICK) {
             preset.id
         } else {
@@ -891,7 +1671,7 @@ class WorkspaceController(
             loadState = WorkspaceLoadState.Ready(bundle),
             actionMode = targetMode,
             scenePresetId = preset.id,
-            ruleSettings = applied.ruleSettings,
+            ruleSettings = restoredRuleSettings,
             swipeDraft = applied.swipeDraft
                 ?: if (targetMode == ACTION_MODE_SWIPE) defaultSwipeDraft() else null,
             lastClickScenarioId = nextLastClick,
@@ -905,9 +1685,15 @@ class WorkspaceController(
             isGeneratingCandidates = false,
             candidateDrawerOpen = false,
             extraFeatureNodeIds = emptyList(),
-            pickIntent = CanvasPickIntent.NORMAL,
+            pickIntent = if (restoredPositionActive) {
+                CanvasPickIntent.ADJUST_OFFSET
+            } else {
+                CanvasPickIntent.NORMAL
+            },
+            lastAimedPoint = remembered?.point ?: restoredPick?.point,
+            dismissedLargeContainerNodeId = null,
         ).clearedPromptResults().stoppedAiLoading()
-        nextState = withSwipeStatus(nextState)
+        nextState = withActionDraftStatus(nextState)
         uiState = nextState
         if (uiState.mode == WorkspaceMode.FLOW && uiState.steps.isEmpty()) {
             initializeFlowStepsIfNeeded()
@@ -916,7 +1702,7 @@ class WorkspaceController(
             regenerateCandidates(
                 snapshot = snapshot,
                 pickResult = restoredPick,
-                ruleSettings = applied.ruleSettings,
+                ruleSettings = restoredRuleSettings,
                 preferredMatchesKey = remembered?.selectedCandidateMatchesKey,
                 snapshotId = snapshotId,
                 scenarioId = preset.id,
@@ -1085,6 +1871,12 @@ class WorkspaceController(
             swipeFieldErrors = emptyMap(),
             swipeHardErrors = emptyList(),
             swipeSoftWarnings = emptyList(),
+            positionFieldErrors = emptyMap(),
+            positionHardErrors = emptyList(),
+            positionSoftWarnings = emptyList(),
+            positionEvaluation = null,
+            lastAimedPoint = null,
+            dismissedLargeContainerNodeId = null,
         ).stoppedPromptAndAiWork()
         loadJob = scope.launch {
             try {
@@ -1158,6 +1950,7 @@ class WorkspaceController(
             if (existing.id == step.id) step else existing
         }
         val nextIndex = base.snapshotIds.indexOf(snapshot.id).takeIf { it >= 0 } ?: base.activeIndex
+        val stepPositionActive = step.isPositionMode
         var nextState = base.copy(
             activeStepId = step.id,
             activeIndex = nextIndex,
@@ -1167,7 +1960,9 @@ class WorkspaceController(
             ruleSettings = syncedSettings,
             swipeDraft = domainDraft,
             pickResult = pick,
-            stackNodes = pick?.let { buildStackNodes(snapshot, it) }.orEmpty(),
+            stackNodes = pick?.let {
+                buildStackNodes(snapshot, it, includeFullscreenContainers = stepPositionActive)
+            }.orEmpty(),
             candidates = step.candidates,
             selectedCandidateId = selected?.id,
             hitNodes = selected?.validation?.clickNodes.orEmpty(),
@@ -1176,12 +1971,18 @@ class WorkspaceController(
                 step.extraFeatureNodeIds,
                 pick?.pickedNode?.id,
             ),
-            pickIntent = CanvasPickIntent.NORMAL,
+            pickIntent = if (stepPositionActive) {
+                CanvasPickIntent.ADJUST_OFFSET
+            } else {
+                CanvasPickIntent.NORMAL
+            },
+            lastAimedPoint = pick?.point,
+            dismissedLargeContainerNodeId = null,
             isGeneratingCandidates = false,
             candidateDrawerOpen = false,
             steps = nextSteps,
         ).clearedPromptResults()
-        nextState = withSwipeStatus(nextState, selected)
+        nextState = withActionDraftStatus(nextState, selected)
         return refreshFlowDraft(nextState)
     }
 
@@ -1199,15 +2000,17 @@ class WorkspaceController(
         val isSwipeStep = inheritedSettings.action == ACTION_MODE_SWIPE
         val effectiveDraft = inheritedDraft
             ?: if (isSwipeStep) defaultSwipeDraft() else null
-        val effectiveSettings = if (
-            isSwipeStep &&
-            effectiveDraft != null &&
-            inheritedSettings.swipeDraft == null
-        ) {
-            inheritedSettings.copy(swipeDraft = toRuleSwipeDraft(effectiveDraft))
-        } else {
-            inheritedSettings
-        }
+        val effectiveSettings = (
+            if (
+                isSwipeStep &&
+                effectiveDraft != null &&
+                inheritedSettings.swipeDraft == null
+            ) {
+                inheritedSettings.copy(swipeDraft = toRuleSwipeDraft(effectiveDraft))
+            } else {
+                inheritedSettings
+            }
+            ).copy(positionDraft = null)
         val newStep = createAddedFlowWorkspaceStep(
             snapshot = snapshot,
             existingSteps = state.steps,
@@ -1232,11 +2035,13 @@ class WorkspaceController(
             selectedCandidateId = null,
             extraFeatureNodeIds = emptyList(),
             pickIntent = CanvasPickIntent.NORMAL,
+            lastAimedPoint = null,
+            dismissedLargeContainerNodeId = null,
             isGeneratingCandidates = false,
             candidateDrawerOpen = false,
         ).clearedPromptResults()
         cancelPromptWork()
-        nextState = withSwipeStatus(nextState)
+        nextState = withActionDraftStatus(nextState)
         uiState = refreshFlowDraft(nextState)
         controller.showMessage("已添加新步骤，请在当前快照上选择目标控件")
     }
@@ -1267,6 +2072,10 @@ class WorkspaceController(
                 selectedCandidateId = null,
                 extraFeatureNodeIds = emptyList(),
                 pickIntent = CanvasPickIntent.NORMAL,
+                positionFieldErrors = emptyMap(),
+                positionHardErrors = emptyList(),
+                positionSoftWarnings = emptyList(),
+                positionEvaluation = null,
                 isGeneratingCandidates = false,
                 flowDraft = null,
                 flowPreview = "",
@@ -1348,10 +2157,15 @@ class WorkspaceController(
                 selectedCandidateId = selected?.id,
                 hitNodes = selected?.validation?.clickNodes.orEmpty(),
                 supportNodes = selected?.validation?.supportNodes.orEmpty(),
+                pickIntent = if (updatedStep.isPositionMode) {
+                    CanvasPickIntent.ADJUST_OFFSET
+                } else {
+                    CanvasPickIntent.NORMAL
+                },
                 isGeneratingCandidates = false,
                 candidateDrawerOpen = false,
             )
-            nextState = withSwipeStatus(nextState, selected)
+            nextState = withActionDraftStatus(nextState, selected)
         }
         uiState = refreshFlowDraft(nextState)
     }
@@ -1386,11 +2200,17 @@ class WorkspaceController(
             candidateDrawerOpen = false,
             activeTab = if (switchToCandidates) WorkspaceTab.CANDIDATES else uiState.activeTab,
         )
-        nextState = withSwipeStatus(nextState)
+        nextState = withActionDraftStatus(nextState)
         nextState = syncActiveFlowStep(nextState)
         uiState = nextState
         if (persistSelection) {
-            saveSnapshotSelection(snapshotId, pickResult, preferredMatchesKey, scenarioId)
+            saveSnapshotSelection(
+                snapshotId = snapshotId,
+                pickResult = pickResult,
+                selectedMatchesKey = preferredMatchesKey,
+                scenarioId = scenarioId,
+                positionDraft = ruleSettings.positionDraft,
+            )
         }
 
         candidateJob = scope.launch {
@@ -1414,7 +2234,7 @@ class WorkspaceController(
                     hitNodes = selected?.validation?.clickNodes.orEmpty(),
                     supportNodes = selected?.validation?.supportNodes.orEmpty(),
                 )
-                updated = withSwipeStatus(updated, selected)
+                updated = withActionDraftStatus(updated, selected)
                 updated = syncActiveFlowStep(updated)
                 uiState = updated
                 if (persistSelection) {
@@ -1423,6 +2243,7 @@ class WorkspaceController(
                         pickResult = pickResult,
                         selectedMatchesKey = selected?.let(::candidateMatchesKey),
                         scenarioId = scenarioId,
+                        positionDraft = updated.ruleSettings.positionDraft,
                     )
                 }
             } catch (cancelled: CancellationException) {
@@ -1446,7 +2267,7 @@ class WorkspaceController(
             hitNodes = candidate.validation.clickNodes,
             supportNodes = candidate.validation.supportNodes,
         )
-        updated = withSwipeStatus(updated, candidate)
+        updated = withActionDraftStatus(updated, candidate)
         updated = syncActiveFlowStep(updated)
         uiState = updated
         val snapshot = state.readyBundle?.snapshot
@@ -1486,30 +2307,7 @@ class WorkspaceController(
             return
         }
         val appDraft = createAppRuleDraft(snapshot, state.ruleSettings, candidate, state.candidates)
-        val isSwipeMode = state.actionMode == ACTION_MODE_SWIPE ||
-            state.ruleSettings.action == ACTION_MODE_SWIPE
-        val gate = evaluateSwipeExportGate(
-            draft = state.swipeDraft ?: state.ruleSettings.swipeDraft?.let(::ruleSwipeDraftToDomain),
-            snapshot = snapshot,
-            triggerNode = state.pickResult?.pickedNode,
-            appDraft = appDraft,
-            ruleContext = buildSwipeRuleContext(state.ruleSettings, candidate),
-            isSwipeMode = isSwipeMode,
-        )
-        if (!gate.canExport) {
-            uiState = state.copy(
-                swipeFocusErrorTick = state.swipeFocusErrorTick + 1,
-                swipeFieldErrors = gate.fieldErrors.takeIf { it.isNotEmpty() }
-                    ?: state.swipeFieldErrors,
-                swipeHardErrors = gate.hardErrors.takeIf { it.isNotEmpty() }
-                    ?: state.swipeHardErrors,
-            )
-            controller.showMessage(
-                "无法继续：${gate.reason ?: "滑动轨迹不合法"}",
-                StudioMessageTone.ERROR,
-            )
-            return
-        }
+        if (!ensureActionExportAllowed(state, snapshot, appDraft, candidate)) return
         val json5 = stringifyRuleDraft(appDraft)
         val copied = controller.copyToClipboard(json5)
         if (copied) {
@@ -1526,30 +2324,7 @@ class WorkspaceController(
             return
         }
         val appDraft = createAppRuleDraft(snapshot, state.ruleSettings, candidate, state.candidates)
-        val isSwipeMode = state.actionMode == ACTION_MODE_SWIPE ||
-            state.ruleSettings.action == ACTION_MODE_SWIPE
-        val gate = evaluateSwipeExportGate(
-            draft = state.swipeDraft ?: state.ruleSettings.swipeDraft?.let(::ruleSwipeDraftToDomain),
-            snapshot = snapshot,
-            triggerNode = state.pickResult?.pickedNode,
-            appDraft = appDraft,
-            ruleContext = buildSwipeRuleContext(state.ruleSettings, candidate),
-            isSwipeMode = isSwipeMode,
-        )
-        if (!gate.canExport) {
-            uiState = state.copy(
-                swipeFocusErrorTick = state.swipeFocusErrorTick + 1,
-                swipeFieldErrors = gate.fieldErrors.takeIf { it.isNotEmpty() }
-                    ?: state.swipeFieldErrors,
-                swipeHardErrors = gate.hardErrors.takeIf { it.isNotEmpty() }
-                    ?: state.swipeHardErrors,
-            )
-            controller.showMessage(
-                "无法继续：${gate.reason ?: "滑动轨迹不合法"}",
-                StudioMessageTone.ERROR,
-            )
-            return
-        }
+        if (!ensureActionExportAllowed(state, snapshot, appDraft, candidate)) return
         uiState = state.copy(isImportingToGkd = true)
         scope.launch {
             try {
@@ -1594,23 +2369,7 @@ class WorkspaceController(
             controller.showMessage("请先为至少一个步骤选择候选规则")
             return
         }
-        val gate = validateFlowExport(state.flowName, state.steps, draft)
-        if (!gate.canExport) {
-            val affectsActive = gate.blockedStepId == null || gate.blockedStepId == state.activeStepId
-            uiState = state.copy(
-                swipeFocusErrorTick = state.swipeFocusErrorTick + if (affectsActive) 1 else 0,
-                swipeFieldErrors = if (affectsActive && gate.fieldErrors.isNotEmpty()) {
-                    gate.fieldErrors
-                } else {
-                    state.swipeFieldErrors
-                },
-            )
-            controller.showMessage(
-                gate.message ?: "无法继续：流程中存在非法滑动轨迹",
-                StudioMessageTone.ERROR,
-            )
-            return
-        }
+        if (!ensureFlowExportAllowed(state, draft)) return
         val copied = controller.copyToClipboard(preview.preview)
         if (copied) {
             controller.showMessage("已复制流程 JSON5，可直接在 GKD 导入", StudioMessageTone.SUCCESS)
@@ -1625,23 +2384,7 @@ class WorkspaceController(
             controller.showMessage("请先为至少一个步骤选择候选规则")
             return
         }
-        val gate = validateFlowExport(state.flowName, state.steps, draft)
-        if (!gate.canExport) {
-            val affectsActive = gate.blockedStepId == null || gate.blockedStepId == state.activeStepId
-            uiState = state.copy(
-                swipeFocusErrorTick = state.swipeFocusErrorTick + if (affectsActive) 1 else 0,
-                swipeFieldErrors = if (affectsActive && gate.fieldErrors.isNotEmpty()) {
-                    gate.fieldErrors
-                } else {
-                    state.swipeFieldErrors
-                },
-            )
-            controller.showMessage(
-                gate.message ?: "无法继续：流程中存在非法滑动轨迹",
-                StudioMessageTone.ERROR,
-            )
-            return
-        }
+        if (!ensureFlowExportAllowed(state, draft)) return
         uiState = refreshFlowDraft(
             state.copy(
                 flowDraft = draft,
@@ -1700,7 +2443,7 @@ class WorkspaceController(
             return
         }
         val appDraft = createAppRuleDraft(snapshot, state.ruleSettings, candidate, state.candidates)
-        ensureSwipeExportAllowed(state, snapshot, appDraft, candidate) ?: return
+        if (!ensureActionExportAllowed(state, snapshot, appDraft, candidate)) return
         val index = state.candidates.indexOfFirst { it.id == candidate.id }.takeIf { it >= 0 } ?: 0
         val title = humanStrategyTitle(candidate.strategyName)
         val input = StartOfflineCandidateInput(
@@ -1730,23 +2473,7 @@ class WorkspaceController(
             controller.showMessage("请先为至少一个步骤选择候选规则")
             return
         }
-        val gate = validateFlowExport(state.flowName, state.steps, draft)
-        if (!gate.canExport) {
-            val affectsActive = gate.blockedStepId == null || gate.blockedStepId == state.activeStepId
-            uiState = state.copy(
-                swipeFocusErrorTick = state.swipeFocusErrorTick + if (affectsActive) 1 else 0,
-                swipeFieldErrors = if (affectsActive && gate.fieldErrors.isNotEmpty()) {
-                    gate.fieldErrors
-                } else {
-                    state.swipeFieldErrors
-                },
-            )
-            controller.showMessage(
-                gate.message ?: "无法继续：流程中存在非法滑动轨迹",
-                StudioMessageTone.ERROR,
-            )
-            return
-        }
+        if (!ensureFlowExportAllowed(state, draft)) return
         val activeStep = state.activeFlowStep ?: state.steps.firstOrNull()
         val activeSnapshot = activeStep?.snapshot ?: state.readyBundle?.snapshot
         val activePick = activeStep?.pickResult ?: state.pickResult
@@ -1891,6 +2618,16 @@ class WorkspaceController(
         val token = ++promptToken
         val snapshotId = snapshot.id
         val allowActionDelay = (state.ruleSettings.actionDelay ?: 0) >= 1000
+        val desiredOffsetPoint = if (state.mode == WorkspaceMode.FLOW) {
+            null
+        } else {
+            state.currentDesiredOffsetPoint
+        }
+        val isClickPositionMode = if (state.mode == WorkspaceMode.FLOW) {
+            state.steps.any { it.isPositionMode }
+        } else {
+            state.isClickPositionEnabled
+        }
         uiState = state.copy(
             promptState = state.promptState.copy(
                 isProcessing = true,
@@ -1906,6 +2643,8 @@ class WorkspaceController(
                         pickedNode = pickedNode,
                         rawReply = text,
                         allowActionDelay = allowActionDelay,
+                        desiredOffsetPoint = desiredOffsetPoint,
+                        isClickPositionMode = isClickPositionMode,
                     )
                 }
                 if (closed || token != promptToken) return@launch
@@ -1970,7 +2709,7 @@ class WorkspaceController(
         val snapshot = state.readyBundle?.snapshot ?: return
         val result = state.promptState.results.firstOrNull { it.candidate.id == candidateId } ?: return
         val pickNode = state.pickResult?.pickedNode ?: state.activeFlowStep?.pickResult?.pickedNode
-        val errors = swipeHardErrorsFor(result.candidate.app, snapshot, pickNode)
+        val errors = actionHardErrorsFor(result.candidate.app, snapshot, pickNode)
         if (errors.isNotEmpty()) {
             controller.showMessage("无法加入测试：${errors.first()}", StudioMessageTone.ERROR)
             return
@@ -2001,7 +2740,7 @@ class WorkspaceController(
         val snapshot = state.readyBundle?.snapshot ?: return
         val result = state.promptState.results.firstOrNull { it.candidate.id == candidateId } ?: return
         val pickNode = state.pickResult?.pickedNode ?: state.activeFlowStep?.pickResult?.pickedNode
-        val errors = swipeHardErrorsFor(result.candidate.app, snapshot, pickNode)
+        val errors = actionHardErrorsFor(result.candidate.app, snapshot, pickNode)
         if (errors.isNotEmpty()) {
             controller.showMessage("无法复制 JSON5：${errors.first()}", StudioMessageTone.ERROR)
             return
@@ -2017,7 +2756,15 @@ class WorkspaceController(
 
     fun importPromptCandidateToGkd(candidateId: String) {
         if (uiState.isImportingToGkd) return
-        val result = uiState.promptState.results.firstOrNull { it.candidate.id == candidateId } ?: return
+        val state = uiState
+        val snapshot = state.readyBundle?.snapshot
+        val result = state.promptState.results.firstOrNull { it.candidate.id == candidateId } ?: return
+        val pickNode = state.pickResult?.pickedNode ?: state.activeFlowStep?.pickResult?.pickedNode
+        val errors = actionHardErrorsFor(result.candidate.app, snapshot, pickNode)
+        if (errors.isNotEmpty()) {
+            controller.showMessage("无法写入 GKD：${errors.first()}", StudioMessageTone.ERROR)
+            return
+        }
         importAiCandidateApp(result.candidate.app, "外部 AI 候选「${result.candidate.title}」")
     }
 
@@ -2079,6 +2826,12 @@ class WorkspaceController(
             controlKeyFor(snapshot, targetNode)
         }
         val nodeId = targetNode?.id
+        val desiredOffsetPoint = if (isFlow) null else state.currentDesiredOffsetPoint
+        val isClickPositionMode = if (isFlow) {
+            state.steps.any { it.isPositionMode }
+        } else {
+            state.isClickPositionEnabled
+        }
         val contextSummary = if (isFlow) {
             buildString {
                 append(state.flowName.trim().ifBlank { FLOW_DEFAULT_NAME })
@@ -2093,6 +2846,9 @@ class WorkspaceController(
                     append(nodeLabelText(targetNode))
                 } else {
                     append(" · 尚未选择目标节点")
+                }
+                if (isClickPositionMode) {
+                    append(" · 点击偏移")
                 }
             }
         }
@@ -2118,6 +2874,8 @@ class WorkspaceController(
             title = "",
             appName = appName,
             nodeId = nodeId,
+            desiredOffsetPoint = desiredOffsetPoint,
+            isClickPositionMode = isClickPositionMode,
             now = now,
         )
         uiState = state.copy(
@@ -2196,15 +2954,17 @@ class WorkspaceController(
         snapshotId: Long,
         snapshot: NormalizedSnapshot,
         pickedNode: NormalizedSnapshotNode?,
+        offsetPoint: PositionPixelPoint? = null,
     ): String? {
         val ready = uiState.readyBundle?.takeIf { it.snapshot.id == snapshotId }
         val bundle = ready ?: runCatching { controller.loadSnapshotBundle(snapshotId) }.getOrNull()
             ?: return null
         return withContext(Dispatchers.Default) {
             runCatching {
-                aiImageEncoder.encode(
+                aiImageEncoder.encodeWithOffset(
                     snapshot = bundle.snapshot,
                     highlightNode = pickedNode,
+                    offsetPoint = offsetPoint,
                     screenshotBytes = bundle.screenshotBytes,
                     mimeType = bundle.screenshotMimeType,
                 )
@@ -2296,6 +3056,18 @@ class WorkspaceController(
                 state.ruleSettings.action == ACTION_MODE_SWIPE ||
                 session.originalPrompt.contains("滑动规则")
         }
+        val includePosition = if (isFlow) {
+            state.steps.any { it.isPositionMode }
+        } else {
+            session.isClickPositionMode ||
+                state.isClickPositionEnabled ||
+                session.originalPrompt.contains("点击偏移")
+        }
+        val desiredOffsetPoint = if (isFlow) {
+            null
+        } else {
+            session.desiredOffsetPoint ?: state.currentDesiredOffsetPoint
+        }
         val allowActionDelay = (if (isFlow) {
             state.activeFlowStep?.ruleSettings?.actionDelay
         } else {
@@ -2308,6 +3080,7 @@ class WorkspaceController(
         val systemPrompt = buildWorkspaceAiSystemPrompt(
             includeSwipe = includeSwipe,
             flowMode = isFlow,
+            includePosition = includePosition,
         )
         uiState = state.copy(
             aiState = state.aiState.copy(
@@ -2321,7 +3094,12 @@ class WorkspaceController(
             val secrets = listOf(originConfig.apiKey)
             try {
                 val imageUrl = if (originConfig.supportsMultimodal) {
-                    buildWorkspaceAiImageUrl(sessionSnapshotId, snapshot, pickedNode)
+                    buildWorkspaceAiImageUrl(
+                        snapshotId = sessionSnapshotId,
+                        snapshot = snapshot,
+                        pickedNode = pickedNode,
+                        offsetPoint = if (includePosition) desiredOffsetPoint else null,
+                    )
                 } else {
                     null
                 }
@@ -2353,6 +3131,8 @@ class WorkspaceController(
                     initialConfig = originConfig,
                     bridge = aiRequestBridge,
                     allowActionDelay = allowActionDelay,
+                    desiredOffsetPoint = desiredOffsetPoint,
+                    isClickPositionMode = includePosition,
                     imageUrl = imageUrl,
                     maxRepairRounds = maxAiAutoRepairRounds,
                     onAutoTunePatch = { patch ->
@@ -2496,6 +3276,19 @@ class WorkspaceController(
                 state.ruleSettings.action == ACTION_MODE_SWIPE ||
                 items.any { it.option.value.startsWith("swipe-") }
         }
+        val includePosition = if (isFlow) {
+            state.steps.any { it.isPositionMode } ||
+                items.any { it.option.value.startsWith("position-") || candidateHasPositionRule(it.candidate) }
+        } else {
+            session.isClickPositionMode ||
+                state.isClickPositionEnabled ||
+                items.any { it.option.value.startsWith("position-") || candidateHasPositionRule(it.candidate) }
+        }
+        val desiredOffsetPoint = if (isFlow) {
+            null
+        } else {
+            session.desiredOffsetPoint ?: state.currentDesiredOffsetPoint
+        }
         val allowActionDelay = (if (isFlow) {
             state.activeFlowStep?.ruleSettings?.actionDelay
         } else {
@@ -2510,6 +3303,7 @@ class WorkspaceController(
         val systemPrompt = buildWorkspaceAiSystemPrompt(
             includeSwipe = includeSwipe,
             flowMode = isFlow,
+            includePosition = includePosition,
         )
         uiState = state.copy(
             aiState = state.aiState.copy(
@@ -2523,7 +3317,12 @@ class WorkspaceController(
             val secrets = listOf(originConfig.apiKey)
             try {
                 val imageUrl = if (originConfig.supportsMultimodal) {
-                    buildWorkspaceAiImageUrl(sessionSnapshotId, snapshot, pickedNode)
+                    buildWorkspaceAiImageUrl(
+                        snapshotId = sessionSnapshotId,
+                        snapshot = snapshot,
+                        pickedNode = pickedNode,
+                        offsetPoint = if (includePosition) desiredOffsetPoint else null,
+                    )
                 } else {
                     null
                 }
@@ -2556,6 +3355,8 @@ class WorkspaceController(
                     bridge = aiRequestBridge,
                     history = history,
                     allowActionDelay = allowActionDelay,
+                    desiredOffsetPoint = desiredOffsetPoint,
+                    isClickPositionMode = includePosition,
                     imageUrl = imageUrl,
                     maxRepairRounds = maxAiAutoRepairRounds,
                     onAutoTunePatch = { patch ->
@@ -2654,7 +3455,7 @@ class WorkspaceController(
         val snapshot = resolveAiSnapshot(session, state)
         val pickNode = session.nodeId?.let { snapshot?.nodeById?.get(it) }
             ?: state.pickResult?.pickedNode?.takeIf { snapshot?.id == state.activeSnapshotId }
-        val errors = swipeHardErrorsFor(result.candidate.app, snapshot, pickNode)
+        val errors = actionHardErrorsFor(result.candidate.app, snapshot, pickNode)
         if (errors.isNotEmpty()) {
             controller.showMessage("无法加入测试：${errors.first()}", StudioMessageTone.ERROR)
             return
@@ -2686,7 +3487,7 @@ class WorkspaceController(
         val result = session.results.firstOrNull { it.candidate.id == candidateId } ?: return
         val snapshot = resolveAiSnapshot(session, state)
         val pickNode = session.nodeId?.let { snapshot?.nodeById?.get(it) } ?: state.pickResult?.pickedNode
-        val errors = swipeHardErrorsFor(result.candidate.app, snapshot, pickNode)
+        val errors = actionHardErrorsFor(result.candidate.app, snapshot, pickNode)
         if (errors.isNotEmpty()) {
             controller.showMessage("无法复制 JSON5：${errors.first()}", StudioMessageTone.ERROR)
             return
@@ -2702,8 +3503,16 @@ class WorkspaceController(
 
     fun importAiCandidateToGkd(candidateId: String) {
         if (uiState.isImportingToGkd) return
-        val session = uiState.aiState.activeSession ?: return
+        val state = uiState
+        val session = state.aiState.activeSession ?: return
         val result = session.results.firstOrNull { it.candidate.id == candidateId } ?: return
+        val snapshot = resolveAiSnapshot(session, state)
+        val pickNode = session.nodeId?.let { snapshot?.nodeById?.get(it) } ?: state.pickResult?.pickedNode
+        val errors = actionHardErrorsFor(result.candidate.app, snapshot, pickNode)
+        if (errors.isNotEmpty()) {
+            controller.showMessage("无法写入 GKD：${errors.first()}", StudioMessageTone.ERROR)
+            return
+        }
         importAiCandidateApp(result.candidate.app, "AI 候选「${result.candidate.title}」")
     }
 
@@ -2749,37 +3558,96 @@ class WorkspaceController(
         }
     }
 
-    private fun ensureSwipeExportAllowed(
+    private fun ensureActionExportAllowed(
         state: WorkspaceUiState,
         snapshot: NormalizedSnapshot,
         appDraft: AppRuleDraft,
         candidate: SelectorCandidate,
-    ): SwipeExportDecision? {
+    ): Boolean {
         val isSwipeMode = state.actionMode == ACTION_MODE_SWIPE ||
             state.ruleSettings.action == ACTION_MODE_SWIPE
-        val gate = evaluateSwipeExportGate(
-            draft = state.swipeDraft ?: state.ruleSettings.swipeDraft?.let(::ruleSwipeDraftToDomain),
-            snapshot = snapshot,
-            triggerNode = state.pickResult?.pickedNode,
-            appDraft = appDraft,
-            ruleContext = buildSwipeRuleContext(state.ruleSettings, candidate),
-            isSwipeMode = isSwipeMode,
-        )
-        if (!gate.canExport) {
-            uiState = uiState.copy(
-                swipeFocusErrorTick = uiState.swipeFocusErrorTick + 1,
-                swipeFieldErrors = gate.fieldErrors.takeIf { it.isNotEmpty() }
-                    ?: uiState.swipeFieldErrors,
-                swipeHardErrors = gate.hardErrors.takeIf { it.isNotEmpty() }
-                    ?: uiState.swipeHardErrors,
+        if (isSwipeMode) {
+            val gate = evaluateSwipeExportGate(
+                draft = state.swipeDraft ?: state.ruleSettings.swipeDraft?.let(::ruleSwipeDraftToDomain),
+                snapshot = snapshot,
+                triggerNode = state.pickResult?.pickedNode,
+                appDraft = appDraft,
+                ruleContext = buildSwipeRuleContext(state.ruleSettings, candidate),
+                isSwipeMode = true,
             )
-            controller.showMessage(
-                "无法继续：${gate.reason ?: "滑动轨迹不合法"}",
-                StudioMessageTone.ERROR,
-            )
-            return null
+            if (!gate.canExport) {
+                uiState = uiState.copy(
+                    swipeFocusErrorTick = uiState.swipeFocusErrorTick + 1,
+                    swipeFieldErrors = gate.fieldErrors.takeIf { it.isNotEmpty() }
+                        ?: uiState.swipeFieldErrors,
+                    swipeHardErrors = gate.hardErrors.takeIf { it.isNotEmpty() }
+                        ?: uiState.swipeHardErrors,
+                )
+                controller.showMessage(
+                    "无法继续：${gate.reason ?: "滑动轨迹不合法"}",
+                    StudioMessageTone.ERROR,
+                )
+                return false
+            }
         }
-        return gate
+        if (state.isClickPositionEnabled) {
+            val posGate = evaluateClickPositionExportGate(
+                draft = state.ruleSettings.positionDraft,
+                snapshot = snapshot,
+                anchorNode = state.pickResult?.pickedNode,
+                appDraft = appDraft,
+                ruleContext = buildPositionRuleContext(state.ruleSettings, candidate),
+                isPositionEnabled = true,
+            )
+            if (!posGate.canExport) {
+                uiState = uiState.copy(
+                    positionFocusErrorTick = uiState.positionFocusErrorTick + 1,
+                    positionFieldErrors = posGate.fieldErrors.takeIf { it.isNotEmpty() }
+                        ?: uiState.positionFieldErrors,
+                    positionHardErrors = posGate.hardErrors.takeIf { it.isNotEmpty() }
+                        ?: uiState.positionHardErrors,
+                )
+                controller.showMessage(
+                    "无法继续：${posGate.reason ?: "点击偏移配置不合法"}",
+                    StudioMessageTone.ERROR,
+                )
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun ensureFlowExportAllowed(
+        state: WorkspaceUiState,
+        draft: AppRuleDraft,
+    ): Boolean {
+        val gate = validateFlowExport(state.flowName, state.steps, draft)
+        if (gate.canExport) return true
+        val affectsActive = gate.blockedStepId == null || gate.blockedStepId == state.activeStepId
+        uiState = if (gate.blockedStepKind == FlowStepActionKind.POSITION) {
+            state.copy(
+                positionFocusErrorTick = state.positionFocusErrorTick + if (affectsActive) 1 else 0,
+                positionFieldErrors = if (affectsActive && gate.fieldErrors.isNotEmpty()) {
+                    gate.fieldErrors
+                } else {
+                    state.positionFieldErrors
+                },
+            )
+        } else {
+            state.copy(
+                swipeFocusErrorTick = state.swipeFocusErrorTick + if (affectsActive) 1 else 0,
+                swipeFieldErrors = if (affectsActive && gate.fieldErrors.isNotEmpty()) {
+                    gate.fieldErrors
+                } else {
+                    state.swipeFieldErrors
+                },
+            )
+        }
+        controller.showMessage(
+            gate.message ?: "无法继续：流程中存在不合法的配置",
+            StudioMessageTone.ERROR,
+        )
+        return false
     }
 
     private fun resolveWorkspaceAppName(snapshot: NormalizedSnapshot): String =
@@ -2795,15 +3663,23 @@ class WorkspaceController(
             "${node.attr.left},${node.attr.top},${node.attr.right},${node.attr.bottom}"
     }
 
-    private fun swipeHardErrorsFor(
+    private fun actionHardErrorsFor(
         appDraft: AppRuleDraft,
         snapshot: NormalizedSnapshot?,
         triggerNode: NormalizedSnapshotNode?,
-    ): List<String> = collectAppDraftSwipeHardErrors(
-        app = appDraft.toJsonObject(),
-        screenSize = snapshot?.let(::swipeScreenSize),
-        triggerBounds = swipeTriggerBounds(triggerNode),
-    )
+    ): List<String> {
+        val swipeErrors = collectAppDraftSwipeHardErrors(
+            app = appDraft.toJsonObject(),
+            screenSize = snapshot?.let(::swipeScreenSize),
+            triggerBounds = swipeTriggerBounds(triggerNode),
+        )
+        val positionErrors = positionHardErrorsFor(
+            appDraft = appDraft,
+            snapshot = snapshot,
+            anchorNode = triggerNode,
+        )
+        return (swipeErrors + positionErrors).distinct()
+    }
 
     private fun highlightNodesFor(
         snapshot: NormalizedSnapshot?,
@@ -2882,6 +3758,45 @@ class WorkspaceController(
 
     private fun WorkspaceUiState.stoppedPromptAndAiWork(): WorkspaceUiState =
         clearedPromptResults().stoppedAiLoading()
+
+    private fun withActionDraftStatus(
+        state: WorkspaceUiState,
+        candidate: SelectorCandidate? = state.selectedCandidate,
+    ): WorkspaceUiState = withPositionStatus(withSwipeStatus(state, candidate), candidate)
+
+    private fun withPositionStatus(
+        state: WorkspaceUiState,
+        candidate: SelectorCandidate? = state.selectedCandidate,
+    ): WorkspaceUiState {
+        if (!state.isClickPositionEnabled) {
+            if (
+                state.positionFieldErrors.isEmpty() &&
+                state.positionHardErrors.isEmpty() &&
+                state.positionSoftWarnings.isEmpty() &&
+                state.positionEvaluation == null
+            ) {
+                return state
+            }
+            return state.copy(
+                positionFieldErrors = emptyMap(),
+                positionHardErrors = emptyList(),
+                positionSoftWarnings = emptyList(),
+                positionEvaluation = null,
+            )
+        }
+        val validation = validateClickPositionDraft(
+            draft = state.ruleSettings.positionDraft,
+            snapshot = state.readyBundle?.snapshot,
+            anchorNode = state.pickResult?.pickedNode,
+            ruleContext = buildPositionRuleContext(state.ruleSettings, candidate),
+        )
+        return state.copy(
+            positionFieldErrors = validation.fieldErrors,
+            positionHardErrors = validation.hardErrors,
+            positionSoftWarnings = validation.softWarnings,
+            positionEvaluation = validation.evaluation,
+        )
+    }
 
     private fun withSwipeStatus(
         state: WorkspaceUiState,
@@ -2974,6 +3889,7 @@ class WorkspaceController(
         pickResult: NodePickResult,
         selectedMatchesKey: String?,
         scenarioId: String,
+        positionDraft: ClickPositionDraftConfig? = uiState.ruleSettings.positionDraft,
     ) {
         snapshotMemory.put(
             snapshotId,
@@ -2982,6 +3898,7 @@ class WorkspaceController(
                 nodeId = pickResult.pickedNode.id,
                 selectedCandidateMatchesKey = selectedMatchesKey,
                 scenarioId = scenarioId,
+                positionDraft = positionDraft,
             ),
         )
         controller.saveWorkspaceSnapshotMemory(snapshotMemory)

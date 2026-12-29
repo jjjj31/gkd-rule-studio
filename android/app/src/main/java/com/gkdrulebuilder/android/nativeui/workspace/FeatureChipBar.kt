@@ -38,6 +38,9 @@ fun FeatureChipBar(
     onToggleAddFeature: () -> Unit,
     onRemoveExtraFeature: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    showClickPositionToggle: Boolean = false,
+    clickPositionEnabled: Boolean = false,
+    onToggleClickPosition: (() -> Unit)? = null,
 ) {
     val tokens = GkdTheme.tokens
     Surface(
@@ -52,7 +55,7 @@ fun FeatureChipBar(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -70,6 +73,14 @@ fun FeatureChipBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (showClickPositionToggle && onToggleClickPosition != null) {
+                    GkdTonalButton(
+                        text = if (clickPositionEnabled) "⊕ 偏移已开" else "⊕ 点击偏移",
+                        onClick = onToggleClickPosition,
+                        compact = true,
+                        emphasized = clickPositionEnabled,
+                    )
+                }
                 FeatureAddToggle(
                     armed = addFeatureArmed,
                     enabled = addFeatureArmed || canAddFeature,

@@ -60,7 +60,7 @@ import com.gkdrulebuilder.android.nativeui.inlineStatusLabel
 import kotlinx.serialization.json.JsonElement
 import java.util.Locale
 
-private data class LibraryGroupCardModel(
+internal data class LibraryGroupCardModel(
     val source: LibrarySource,
     val index: Int,
     val raw: JsonElement,
@@ -69,12 +69,12 @@ private data class LibraryGroupCardModel(
     val error: String?,
 )
 
-private data class LibrarySourceSection(
+internal data class LibrarySourceSection(
     val source: LibrarySource,
     val groups: List<LibraryGroupCardModel>,
 )
 
-private fun buildLibrarySections(
+internal fun buildLibrarySections(
     sources: List<LibrarySource>,
     appId: String,
     groupQuery: String,
@@ -323,10 +323,27 @@ private fun LibraryGroupCard(
             ) {
                 LibraryGroupHeader(
                     title = model.inspected.name.ifBlank { "未命名规则组" },
+                    hasPosition = model.inspected.hasPosition,
                     status = testItem?.status,
                 )
                 LibraryGroupDescription(description = group?.desc)
                 LibraryGroupMetaLine(group = group, importedRecord = importedRecord)
+                if (model.inspected.compatibilityWarnings.isNotEmpty()) {
+                    LibraryGroupCompatibilityWarningCard(
+                        warnings = model.inspected.compatibilityWarnings,
+                        canMigrate = !busy && group != null && model.inspected.legacyGroupLevelCoordFields.isNotEmpty(),
+                        onMigrate = {
+                            controller.migrateLegacyGroupToRuleLevel(
+                                source = model.source,
+                                appId = selection?.app?.id
+                                    ?: model.source.subscription.apps.firstOrNull { app ->
+                                        app.groups.getOrNull(model.index) == model.raw
+                                    }?.id.orEmpty(),
+                                groupIndex = model.index,
+                            )
+                        },
+                    )
+                }
                 LibraryGroupErrorText(message = model.error)
                 LibraryGroupActions(
                     selection = selection,
@@ -354,12 +371,13 @@ private fun LibraryGroupCard(
 @Composable
 private fun LibraryGroupHeader(
     title: String,
+    hasPosition: Boolean,
     status: InlineTestStatus?,
 ) {
     val tokens = GkdTheme.tokens
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             text = title,
@@ -369,7 +387,72 @@ private fun LibraryGroupHeader(
             fontFamily = tokens.fontFamily,
             modifier = Modifier.weight(1f),
         )
+        if (hasPosition) {
+            GkdStatusPill(text = "含偏移坐标", tone = GkdPillTone.PRIMARY)
+        }
         LibraryTestStatusPill(status = status)
+    }
+}
+
+@Composable
+private fun LibraryGroupCompatibilityWarningCard(
+    warnings: List<String>,
+    canMigrate: Boolean,
+    onMigrate: () -> Unit,
+) {
+    val tokens = GkdTheme.tokens
+    Surface(
+        shape = tokens.controlShape,
+        color = tokens.warnSoft,
+        border = BorderStroke(1.dp, tokens.warn.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = GkdLucideIcons.AlertTriangle,
+                    contentDescription = null,
+                    tint = tokens.warn,
+                    modifier = Modifier.size(15.dp),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = "历史规则组级字段兼容提示",
+                        color = tokens.warn,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = tokens.fontFamily,
+                    )
+                    warnings.forEach { warning ->
+                        Text(
+                            text = warning,
+                            color = tokens.text2,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            fontFamily = tokens.fontFamily,
+                        )
+                    }
+                }
+            }
+            if (canMigrate) {
+                GkdTonalButton(
+                    text = "一键迁移至规则级",
+                    icon = GkdLucideIcons.RefreshCw,
+                    onClick = onMigrate,
+                    compact = true,
+                    emphasized = true,
+                )
+            }
+        }
     }
 }
 

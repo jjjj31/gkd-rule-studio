@@ -45,12 +45,47 @@ enum class CanvasPickIntent {
     NORMAL,
     REPICK,
     ADD_FEATURE,
+    ADJUST_OFFSET,
+    REPICK_ANCHOR,
+}
+
+fun hasActivePickSubmode(intent: CanvasPickIntent): Boolean = when (intent) {
+    CanvasPickIntent.REPICK,
+    CanvasPickIntent.ADD_FEATURE,
+    CanvasPickIntent.REPICK_ANCHOR,
+    -> true
+
+    CanvasPickIntent.NORMAL,
+    CanvasPickIntent.ADJUST_OFFSET,
+    -> false
+}
+
+fun unwindCanvasPickIntent(
+    intent: CanvasPickIntent,
+    positionOffsetEnabled: Boolean,
+): CanvasPickIntent {
+    val resting = if (positionOffsetEnabled || intent == CanvasPickIntent.REPICK_ANCHOR) {
+        CanvasPickIntent.ADJUST_OFFSET
+    } else {
+        CanvasPickIntent.NORMAL
+    }
+    return when (intent) {
+        CanvasPickIntent.REPICK_ANCHOR -> CanvasPickIntent.ADJUST_OFFSET
+        CanvasPickIntent.ADD_FEATURE,
+        CanvasPickIntent.REPICK,
+        -> resting
+
+        CanvasPickIntent.ADJUST_OFFSET,
+        CanvasPickIntent.NORMAL,
+        -> resting
+    }
 }
 
 data class StudioNavigationState(
     val route: StudioRoute = StudioRoute.MainShell(MainTab.HOME),
     val overlayStack: List<StudioOverlay> = emptyList(),
     val canvasPickIntent: CanvasPickIntent = CanvasPickIntent.NORMAL,
+    val positionOffsetActive: Boolean = false,
     val deletingSnapshots: Boolean = false,
     val cancellableLoading: Boolean = false,
     val selectedSnapshotIds: Set<Long> = emptySet(),
@@ -100,10 +135,18 @@ fun StudioNavigationState.applyBackDecision(decision: BackDecision): StudioNavig
     decision.resultingState ?: this
 
 fun StudioNavigationState.openMainTab(tab: MainTab): StudioNavigationState =
-    copy(route = StudioRoute.MainShell(tab), canvasPickIntent = CanvasPickIntent.NORMAL)
+    copy(
+        route = StudioRoute.MainShell(tab),
+        canvasPickIntent = CanvasPickIntent.NORMAL,
+        positionOffsetActive = false,
+    )
 
 fun StudioNavigationState.openLibraryDetail(appId: String): StudioNavigationState =
-    copy(route = StudioRoute.LibraryDetail(appId), canvasPickIntent = CanvasPickIntent.NORMAL)
+    copy(
+        route = StudioRoute.LibraryDetail(appId),
+        canvasPickIntent = CanvasPickIntent.NORMAL,
+        positionOffsetActive = false,
+    )
 
 fun StudioNavigationState.openWorkspace(
     snapshotIds: List<Long>,
@@ -111,11 +154,16 @@ fun StudioNavigationState.openWorkspace(
 ): StudioNavigationState = copy(
     route = StudioRoute.Workspace(snapshotIds = snapshotIds, mode = mode),
     canvasPickIntent = CanvasPickIntent.NORMAL,
+    positionOffsetActive = false,
     selectedSnapshotIds = snapshotIds.toSet(),
 )
 
 fun StudioNavigationState.exitWorkspace(): StudioNavigationState =
-    copy(route = StudioRoute.MainShell(MainTab.HOME), canvasPickIntent = CanvasPickIntent.NORMAL)
+    copy(
+        route = StudioRoute.MainShell(MainTab.HOME),
+        canvasPickIntent = CanvasPickIntent.NORMAL,
+        positionOffsetActive = false,
+    )
 
 fun StudioNavigationState.pushOverlay(overlay: StudioOverlay): StudioNavigationState =
     copy(overlayStack = overlayStack + overlay)
@@ -128,6 +176,9 @@ fun StudioNavigationState.popOverlayIfTop(overlay: StudioOverlay): StudioNavigat
 
 fun StudioNavigationState.withCanvasPickIntent(intent: CanvasPickIntent): StudioNavigationState =
     copy(canvasPickIntent = intent)
+
+fun StudioNavigationState.withPositionOffsetActive(active: Boolean): StudioNavigationState =
+    copy(positionOffsetActive = active)
 
 fun StudioNavigationState.withDeleting(deleting: Boolean): StudioNavigationState =
     copy(deletingSnapshots = deleting)
@@ -168,8 +219,12 @@ fun reduceBackPress(state: StudioNavigationState): BackDecision {
     }
 
     val route = state.route
-    if (route is StudioRoute.Workspace && state.canvasPickIntent != CanvasPickIntent.NORMAL) {
-        return BackDecision.ExitCanvasPick(state.copy(canvasPickIntent = CanvasPickIntent.NORMAL))
+    if (route is StudioRoute.Workspace && hasActivePickSubmode(state.canvasPickIntent)) {
+        val nextIntent = unwindCanvasPickIntent(
+            intent = state.canvasPickIntent,
+            positionOffsetEnabled = state.positionOffsetActive,
+        )
+        return BackDecision.ExitCanvasPick(state.copy(canvasPickIntent = nextIntent))
     }
 
     if (route is StudioRoute.Workspace) {
@@ -177,6 +232,7 @@ fun reduceBackPress(state: StudioNavigationState): BackDecision {
             state.copy(
                 route = StudioRoute.MainShell(MainTab.HOME),
                 canvasPickIntent = CanvasPickIntent.NORMAL,
+                positionOffsetActive = false,
             ),
         )
     }

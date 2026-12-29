@@ -1,6 +1,7 @@
 package com.gkdrulebuilder.android.nativeui.workspace
 
 import com.gkdrulebuilder.android.domain.core.NodePoint
+import com.gkdrulebuilder.android.domain.rules.ClickPositionDraftConfig
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -13,6 +14,7 @@ data class SnapshotSelectionMemory(
     val nodeId: Int? = null,
     val selectedCandidateMatchesKey: String? = null,
     val scenarioId: String? = null,
+    val positionDraft: ClickPositionDraftConfig? = null,
 )
 
 /**
@@ -106,6 +108,7 @@ private fun SnapshotSelectionMemory.toJsonObject(): JsonObject = buildJsonObject
     scenarioId
         ?.takeIf { it.isNotEmpty() }
         ?.let { put("scenarioId", it) }
+    positionDraft?.let { put("positionDraft", it.toJsonObject()) }
 }
 
 private fun JsonObject.toSelectionMemory(): SnapshotSelectionMemory {
@@ -115,11 +118,15 @@ private fun JsonObject.toSelectionMemory(): SnapshotSelectionMemory {
         val y = item.nonStringIntOrNull("y")
         if (x != null && y != null) NodePoint(x, y) else null
     }
+    val positionDraft = (this["positionDraft"] as? JsonObject)?.let {
+        ClickPositionDraftConfig.fromJsonObject(it)
+    }
     return SnapshotSelectionMemory(
         point = point,
         nodeId = nonStringIntOrNull("nodeId"),
         selectedCandidateMatchesKey = stringOrNull("selectedCandidateMatchesKey"),
         scenarioId = stringOrNull("scenarioId"),
+        positionDraft = positionDraft,
     )
 }
 

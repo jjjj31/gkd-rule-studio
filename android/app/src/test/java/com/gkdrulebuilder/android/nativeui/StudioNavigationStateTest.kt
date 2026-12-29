@@ -282,4 +282,63 @@ class StudioNavigationStateTest {
         val deleting = deleteConfirm.withDeleting(true)
         assertEquals(BackDecision.Blocked, reduceBackPress(deleting))
     }
+
+    @Test
+    fun clickPositionPickIntentsUnwindLayeredBeforeExitingWorkspace() {
+        assertFalse(hasActivePickSubmode(CanvasPickIntent.NORMAL))
+        assertFalse(hasActivePickSubmode(CanvasPickIntent.ADJUST_OFFSET))
+        assertTrue(hasActivePickSubmode(CanvasPickIntent.REPICK))
+        assertTrue(hasActivePickSubmode(CanvasPickIntent.ADD_FEATURE))
+        assertTrue(hasActivePickSubmode(CanvasPickIntent.REPICK_ANCHOR))
+
+        assertEquals(
+            CanvasPickIntent.ADJUST_OFFSET,
+            unwindCanvasPickIntent(CanvasPickIntent.REPICK_ANCHOR, positionOffsetEnabled = true),
+        )
+        assertEquals(
+            CanvasPickIntent.ADJUST_OFFSET,
+            unwindCanvasPickIntent(CanvasPickIntent.ADD_FEATURE, positionOffsetEnabled = true),
+        )
+        assertEquals(
+            CanvasPickIntent.NORMAL,
+            unwindCanvasPickIntent(CanvasPickIntent.ADD_FEATURE, positionOffsetEnabled = false),
+        )
+
+        var state = home
+            .openWorkspace(listOf(8L), WorkspaceMode.SINGLE)
+            .withPositionOffsetActive(true)
+            .withCanvasPickIntent(CanvasPickIntent.REPICK_ANCHOR)
+            .pushOverlay(StudioOverlay.CandidateDrawer)
+
+        val popOverlay = reduceBackPress(state)
+        assertTrue(popOverlay is BackDecision.PopOverlay)
+        state = state.applyBackDecision(popOverlay)
+        assertEquals(CanvasPickIntent.REPICK_ANCHOR, state.canvasPickIntent)
+
+        val exitRepickAnchor = reduceBackPress(state)
+        assertTrue(exitRepickAnchor is BackDecision.ExitCanvasPick)
+        state = state.applyBackDecision(exitRepickAnchor)
+        assertEquals(CanvasPickIntent.ADJUST_OFFSET, state.canvasPickIntent)
+        assertTrue(state.route is StudioRoute.Workspace)
+
+        // Resting in ADJUST_OFFSET does not trap Back; next Back exits workspace.
+        val exitWorkspace = reduceBackPress(state)
+        assertTrue(exitWorkspace is BackDecision.ExitWorkspace)
+        state = state.applyBackDecision(exitWorkspace)
+        assertEquals(StudioRoute.MainShell(MainTab.HOME), state.route)
+        assertFalse(state.positionOffsetActive)
+        assertEquals(CanvasPickIntent.NORMAL, state.canvasPickIntent)
+
+        // ADD_FEATURE while offset active also unwinds back to ADJUST_OFFSET first.
+        val addFeatureInOffset = home
+            .openWorkspace(listOf(8L), WorkspaceMode.SINGLE)
+            .withPositionOffsetActive(true)
+            .withCanvasPickIntent(CanvasPickIntent.ADD_FEATURE)
+        val unwindAddFeature = reduceBackPress(addFeatureInOffset)
+        assertTrue(unwindAddFeature is BackDecision.ExitCanvasPick)
+        assertEquals(
+            CanvasPickIntent.ADJUST_OFFSET,
+            (unwindAddFeature as BackDecision.ExitCanvasPick).nextState.canvasPickIntent,
+        )
+    }
 }

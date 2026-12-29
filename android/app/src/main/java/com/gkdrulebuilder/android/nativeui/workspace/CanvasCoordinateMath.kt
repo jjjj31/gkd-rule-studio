@@ -1,6 +1,9 @@
 package com.gkdrulebuilder.android.nativeui.workspace
 
 import com.gkdrulebuilder.android.domain.core.NodePoint
+import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
+import com.gkdrulebuilder.android.domain.rules.PositionPixelPoint
+import com.gkdrulebuilder.android.nativeui.CanvasPickIntent
 import kotlin.math.roundToInt
 
 /**
@@ -274,3 +277,108 @@ private const val MIN_FINGER_GAP_PX = 12f
 
 private fun sanitizeNonNegative(value: Float): Float =
     if (value.isFinite()) value.coerceAtLeast(0f) else 0f
+
+data class ScreenPoint(
+    val x: Float,
+    val y: Float,
+)
+
+enum class MagnifierVisualMode {
+    ANCHOR_BLUE,
+    OFFSET_RED,
+}
+
+data class ClickPositionCanvasOverlay(
+    val anchorNode: NormalizedSnapshotNode?,
+    val targetPixel: PositionPixelPoint,
+    val isOutOfBounds: Boolean,
+    val label: String? = null,
+)
+
+data class OffsetConnectorGeometry(
+    val anchorCenter: ScreenPoint,
+    val targetPoint: ScreenPoint,
+    val clampedTargetPoint: ScreenPoint,
+    val isOutOfBounds: Boolean,
+)
+
+fun resolveMagnifierVisualMode(
+    isClickPositionMode: Boolean,
+    pickIntent: CanvasPickIntent,
+): MagnifierVisualMode = if (
+    shouldAdjustOffsetOnCanvasGesture(isClickPositionMode, pickIntent)
+) {
+    MagnifierVisualMode.OFFSET_RED
+} else {
+    MagnifierVisualMode.ANCHOR_BLUE
+}
+
+fun shouldAdjustOffsetOnCanvasGesture(
+    isClickPositionMode: Boolean,
+    pickIntent: CanvasPickIntent,
+): Boolean = isClickPositionMode &&
+    pickIntent != CanvasPickIntent.REPICK_ANCHOR &&
+    pickIntent != CanvasPickIntent.ADD_FEATURE &&
+    pickIntent != CanvasPickIntent.REPICK
+
+fun snapshotPointToScreenPoint(
+    x: Double,
+    y: Double,
+    viewport: CanvasViewportMetrics,
+): ScreenPoint = ScreenPoint(
+    x = viewport.imageLeft + x.toFloat() * viewport.scale,
+    y = viewport.imageTop + y.toFloat() * viewport.scale,
+)
+
+fun clampPixelToSnapshotBounds(
+    x: Double,
+    y: Double,
+    snapshotWidth: Int,
+    snapshotHeight: Int,
+): PositionPixelPoint {
+    val maxX = snapshotWidth.coerceAtLeast(0).toDouble()
+    val maxY = snapshotHeight.coerceAtLeast(0).toDouble()
+    val safeX = if (x.isFinite()) x.coerceIn(0.0, maxX) else 0.0
+    val safeY = if (y.isFinite()) y.coerceIn(0.0, maxY) else 0.0
+    return PositionPixelPoint(x = safeX, y = safeY)
+}
+
+fun computeOffsetConnectorGeometry(
+    anchorBounds: ScreenRect?,
+    targetPixel: PositionPixelPoint,
+    snapshotWidth: Int,
+    snapshotHeight: Int,
+    viewport: CanvasViewportMetrics,
+): OffsetConnectorGeometry {
+    val safeWidth = snapshotWidth.coerceAtLeast(0).toDouble()
+    val safeHeight = snapshotHeight.coerceAtLeast(0).toDouble()
+    val rawX = if (targetPixel.x.isFinite()) targetPixel.x else 0.0
+    val rawY = if (targetPixel.y.isFinite()) targetPixel.y else 0.0
+    val isOutOfBounds = !targetPixel.x.isFinite() ||
+        !targetPixel.y.isFinite() ||
+        rawX < 0.0 ||
+        rawX > safeWidth ||
+        rawY < 0.0 ||
+        rawY > safeHeight
+    val clamped = clampPixelToSnapshotBounds(rawX, rawY, snapshotWidth, snapshotHeight)
+    val targetScreen = snapshotPointToScreenPoint(rawX, rawY, viewport)
+    val clampedScreen = snapshotPointToScreenPoint(clamped.x, clamped.y, viewport)
+    val anchorCenter = if (anchorBounds != null) {
+        snapshotPointToScreenPoint(
+            x = anchorBounds.centerX.toDouble(),
+            y = anchorBounds.centerY.toDouble(),
+            viewport = viewport,
+        )
+    } else {
+        ScreenPoint(
+            x = viewport.imageLeft + viewport.imageWidth / 2f,
+            y = viewport.imageTop + viewport.imageHeight / 2f,
+        )
+    }
+    return OffsetConnectorGeometry(
+        anchorCenter = anchorCenter,
+        targetPoint = targetScreen,
+        clampedTargetPoint = clampedScreen,
+        isOutOfBounds = isOutOfBounds,
+    )
+}

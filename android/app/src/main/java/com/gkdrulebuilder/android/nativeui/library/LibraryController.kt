@@ -25,6 +25,7 @@ import com.gkdrulebuilder.android.domain.library.libraryContentKey
 import com.gkdrulebuilder.android.domain.library.loadLibraryImports
 import com.gkdrulebuilder.android.domain.library.loadLibrarySources
 import com.gkdrulebuilder.android.domain.library.mergeRefreshedLibrarySource
+import com.gkdrulebuilder.android.domain.library.migrateLegacyGroupCoordsToRules
 import com.gkdrulebuilder.android.domain.library.normalizeSubscriptionUrl
 import com.gkdrulebuilder.android.domain.library.parseLibrarySubscription
 import com.gkdrulebuilder.android.domain.library.prepareLibraryAppRuleDraft
@@ -232,6 +233,39 @@ class LibraryController(
         }
         sources = updated
         appController.showMessage("来源已删除", StudioMessageTone.SUCCESS)
+    }
+
+    /** 将指定规则组中的历史组级 action/position/swipeArg 一键下沉迁移至子规则级并持久化缓存。 */
+    fun migrateLegacyGroupToRuleLevel(
+        source: LibrarySource,
+        appId: String,
+        groupIndex: Int,
+    ) {
+        if (busy || appId.isBlank()) return
+        val (updated, changed) = applyLegacyGroupMigrationToSources(
+            sources = sources,
+            sourceUrl = source.url,
+            appId = appId,
+            groupIndex = groupIndex,
+        )
+        if (!changed) {
+            appController.showMessage("该规则组无需迁移或结构不支持")
+            return
+        }
+        try {
+            saveLibrarySources(updated, storage)
+        } catch (e: Exception) {
+            appController.showMessage(
+                e.message ?: LIBRARY_SOURCES_SAVE_ERROR,
+                StudioMessageTone.ERROR,
+            )
+            return
+        }
+        sources = updated
+        appController.showMessage(
+            "已将该规则组的历史组级字段迁移至子规则级",
+            StudioMessageTone.SUCCESS,
+        )
     }
 
     fun copyJson5(selection: LibrarySelection) {
@@ -500,4 +534,52 @@ class LibraryController(
         const val DOWNLOAD_TIMEOUT_MS = 15_000
         val KEY_REFERENCE_FIELDS = listOf("actionCdKey", "actionMaximumKey")
     }
+}
+
+/**
+ * 纯函数迁移辅助：把指定来源/应用/规则组中的历史组级 `action`/`position`/`swipeArg`
+ * 下沉迁移至未显式覆盖的子规则中，并重建不可变 `LibrarySource` 列表。
+ */
+internal fun applyLegacyGroupMigrationToSources(
+    sources: List<LibrarySource>,
+    sourceUrl: String,
+    appId: String,
+    groupIndex: Int,
+): Pair<List<LibrarySource>, Boolean> {
+    var changed = false
+    val nextSources = sources.map { source ->
+        if (source.url != sourceUrl) return@map source
+        val nextApps = source.subscription.apps.map { app ->
+            if (app.id != appId) return@map app
+            val rawGroup = app.groups.getOrNull(groupIndex) ?: return@map app
+            val inspected = inspectLibraryGroup(rawGroup)
+            val group = inspected.group ?: return@map app
+            if (inspected.legacyGroupLevelCoordFields.isEmpty()) return@map app
+
+            val migrated = migrateLegacyGroupCoordsToRules(group)
+            val nextGroups = app.groups.mapIndexed { idx, existing ->
+                if (idx == groupIndex) migrated.raw else existing
+            }
+            val nextAppRaw = JsonObject(
+                LinkedHashMap(app.raw).apply {
+                    put("groups", JsonArray(nextGroups))
+                },
+            )
+            changed = true
+            app.copy(groups = nextGroups, raw = nextAppRaw)
+        }
+        if (!changed) return@map source
+        val nextSubRaw = JsonObject(
+            LinkedHashMap(source.subscription.raw).apply {
+                put("apps", JsonArray(nextApps.map { it.raw }))
+            },
+        )
+        source.copy(
+            subscription = source.subscription.copy(
+                apps = nextApps,
+                raw = nextSubRaw,
+            ),
+        )
+    }
+    return nextSources to changed
 }

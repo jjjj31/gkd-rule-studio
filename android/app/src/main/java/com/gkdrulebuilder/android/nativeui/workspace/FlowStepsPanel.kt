@@ -30,7 +30,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
+import com.gkdrulebuilder.android.domain.flow.FlowStepActionKind
+import com.gkdrulebuilder.android.domain.flow.collectFlowStepTransitionHints
+import com.gkdrulebuilder.android.domain.flow.formatFlowStepActionBadge
 import com.gkdrulebuilder.android.domain.rules.RuleSettingsPreset
+import com.gkdrulebuilder.android.domain.rules.formatPositionSummary
 import com.gkdrulebuilder.android.nativeui.design.GkdFilledTextField
 import com.gkdrulebuilder.android.nativeui.design.GkdLucideIcons
 import com.gkdrulebuilder.android.nativeui.design.GkdPillTone
@@ -54,8 +58,8 @@ fun FlowStepRail(
     modifier: Modifier = Modifier,
 ) {
     val tokens = GkdTheme.tokens
-    val hasSwipeThenClick = steps.zipWithNext().any { (current, next) ->
-        current.actionMode == ACTION_MODE_SWIPE && next.actionMode != ACTION_MODE_SWIPE
+    val transitionHints = remember(steps) {
+        collectFlowStepTransitionHints(steps.map { it.toFlowStepInput() })
     }
     Surface(
         shape = tokens.controlShape,
@@ -112,11 +116,12 @@ fun FlowStepRail(
                     emphasized = true,
                 )
             }
-            if (hasSwipeThenClick) {
+            if (transitionHints.isNotEmpty()) {
                 Text(
-                    text = "前一步为滑动动作，若动画切换较慢建议给后一步设置适当 actionDelay。",
+                    text = transitionHints.first().message,
                     color = tokens.muted,
                     fontSize = 11.sp,
+                    lineHeight = 15.sp,
                     fontFamily = tokens.fontFamily,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
@@ -182,9 +187,10 @@ private fun FlowStepChip(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val badge = formatFlowStepActionBadge(step.toFlowStepInput())
                     Text(
                         text = buildString {
-                            append(if (step.actionMode == ACTION_MODE_SWIPE) "滑动" else "点击")
+                            append(badge.label)
                             append(" · ")
                             append(if (candidate != null) "已选 ${candidate.risk.finalScore}" else "待选")
                             append(" · 快照 #${step.snapshotId}")
@@ -340,10 +346,17 @@ fun FlowStepsTabContent(
         }
     }
 
+    val transitionHintsByStepId = remember(state.steps) {
+        collectFlowStepTransitionHints(state.steps.map { it.toFlowStepInput() })
+            .associateBy { it.stepId }
+    }
+
     state.steps.forEachIndexed { index, step ->
         val candidate = step.selectedCandidate
         val active = step.id == state.activeStepId
         val blocked = exportGate.blockedStepId == step.id
+        val actionBadge = formatFlowStepActionBadge(step.toFlowStepInput())
+        val transitionHint = transitionHintsByStepId[step.id]
         WorkspaceBlock(
             selected = active && !blocked,
             onClick = { onSelectStep(step.id) },
@@ -366,8 +379,12 @@ fun FlowStepsTabContent(
                     overflow = TextOverflow.Ellipsis,
                 )
                 GkdStatusPill(
-                    text = if (step.actionMode == ACTION_MODE_SWIPE) "滑动" else "点击",
-                    tone = if (step.actionMode == ACTION_MODE_SWIPE) GkdPillTone.WARN else GkdPillTone.PRIMARY,
+                    text = actionBadge.label,
+                    tone = when (actionBadge.kind) {
+                        FlowStepActionKind.SWIPE -> GkdPillTone.WARN
+                        FlowStepActionKind.POSITION -> GkdPillTone.SUCCESS
+                        FlowStepActionKind.CLICK -> GkdPillTone.PRIMARY
+                    },
                 )
                 GkdStatusPill(
                     text = candidate?.let { "score ${it.risk.finalScore}" } ?: "待选",
@@ -390,9 +407,23 @@ fun FlowStepsTabContent(
                 text = candidate?.rule?.matches?.joinToString(" && ") ?: "未选择 selector",
                 maxLines = 2,
             )
-            if (blocked) {
+            if (transitionHint != null) {
                 Text(
-                    text = "该步骤滑动轨迹存在硬错误，需修正后才能复制或写入。",
+                    text = "过渡提示：${transitionHint.message}",
+                    color = tokens.warn,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    fontFamily = tokens.fontFamily,
+                )
+            }
+            if (blocked) {
+                val blockedKindLabel = when (exportGate.blockedStepKind) {
+                    FlowStepActionKind.POSITION -> "点击偏移坐标"
+                    FlowStepActionKind.SWIPE -> "滑动轨迹"
+                    else -> "动作配置"
+                }
+                Text(
+                    text = "该步骤${blockedKindLabel}存在硬错误，需修正后才能复制、测试或写入。",
                     color = tokens.danger,
                     fontSize = 11.5.sp,
                     fontFamily = tokens.fontFamily,
@@ -533,6 +564,18 @@ fun FlowStepsTabContent(
                 val durationLabel = draft?.let(::swipeDurationText)?.ifBlank { "?" } ?: "?"
                 Text(
                     text = "滑动轨迹：${draft?.anchor?.wire ?: "screen"} · ${draft?.direction?.wire ?: "custom"} · ${durationLabel}ms；可切回画布下方微调。",
+                    color = tokens.muted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    fontFamily = tokens.fontFamily,
+                )
+            } else if (activeStep.isPositionMode) {
+                val posDraft = activeStep.ruleSettings.positionDraft
+                val posSummary = posDraft?.let {
+                    formatPositionSummary(it.position, activeStep.snapshot, activeStep.pickResult?.pickedNode)
+                } ?: "未配置坐标"
+                Text(
+                    text = "点击偏移：$posSummary；可在画布拖动红环放大镜或用下方控制栏微调。",
                     color = tokens.muted,
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp,

@@ -15,6 +15,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +48,7 @@ fun WorkspaceAiPanel(
     onOpenSettings: () -> Unit,
     onCopyError: (String) -> Unit,
     onRefreshConfig: () -> Unit = {},
+    onRestoreCandidatePosition: (String) -> Unit = {},
 ) {
     LaunchedEffect(Unit) {
         onRefreshConfig()
@@ -108,6 +110,7 @@ fun WorkspaceAiPanel(
             onAddToTest = onAddToTest,
             onCopyJson5 = onCopyJson5,
             onImportToGkd = onImportToGkd,
+            onRestoreCandidatePosition = onRestoreCandidatePosition,
             onSendFeedback = onSendFeedback,
         )
     }
@@ -565,10 +568,13 @@ private fun WorkspaceAiResultsSection(
     onAddToTest: (String) -> Unit,
     onCopyJson5: (String) -> Unit,
     onImportToGkd: (String) -> Unit,
+    onRestoreCandidatePosition: (String) -> Unit,
     onSendFeedback: (List<WorkspaceFeedbackItem>) -> Unit,
 ) {
     val tokens = GkdTheme.tokens
     val isFlow = session.mode == WorkspaceMode.FLOW
+    val readySnapshot = state.readyBundle?.snapshot
+    val desiredOffset = session.desiredOffsetPoint ?: state.currentDesiredOffsetPoint
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -592,21 +598,37 @@ private fun WorkspaceAiResultsSection(
     }
     val selectedId = session.selectedResult?.candidate?.id
     session.results.forEachIndexed { index, result ->
+        val positionPreview = remember(
+            result,
+            readySnapshot?.id,
+            state.pickResult?.pickedNode?.id,
+            desiredOffset,
+        ) {
+            resolveAiCandidatePositionPreview(
+                snapshot = readySnapshot,
+                result = result,
+                fallbackAnchorNode = state.pickResult?.pickedNode,
+                desiredOffsetPoint = desiredOffset,
+            )
+        }
         WorkspaceAiCandidateCard(
             result = result,
             rank = index + 1,
             selected = result.candidate.id == selectedId,
             flowMode = isFlow,
             isImporting = state.isImportingToGkd,
+            positionPreview = positionPreview,
             onSelect = { onSelectCandidate(result.candidate.id) },
             onAddToTest = { onAddToTest(result.candidate.id) },
             onCopyJson5 = { onCopyJson5(result.candidate.id) },
             onImportToGkd = { onImportToGkd(result.candidate.id) },
+            onRestorePosition = { onRestoreCandidatePosition(result.candidate.id) },
         )
     }
     WorkspaceFeedbackSection(
         results = session.results,
         flowMode = isFlow,
+        isClickPositionMode = session.isClickPositionMode || state.isClickPositionEnabled,
         snapshotId = session.snapshotId ?: state.activeSnapshotId,
         actionLabel = "发送反馈并生成下一轮",
         actionEnabled = !isLoading,

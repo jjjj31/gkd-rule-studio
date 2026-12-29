@@ -224,6 +224,14 @@ fun interface WorkspaceAiImageEncoder {
         screenshotBytes: ByteArray,
         mimeType: String,
     ): String?
+
+    fun encodeWithOffset(
+        snapshot: NormalizedSnapshot,
+        highlightNode: NormalizedSnapshotNode?,
+        offsetPoint: PositionPixelPoint?,
+        screenshotBytes: ByteArray,
+        mimeType: String,
+    ): String? = encode(snapshot, highlightNode, screenshotBytes, mimeType)
 }
 
 private fun parseWorkspaceAiConfigObject(obj: JsonObject?): AiModelConfig {
@@ -513,6 +521,8 @@ data class WorkspaceAiSession(
     val feedbackHistory: List<WorkspaceAiFeedbackRound> = emptyList(),
     val lastRawResponse: String? = null,
     val staticFailurePrompt: String? = null,
+    val desiredOffsetPoint: PositionPixelPoint? = null,
+    val isClickPositionMode: Boolean = false,
 ) {
     val candidates: List<AiRuleCandidate> get() = results.map { it.candidate }
 
@@ -537,6 +547,8 @@ data class WorkspaceAiSessionStore(
         title: String = "",
         appName: String? = null,
         nodeId: Int? = null,
+        desiredOffsetPoint: PositionPixelPoint? = null,
+        isClickPositionMode: Boolean = false,
         now: Long = System.currentTimeMillis(),
     ): WorkspaceAiSessionStore {
         var sequence = nextId.coerceAtLeast(1)
@@ -558,6 +570,8 @@ data class WorkspaceAiSessionStore(
             nodeId = nodeId,
             createdAt = now,
             updatedAt = now,
+            desiredOffsetPoint = desiredOffsetPoint,
+            isClickPositionMode = isClickPositionMode,
         )
         return copy(
             sessions = sessions + session,
@@ -644,6 +658,21 @@ data class WorkspaceAiSessionStore(
         } else {
             session.copy(selectedCandidateId = candidateId)
         }
+    }
+
+    fun updateResultsInPlace(
+        sessionId: String,
+        results: List<WorkspaceAiCandidateResult>,
+        now: Long = System.currentTimeMillis(),
+    ): WorkspaceAiSessionStore = updateSession(sessionId) { session ->
+        val keepSelected = session.selectedCandidateId
+            ?.takeIf { selected -> results.any { it.candidate.id == selected } }
+            ?: results.firstOrNull()?.candidate?.id
+        session.copy(
+            results = results,
+            selectedCandidateId = keepSelected,
+            updatedAt = now,
+        )
     }
 
     fun appendFeedback(

@@ -5,7 +5,9 @@ import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
 import com.gkdrulebuilder.android.domain.core.nodeLabel
 import com.gkdrulebuilder.android.domain.flow.FlowDraftInput
+import com.gkdrulebuilder.android.domain.flow.FlowStepActionKind
 import com.gkdrulebuilder.android.domain.flow.FlowStepInput
+import com.gkdrulebuilder.android.domain.flow.collectFlowDraftHardErrors
 import com.gkdrulebuilder.android.domain.flow.createFlowAppRuleDraft
 import com.gkdrulebuilder.android.domain.flow.stringifyFlowRuleDraft
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
@@ -17,6 +19,7 @@ import com.gkdrulebuilder.android.domain.rules.SelectorCandidate
 import com.gkdrulebuilder.android.domain.rules.SwipeDraftConfig as RuleSwipeDraftConfig
 import com.gkdrulebuilder.android.domain.rules.generateRegionSelectorCandidates
 import com.gkdrulebuilder.android.domain.rules.getRuleSettingsPresetsForMode
+import com.gkdrulebuilder.android.domain.rules.isClickPositionEnabled
 import com.gkdrulebuilder.android.domain.rules.parseActivityIdsSetting
 import com.gkdrulebuilder.android.domain.rules.toJsonObject
 import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue as SwipeCoordValue
@@ -189,6 +192,7 @@ fun applyScenarioSettingsForMode(
     preserveSwipeDraftForSwipePreset: Boolean = false,
 ): ScenarioApplyOutcome {
     val built = preset.build(snapshot)
+    val carriedPositionDraft = previousSettings.positionDraft
     if (presetMode(preset) == ACTION_MODE_SWIPE) {
         val presetDraft = built.swipeDraft?.let(::ruleSwipeDraftToDomain)
             ?: buildPresetSwipeDraft(
@@ -203,7 +207,10 @@ fun applyScenarioSettingsForMode(
         }
         return ScenarioApplyOutcome(
             scenarioId = preset.id,
-            ruleSettings = built.copy(swipeDraft = toRuleSwipeDraft(selectedDraft)),
+            ruleSettings = built.copy(
+                swipeDraft = toRuleSwipeDraft(selectedDraft),
+                positionDraft = carriedPositionDraft,
+            ),
             swipeDraft = selectedDraft,
         )
     }
@@ -212,11 +219,10 @@ fun applyScenarioSettingsForMode(
         ?: previousSettings.swipeDraft?.let(::ruleSwipeDraftToDomain)
     val carriedRuleDraft = previousSettings.swipeDraft
         ?: carriedDraft?.let(::toRuleSwipeDraft)
-    val nextSettings = if (carriedRuleDraft != null) {
-        built.copy(swipeDraft = carriedRuleDraft)
-    } else {
-        built
-    }
+    val nextSettings = built.copy(
+        swipeDraft = carriedRuleDraft,
+        positionDraft = carriedPositionDraft,
+    )
     return ScenarioApplyOutcome(
         scenarioId = preset.id,
         ruleSettings = nextSettings,
@@ -282,7 +288,10 @@ fun switchActionModeSettings(
                 anchor = SwipeCoordinateAnchor.SCREEN,
                 duration = 280L,
             )
-        var nextSettings = built.copy(swipeDraft = toRuleSwipeDraft(selectedDraft))
+        var nextSettings = built.copy(
+            swipeDraft = toRuleSwipeDraft(selectedDraft),
+            positionDraft = currentSettings.positionDraft,
+        )
         if (snapshot?.activityId.isNullOrBlank() && currentSettings.activityIds.isNotBlank()) {
             nextSettings = nextSettings.copy(activityIds = currentSettings.activityIds)
         }
@@ -303,11 +312,10 @@ fun switchActionModeSettings(
     val built = preset.build(snapshot)
     val carriedRuleDraft = currentSettings.swipeDraft
         ?: effectiveDraft?.let(::toRuleSwipeDraft)
-    val nextSettings = if (carriedRuleDraft != null) {
-        built.copy(swipeDraft = carriedRuleDraft)
-    } else {
-        built
-    }
+    val nextSettings = built.copy(
+        swipeDraft = carriedRuleDraft,
+        positionDraft = currentSettings.positionDraft,
+    )
     return ActionModeSwitchOutcome(
         actionMode = ACTION_MODE_CLICK,
         scenarioId = preset.id,
@@ -929,6 +937,9 @@ data class FlowWorkspaceStep(
 
     val actionMode: String
         get() = if (ruleSettings.action == ACTION_MODE_SWIPE) ACTION_MODE_SWIPE else ACTION_MODE_CLICK
+
+    val isPositionMode: Boolean
+        get() = actionMode != ACTION_MODE_SWIPE && isClickPositionEnabled(ruleSettings)
 }
 
 fun createFlowWorkspaceSteps(snapshots: List<NormalizedSnapshot>): List<FlowWorkspaceStep> {
@@ -1134,6 +1145,7 @@ data class FlowExportValidation(
     val canExport: Boolean,
     val message: String? = null,
     val blockedStepId: String? = null,
+    val blockedStepKind: FlowStepActionKind? = null,
     val fieldErrors: Map<String, String> = emptyMap(),
 )
 
@@ -1155,40 +1167,58 @@ fun validateFlowExport(
         )
     }
     for ((index, step) in steps.withIndex()) {
-        if (step.ruleSettings.action != ACTION_MODE_SWIPE) continue
-        val domainDraft = step.swipeDraft
-            ?: step.ruleSettings.swipeDraft?.let(::ruleSwipeDraftToDomain)
-        if (domainDraft == null) {
-            return FlowExportValidation(
-                canExport = false,
-                message = "无法继续：第 ${index + 1} 步滑动规则缺少轨迹配置",
-                blockedStepId = step.id,
+        if (step.ruleSettings.action == ACTION_MODE_SWIPE) {
+            val domainDraft = step.swipeDraft
+                ?: step.ruleSettings.swipeDraft?.let(::ruleSwipeDraftToDomain)
+            if (domainDraft == null) {
+                return FlowExportValidation(
+                    canExport = false,
+                    message = "无法继续：第 ${index + 1} 步滑动规则缺少轨迹配置",
+                    blockedStepId = step.id,
+                    blockedStepKind = FlowStepActionKind.SWIPE,
+                )
+            }
+            val validation = validateSwipeDraft(
+                draft = domainDraft,
+                snapshot = step.snapshot,
+                triggerNode = step.pickResult?.pickedNode,
+                ruleContext = buildSwipeRuleContext(step.ruleSettings, step.selectedCandidate),
             )
-        }
-        val validation = validateSwipeDraft(
-            draft = domainDraft,
-            snapshot = step.snapshot,
-            triggerNode = step.pickResult?.pickedNode,
-            ruleContext = buildSwipeRuleContext(step.ruleSettings, step.selectedCandidate),
-        )
-        if (validation.hardErrors.isNotEmpty()) {
-            return FlowExportValidation(
-                canExport = false,
-                message = "无法继续：第 ${index + 1} 步${validation.hardErrors.first()}",
-                blockedStepId = step.id,
-                fieldErrors = validation.fieldErrors,
+            if (validation.hardErrors.isNotEmpty()) {
+                return FlowExportValidation(
+                    canExport = false,
+                    message = "无法继续：第 ${index + 1} 步${validation.hardErrors.first()}",
+                    blockedStepId = step.id,
+                    blockedStepKind = FlowStepActionKind.SWIPE,
+                    fieldErrors = validation.fieldErrors,
+                )
+            }
+        } else if (isClickPositionEnabled(step.ruleSettings)) {
+            val validation = validateClickPositionDraft(
+                draft = step.ruleSettings.positionDraft,
+                snapshot = step.snapshot,
+                anchorNode = step.pickResult?.pickedNode,
+                ruleContext = buildPositionRuleContext(step.ruleSettings, step.selectedCandidate),
             )
+            if (validation.hardErrors.isNotEmpty()) {
+                return FlowExportValidation(
+                    canExport = false,
+                    message = "无法继续：第 ${index + 1} 步${validation.hardErrors.first()}",
+                    blockedStepId = step.id,
+                    blockedStepKind = FlowStepActionKind.POSITION,
+                    fieldErrors = validation.fieldErrors,
+                )
+            }
         }
     }
-    val appErrors = collectAppDraftSwipeHardErrors(
-        app = draft.toJsonObject(),
-        screenSize = null,
-        triggerBounds = null,
+    val dualErrors = collectFlowDraftHardErrors(
+        steps = steps.map { it.toFlowStepInput() },
+        draft = draft,
     )
-    if (appErrors.isNotEmpty()) {
+    if (dualErrors.isNotEmpty()) {
         return FlowExportValidation(
             canExport = false,
-            message = "无法继续：${appErrors.first()}",
+            message = "无法继续：${dualErrors.first()}",
         )
     }
     return FlowExportValidation(canExport = true)
