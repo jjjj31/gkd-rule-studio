@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "guardrailResults": [
+      {
+        "id": "valid-outside-node-micro-offset",
+        "anchor": "node",
+        "evaluation": {
+          "x": 985.04,
+          "y": 604.042,
+          "inBounds": true
+        },
+        "evaluatedTargetNodeId": 1,
+        "hardErrors": [],
+        "softWarnings": []
+      },
+      {
+        "id": "valid-fullscreen-splash-top-right-width-k",
+        "anchor": "node",
+        "evaluation": {
+          "x": 972,
+          "y": 162,
+          "inBounds": true
+        },
+        "evaluatedTargetNodeId": 1,
+        "hardErrors": [],
+        "softWarnings": []
+      },
+      {
+        "id": "hard-error-screen-out-of-bounds",
+        "anchor": "node",
+        "evaluation": {
+          "x": 1340,
+          "y": 611,
+          "inBounds": false
+        },
+        "evaluatedTargetNodeId": null,
+        "hardErrors": [
+          "点击偏移落点越界：(1340, 611) 超出屏幕 [0,1080] × [0,2400]"
+        ],
+        "softWarnings": []
+      },
+      {
+        "id": "hard-error-div-by-zero",
+        "anchor": "custom",
+        "evaluation": null,
+        "evaluatedTargetNodeId": null,
+        "hardErrors": [
+          "点击偏移坐标求值失败：left：除数不能为 0"
+        ],
+        "softWarnings": []
+      },
+      {
+        "id": "hard-error-action-click-conflict",
+        "anchor": "node",
+        "evaluation": {
+          "x": 985.04,
+          "y": 604.042,
+          "inBounds": true
+        },
+        "evaluatedTargetNodeId": 1,
+        "hardErrors": [
+          "action \"click\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position"
+        ],
+        "softWarnings": []
+      },
+      {
+        "id": "hard-error-swipe-arg-coexistence",
+        "anchor": "node",
+        "evaluation": {
+          "x": 985.04,
+          "y": 604.042,
+          "inBounds": true
+        },
+        "evaluatedTargetNodeId": 1,
+        "hardErrors": [
+          "点击偏移规则不能同时携带 swipeArg 滑动轨迹"
+        ],
+        "softWarnings": []
+      },
+      {
+        "id": "soft-bare-fullscreen-and-centered-drift",
+        "anchor": "node",
+        "evaluation": {
+          "x": 984.96,
+          "y": 604.044,
+          "inBounds": true
+        },
+        "evaluatedTargetNodeId": 1,
+        "hardErrors": [],
+        "softWarnings": [
+          {
+            "code": "bare-fullscreen-anchor",
+            "penalty": -24,
+            "label": "裸大容器锚点",
+            "reason": "锚点覆盖较大区域且缺少文字或资源 ID 特征约束，容易在正常页面误触，建议点「+ 加特征」或改选弹窗卡片/内部稳定节点。"
+          },
+          {
+            "code": "fullscreen-or-screen-ratio-drift",
+            "penalty": -10,
+            "label": "全屏容器偏移跨屏易漂移",
+            "reason": "锚点为全屏拉伸容器，在 16:9 / 21:9 全面屏或平板上居中弹窗或按 height 定位容易点偏，建议优先改选弹窗卡片容器作为锚点。"
+          }
+        ]
+      },
+      {
+        "id": "soft-fullscreen-top-height-drift",
+        "anchor": "node",
+        "evaluation": {
+          "x": 972,
+          "y": 192,
+          "inBounds": true
+        },
+        "evaluatedTargetNodeId": 1,
+        "hardErrors": [],
+        "softWarnings": [
+          {
+            "code": "fullscreen-or-screen-ratio-drift",
+            "penalty": -10,
+            "label": "全屏容器偏移跨屏易漂移",
+            "reason": "锚点为全屏拉伸容器，在 16:9 / 21:9 全面屏或平板上居中弹窗或按 height 定位容易点偏，建议优先改选弹窗卡片容器作为锚点。"
+          }
+        ]
+      },
+      {
+        "id": "soft-extreme-node-extrapolation",
+        "anchor": "node",
+        "evaluation": {
+          "x": 865,
+          "y": 1825,
+          "inBounds": true
+        },
+        "evaluatedTargetNodeId": 1,
+        "hardErrors": [],
+        "softWarnings": [
+          {
+            "code": "extreme-node-extrapolation",
+            "penalty": -14,
+            "label": "节点外推倍率过高",
+            "reason": "落点距离锚点节点边界超过自身尺寸 1.5 倍，大字体或不同 DPI 机型易漂移，建议改选更近或更大的弹窗卡片容器。"
+          }
+        ]
+      },
+      {
+        "id": "soft-screen-ratio-and-hardcoded-pixels",
+        "anchor": "screen",
+        "evaluation": {
+          "x": 960,
+          "y": 604,
+          "inBounds": true
+        },
+        "evaluatedTargetNodeId": 1,
+        "hardErrors": [],
+        "softWarnings": [
+          {
+            "code": "fullscreen-or-screen-ratio-drift",
+            "penalty": -10,
+            "label": "屏幕比例跨机型易漂移",
+            "reason": "按屏幕比例（x/y）定位在小窗、分屏、折叠屏或不同宽高比机型上容易偏离，若页面存在稳定容器节点建议改用按节点偏移。"
+          },
+          {
+            "code": "hardcoded-pixel-coords",
+            "penalty": -8,
+            "label": "写死绝对像素坐标",
+            "reason": "屏幕轴坐标使用了写死的像素值，跨分辨率设备上落点可能偏离，建议改用 screenWidth / screenHeight 比例表达式。"
+          }
+        ]
+      },
+      {
+        "id": "soft-missing-scope-visible-low-cd",
+        "anchor": "node",
+        "evaluation": {
+          "x": 985.04,
+          "y": 604.042,
+          "inBounds": true
+        },
+        "evaluatedTargetNodeId": 1,
+        "hardErrors": [],
+        "softWarnings": [
+          {
+            "code": "missing-scope",
+            "penalty": -14,
+            "label": "缺少防误触范围",
+            "reason": "规则既没有限制 activityIds 也没有 matchTime，离开目标页面后可能在其他页面误点固定坐标。"
+          },
+          {
+            "code": "missing-visible-to-user",
+            "penalty": -10,
+            "label": "选择器缺少可见节点限制",
+            "reason": "选择器未包含 visibleToUser=true，离屏缓存或底层残留节点可能导致盲点误触。"
+          },
+          {
+            "code": "low-action-cd",
+            "penalty": -12,
+            "label": "冷却时间过短",
+            "reason": "未设置 actionMaximum 且 actionCd 小于 800ms，关闭动画未结束时可能连点穿透到底层页面。"
+          }
+        ]
+      },
+      {
+        "id": "soft-edge-gesture-zone-6-5",
+        "anchor": "node",
+        "evaluation": {
+          "x": 1047.6,
+          "y": 162,
+          "inBounds": true
+        },
+        "evaluatedTargetNodeId": 1,
+        "hardErrors": [],
+        "softWarnings": [
+          {
+            "code": "edge-gesture-zone",
+            "penalty": -8,
+            "label": "落点极贴屏幕边缘手势区",
+            "reason": "落点位于屏幕边缘手势区（左右 6% / 顶底 5%），可能被系统返回手势或状态栏拦截。"
+          }
+        ]
+      },
+      {
+        "id": "soft-dangerous-cta-at-evaluated-point",
+        "anchor": "node",
+        "evaluation": {
+          "x": 540,
+          "y": 1449.978,
+          "inBounds": true
+        },
+        "evaluatedTargetNodeId": 4,
+        "hardErrors": [],
+        "softWarnings": [
+          {
+            "code": "dangerous-cta-at-point",
+            "penalty": -40,
+            "label": "落点命中危险 CTA 或广告热区",
+            "reason": "偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。"
+          }
+        ]
+      },
+      {
+        "id": "soft-ad-hotarea-at-evaluated-point",
+        "anchor": "node",
+        "evaluation": {
+          "x": 540,
+          "y": 1999.954,
+          "inBounds": true
+        },
+        "evaluatedTargetNodeId": 6,
+        "hardErrors": [],
+        "softWarnings": [
+          {
+            "code": "dangerous-cta-at-point",
+            "penalty": -40,
+            "label": "落点命中危险 CTA 或广告热区",
+            "reason": "偏移落点 (540, 2000) 命中疑似下载/领取/跳转或广告热区控件（ad_click_area），请微调落点避开广告内容区。"
+          }
+        ]
+      }
+    ],
+    "summaryResults": [
+      {
+        "id": "node-outside-top-right",
+        "summary": "按节点 · 右外 5.6%, 上外 5.7%"
+      },
+      {
+        "id": "node-legacy-left-gt-1",
+        "summary": "按节点 · 右外 5.6%, 上外 5.7%"
+      },
+      {
+        "id": "node-inside-splash",
+        "summary": "按节点 · 右 10%, 上 15%"
+      },
+      {
+        "id": "screen-proportional",
+        "summary": "按屏幕 · 89.8%, 27.4%"
+      },
+      {
+        "id": "custom-cross-axis",
+        "summary": "自定义表达式"
+      },
+      {
+        "id": "custom-complex-arithmetic",
+        "summary": "自定义表达式"
+      }
+    ]
+  }
+}

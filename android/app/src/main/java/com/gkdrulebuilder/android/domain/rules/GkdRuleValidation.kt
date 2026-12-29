@@ -1,6 +1,7 @@
 package com.gkdrulebuilder.android.domain.rules
 
 import com.gkdrulebuilder.android.domain.core.validateGkdSelectorSyntax
+import com.gkdrulebuilder.android.domain.swipe.validateGkdCoordinateExpression
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -26,6 +27,7 @@ data class GkdRuleValidationIssue(
 data class GkdRuleValidationResult(
     val valid: Boolean,
     val issues: List<GkdRuleValidationIssue>,
+    val warnings: List<GkdRuleValidationIssue> = emptyList(),
 )
 
 private val APP_FIELDS = setOf("id", "name", "groups")
@@ -124,8 +126,11 @@ private val ACTION_NAMES = linkedSetOf(
 )
 
 private val RESET_MATCH_VALUES = linkedSetOf("app", "activity", "match")
+private val POSITION_ALLOWED_ACTIONS = linkedSetOf("clickCenter", "longClickCenter")
+private val POSITION_SILENT_NODE_OVERRIDE_ACTIONS = linkedSetOf("click", "longClick")
 private val POSITION_FIELDS = linkedSetOf("left", "top", "right", "bottom", "x", "y")
 private val SWIPE_ARG_FIELDS = linkedSetOf("start", "end", "duration")
+private val GROUP_RULE_ONLY_FIELDS = listOf("action", "position", "swipeArg")
 private val SELECTOR_FIELDS = listOf("matches", "anyMatches", "excludeMatches", "excludeAllMatches")
 
 private const val MAX_SAFE_INTEGER_DOUBLE = 9_007_199_254_740_991.0
@@ -134,12 +139,7 @@ private data class ValidationContext(
     val strict: Boolean,
     val validateSelectors: Boolean,
     val issues: MutableList<GkdRuleValidationIssue>,
-)
-
-private data class GroupInheritedFields(
-    val action: String?,
-    val swipeArg: JsonElement?,
-    val position: JsonElement?,
+    val warnings: MutableList<GkdRuleValidationIssue>,
 )
 
 fun validateAppRuleDraft(
@@ -158,10 +158,11 @@ fun validateAppRuleDraftJson(
     validateSelectors: Boolean = true,
 ): GkdRuleValidationResult {
     val issues = mutableListOf<GkdRuleValidationIssue>()
-    val context = ValidationContext(strict, validateSelectors, issues)
+    val warnings = mutableListOf<GkdRuleValidationIssue>()
+    val context = ValidationContext(strict, validateSelectors, issues, warnings)
 
     val app = value as? JsonObject
-        ?: return invalid("app", "必须是对象", GkdRuleValidationCode.TYPE, issues)
+        ?: return invalid("app", "必须是对象", GkdRuleValidationCode.TYPE, issues, warnings)
 
     checkKnownFields(app, "app", APP_FIELDS, context)
     requireNonEmptyString(app["id"], "app.id", issues)
@@ -170,7 +171,7 @@ fun validateAppRuleDraftJson(
     val groups = app["groups"] as? JsonArray
         ?: run {
             issue("app.groups", "必须是数组", GkdRuleValidationCode.TYPE, issues)
-            return result(issues)
+            return result(issues, warnings)
         }
     if (groups.isEmpty()) {
         issue("app.groups", "至少需要一个规则组", GkdRuleValidationCode.VALUE, issues)
@@ -179,7 +180,7 @@ fun validateAppRuleDraftJson(
         validateGroup(group, "app.groups[$index]", context)
     }
 
-    return result(issues)
+    return result(issues, warnings)
 }
 
 fun formatGkdRuleValidationIssues(validation: GkdRuleValidationResult): String =
@@ -260,9 +261,34 @@ private fun validateGroup(
         "$path.excludeVersionNames",
         context.issues,
     )
-    checkOptionalEnum(group["action"], "$path.action", ACTION_NAMES, context.issues)
-    checkOptionalPosition(group["position"], "$path.position", context.issues, context.strict)
-    checkOptionalSwipeArg(group["swipeArg"], "$path.swipeArg", context.issues, context.strict)
+    if (context.strict) {
+        for (field in GROUP_RULE_ONLY_FIELDS) {
+            val fieldValue = group[field]
+            if (fieldValue != null && fieldValue !is JsonNull) {
+                issue(
+                    "$path.$field",
+                    "GKD v1.13.2 仅支持规则级 $field，规则组级会被静默丢弃，请移至 rules[i]",
+                    GkdRuleValidationCode.VALUE,
+                    context.issues,
+                )
+            }
+        }
+    } else {
+        for (field in GROUP_RULE_ONLY_FIELDS) {
+            val fieldValue = group[field]
+            if (fieldValue != null && fieldValue !is JsonNull) {
+                issue(
+                    "$path.$field",
+                    "GKD v1.13.2 仅支持规则级 $field，规则组级会被静默丢弃，建议迁移至 rules[i]",
+                    GkdRuleValidationCode.VALUE,
+                    context.warnings,
+                )
+            }
+        }
+        checkOptionalEnum(group["action"], "$path.action", ACTION_NAMES, context.issues)
+        checkOptionalPosition(group["position"], "$path.position", context.issues, false)
+        checkOptionalSwipeArg(group["swipeArg"], "$path.swipeArg", context.issues, false)
+    }
 
     val rules = group["rules"] as? JsonArray
         ?: run {
@@ -272,13 +298,8 @@ private fun validateGroup(
     if (rules.isEmpty()) {
         issue("$path.rules", "至少需要一条规则", GkdRuleValidationCode.VALUE, context.issues)
     }
-    val inherited = GroupInheritedFields(
-        action = if (group.containsKey("action")) group["action"].asStrictStringOrNull() else null,
-        swipeArg = if (group.containsKey("swipeArg")) group["swipeArg"] else null,
-        position = if (group.containsKey("position")) group["position"] else null,
-    )
     rules.forEachIndexed { index, rule ->
-        validateRule(rule, "$path.rules[$index]", context, inherited)
+        validateRule(rule, "$path.rules[$index]", context)
     }
 }
 
@@ -286,7 +307,6 @@ private fun validateRule(
     value: JsonElement,
     path: String,
     context: ValidationContext,
-    groupInherited: GroupInheritedFields,
 ) {
     val rule = value as? JsonObject
         ?: run {
@@ -385,37 +405,20 @@ private fun validateRule(
     }
 
     if (context.strict) {
-        validateActionSwipeLinkage(rule, path, groupInherited, context.issues)
+        validateActionCoordLinkage(rule, path, context.issues)
     }
 }
 
-private fun validateActionSwipeLinkage(
+private fun validateActionCoordLinkage(
     rule: JsonObject,
     path: String,
-    groupInherited: GroupInheritedFields,
     issues: MutableList<GkdRuleValidationIssue>,
 ) {
-    val effectiveAction = if (rule.containsKey("action")) {
-        rule["action"].asStrictStringOrNull()
-    } else {
-        groupInherited.action
-    }
-    val effectiveSwipeArg = if (rule.containsKey("swipeArg")) {
-        rule["swipeArg"]
-    } else {
-        groupInherited.swipeArg
-    }
-    val effectivePosition = if (rule.containsKey("position")) {
-        rule["position"]
-    } else {
-        groupInherited.position
-    }
+    val ruleAction = rule["action"].asStrictStringOrNull()
+    val hasSwipeArg = rule["swipeArg"] != null && rule["swipeArg"] !is JsonNull
+    val hasPosition = rule["position"] != null && rule["position"] !is JsonNull
 
-    val actionIsSwipe = effectiveAction == "swipe"
-    val hasSwipeArg = effectiveSwipeArg != null && effectiveSwipeArg !is JsonNull
-    val hasPosition = effectivePosition != null && effectivePosition !is JsonNull
-
-    if (actionIsSwipe) {
+    if (ruleAction == "swipe") {
         if (!hasSwipeArg) {
             issue(
                 "$path.swipeArg",
@@ -432,13 +435,49 @@ private fun validateActionSwipeLinkage(
                 issues,
             )
         }
-    } else if (hasSwipeArg) {
+        return
+    }
+
+    if (hasSwipeArg) {
         issue(
             "$path.action",
             "规则携带 swipeArg 时必须显式声明 action: \"swipe\"",
             GkdRuleValidationCode.VALUE,
             issues,
         )
+        if (hasPosition) {
+            issue(
+                "$path.position",
+                "规则不能同时携带 position 和 swipeArg",
+                GkdRuleValidationCode.VALUE,
+                issues,
+            )
+        }
+        return
+    }
+
+    if (
+        hasPosition &&
+        ruleAction != null &&
+        ruleAction in ACTION_NAMES &&
+        ruleAction !in POSITION_ALLOWED_ACTIONS
+    ) {
+        if (ruleAction in POSITION_SILENT_NODE_OVERRIDE_ACTIONS) {
+            val recommended = if (ruleAction == "longClick") "longClickCenter" else "clickCenter"
+            issue(
+                "$path.action",
+                "action: \"$ruleAction\" 在目标节点可点击时会静默忽略 position，请改用 \"$recommended\" 或省略 action",
+                GkdRuleValidationCode.VALUE,
+                issues,
+            )
+        } else {
+            issue(
+                "$path.action",
+                "action: \"$ruleAction\" 不会使用 position（会静默忽略），携带 position 时仅允许 \"clickCenter\"、\"longClickCenter\" 或省略 action",
+                GkdRuleValidationCode.VALUE,
+                issues,
+            )
+        }
     }
 }
 
@@ -705,7 +744,7 @@ private fun checkOptionalPosition(
             return
         }
 
-    val context = ValidationContext(strict, true, issues)
+    val context = ValidationContext(strict, true, issues, mutableListOf())
     checkKnownFields(obj, path, POSITION_FIELDS, context)
 
     POSITION_FIELDS.forEach { key ->
@@ -753,11 +792,11 @@ private fun checkOptionalPosition(
                 )
                 return@forEach
             }
-            val error = validateCoordinateExpressionText(stringValue)
-            if (error != null) {
+            val compiled = validateGkdCoordinateExpression(stringValue)
+            if (!compiled.ok) {
                 issue(
                     "$path.$key",
-                    "坐标表达式不合法：$error",
+                    "坐标表达式不合法：${compiled.error}",
                     GkdRuleValidationCode.VALUE,
                     issues,
                 )
@@ -790,7 +829,7 @@ private fun checkOptionalSwipeArg(
             return
         }
 
-    val context = ValidationContext(strict, true, issues)
+    val context = ValidationContext(strict, true, issues, mutableListOf())
     checkKnownFields(obj, path, SWIPE_ARG_FIELDS, context)
 
     val start = obj["start"]
@@ -925,180 +964,17 @@ private fun invalid(
     message: String,
     code: GkdRuleValidationCode,
     issues: MutableList<GkdRuleValidationIssue>,
+    warnings: MutableList<GkdRuleValidationIssue>,
 ): GkdRuleValidationResult {
     issue(path, message, code, issues)
-    return result(issues)
+    return result(issues, warnings)
 }
 
-private fun result(issues: List<GkdRuleValidationIssue>): GkdRuleValidationResult =
-    GkdRuleValidationResult(valid = issues.isEmpty(), issues = issues.toList())
-
-private val ALLOWED_COORD_EXPRESSION_VARS = setOf(
-    "left",
-    "top",
-    "right",
-    "bottom",
-    "width",
-    "height",
-    "screenWidth",
-    "screenHeight",
-    "random",
+private fun result(
+    issues: List<GkdRuleValidationIssue>,
+    warnings: List<GkdRuleValidationIssue>,
+): GkdRuleValidationResult = GkdRuleValidationResult(
+    valid = issues.isEmpty(),
+    issues = issues.toList(),
+    warnings = warnings.toList(),
 )
-private val COORD_NUMBER_PATTERN = Regex("""^[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$""")
-
-private fun validateCoordinateExpressionText(source: String): String? {
-    if (source.length > 16384) return "表达式长度超过上限 16384"
-    return try {
-        CoordinateExpressionParser(source).parse()
-        null
-    } catch (error: IllegalArgumentException) {
-        error.message
-    }
-}
-
-private class CoordinateExpressionParser(private val source: String) {
-    private val length = source.length
-    private var index = 0
-    private var depth = 0
-
-    fun parse() {
-        parseExpression()
-        skipWhitespace()
-        if (index < length) {
-            throw IllegalArgumentException("存在无法解析的字符 \"${source[index]}\"")
-        }
-    }
-
-    private fun enter() {
-        depth += 1
-        if (depth > 128) throw IllegalArgumentException("嵌套深度超过上限 128")
-    }
-
-    private fun parseExpression() {
-        enter()
-        try {
-            parseTerm()
-            while (true) {
-                val ch = peekChar()
-                if (ch == '+' || ch == '-') {
-                    index += 1
-                    parseTerm()
-                } else {
-                    break
-                }
-            }
-        } finally {
-            depth -= 1
-        }
-    }
-
-    private fun parseTerm() {
-        parseUnary()
-        while (true) {
-            val ch = peekChar()
-            if (ch == '*' || ch == '/' || ch == '%') {
-                index += 1
-                parseUnary()
-            } else {
-                break
-            }
-        }
-    }
-
-    private fun parseUnary() {
-        val ch = peekChar()
-        if (ch == '+' || ch == '-') {
-            index += 1
-            enter()
-            try {
-                parsePrimary()
-            } finally {
-                depth -= 1
-            }
-            return
-        }
-        parsePrimary()
-    }
-
-    private fun parsePrimary() {
-        val ch = peekChar() ?: throw IllegalArgumentException("表达式意外结束")
-        if (ch == '(') {
-            index += 1
-            parseExpression()
-            val close = peekChar()
-            if (close != ')') {
-                throw IllegalArgumentException("括号不匹配，缺少 )")
-            }
-            index += 1
-            return
-        }
-        val code = source[index].code
-        if (code in 48..57) {
-            parseNumber()
-            return
-        }
-        if (isIdentifierStart(code)) {
-            parseVariable()
-            return
-        }
-        throw IllegalArgumentException("出现不支持的字符 \"$ch\"")
-    }
-
-    private fun parseNumber() {
-        val start = index
-        while (index < length && source[index].code in 48..57) index += 1
-        if (index < length && source[index] == '.') {
-            index += 1
-            if (!(index < length && source[index].code in 48..57)) {
-                throw IllegalArgumentException("小数格式不完整（小数点后必须有数字）")
-            }
-            while (index < length && source[index].code in 48..57) index += 1
-        }
-        if (index < length && (source[index] == 'e' || source[index] == 'E')) {
-            index += 1
-            if (index < length && (source[index] == '+' || source[index] == '-')) {
-                index += 1
-            }
-            if (!(index < length && source[index].code in 48..57)) {
-                throw IllegalArgumentException("科学计数法指数部分不完整")
-            }
-            while (index < length && source[index].code in 48..57) index += 1
-        }
-        val text = source.substring(start, index)
-        if (!COORD_NUMBER_PATTERN.matches(text)) {
-            throw IllegalArgumentException("非法数字 \"$text\"")
-        }
-        val value = text.toDoubleOrNull()
-        if (value == null || !value.isFinite()) {
-            throw IllegalArgumentException("数字不是有限值 \"$text\"")
-        }
-    }
-
-    private fun parseVariable() {
-        val start = index
-        index += 1
-        while (index < length && isIdentifierPart(source[index].code)) index += 1
-        val name = source.substring(start, index)
-        if (name !in ALLOWED_COORD_EXPRESSION_VARS) {
-            throw IllegalArgumentException("不支持的变量或标识符 \"$name\"")
-        }
-    }
-
-    private fun skipWhitespace() {
-        while (index < length && isAsciiWhitespace(source[index].code)) index += 1
-    }
-
-    private fun peekChar(): Char? {
-        skipWhitespace()
-        return if (index < length) source[index] else null
-    }
-
-    private fun isAsciiWhitespace(code: Int): Boolean =
-        code == 32 || code == 9 || code == 10 || code == 13 || code == 12 || code == 11
-
-    private fun isIdentifierStart(code: Int): Boolean =
-        code in 65..90 || code in 97..122 || code == 95
-
-    private fun isIdentifierPart(code: Int): Boolean =
-        isIdentifierStart(code) || code in 48..57
-}

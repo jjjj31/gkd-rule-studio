@@ -19,7 +19,7 @@ import com.gkdrulebuilder.android.domain.flow.startOfflineCandidateTest
 import com.gkdrulebuilder.android.domain.flow.summarizeTestSubscription
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
 import com.gkdrulebuilder.android.domain.rules.AppRuleGroupDraft
-import com.gkdrulebuilder.android.domain.rules.GkdCoordValue
+import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
 import com.gkdrulebuilder.android.domain.rules.GkdPosition
 import com.gkdrulebuilder.android.domain.rules.GkdSwipeArg
 import com.gkdrulebuilder.android.domain.rules.RuleDraft

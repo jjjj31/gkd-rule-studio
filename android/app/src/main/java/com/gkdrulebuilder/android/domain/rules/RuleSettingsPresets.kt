@@ -1,6 +1,7 @@
 package com.gkdrulebuilder.android.domain.rules
 
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
+import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
 import java.util.Locale
 
 val RULE_ACTION_NAMES: Map<String, String> = linkedMapOf(

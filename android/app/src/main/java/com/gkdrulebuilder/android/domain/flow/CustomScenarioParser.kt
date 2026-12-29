@@ -1,12 +1,9 @@
 package com.gkdrulebuilder.android.domain.flow
 
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
-import com.gkdrulebuilder.android.domain.rules.GkdCoordValue as RuleCoordValue
-import com.gkdrulebuilder.android.domain.rules.GkdPosition as RulePosition
 import com.gkdrulebuilder.android.domain.rules.RuleSettings
 import com.gkdrulebuilder.android.domain.rules.SwipeDraftConfig as RuleSwipeDraft
 import com.gkdrulebuilder.android.domain.rules.isDynamicActivityId
-import com.gkdrulebuilder.android.domain.rules.toJsonObject
 import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue as SwipeCoordValue
 import com.gkdrulebuilder.android.domain.swipe.GkdPosition as SwipePosition
 import com.gkdrulebuilder.android.domain.swipe.SwipeCoordinateAnchor
@@ -371,24 +368,10 @@ private fun normalizeSwipeDraftFromPayload(value: JsonElement?): RuleSwipeDraft?
     return RuleSwipeDraft(
         anchor = anchor.wire,
         direction = SwipeDirectionPreset.CUSTOM.wire,
-        start = swipeArg.start.toRulePosition(),
-        end = resolvedEnd.toRulePosition(),
+        start = swipeArg.start,
+        end = resolvedEnd,
         duration = swipeArg.duration,
     )
-}
-
-private fun SwipePosition.toRulePosition(): RulePosition = RulePosition(
-    left = left?.toRuleCoord(),
-    top = top?.toRuleCoord(),
-    right = right?.toRuleCoord(),
-    bottom = bottom?.toRuleCoord(),
-    x = x?.toRuleCoord(),
-    y = y?.toRuleCoord(),
-)
-
-private fun SwipeCoordValue.toRuleCoord(): RuleCoordValue = when (this) {
-    is SwipeCoordValue.Text -> RuleCoordValue.Text(value)
-    is SwipeCoordValue.Number -> RuleCoordValue.Number(value)
 }
 
 private class Json5Parser(private val source: String) {

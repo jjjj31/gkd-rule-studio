@@ -1,0 +1,244 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "strictResults": [
+      {
+        "id": "valid-click-center-outside-node",
+        "valid": true,
+        "issues": [],
+        "hardErrors": []
+      },
+      {
+        "id": "valid-long-click-center-position",
+        "valid": true,
+        "issues": [],
+        "hardErrors": []
+      },
+      {
+        "id": "valid-omitted-action-position",
+        "valid": true,
+        "issues": [],
+        "hardErrors": []
+      },
+      {
+        "id": "reject-group-level-action-position-swipe-arg",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].action",
+            "code": "value",
+            "message": "GKD v1.13.2 仅支持规则级 action，规则组级会被静默丢弃，请移至 rules[i]"
+          },
+          {
+            "path": "app.groups[0].position",
+            "code": "value",
+            "message": "GKD v1.13.2 仅支持规则级 position，规则组级会被静默丢弃，请移至 rules[i]"
+          },
+          {
+            "path": "app.groups[0].swipeArg",
+            "code": "value",
+            "message": "GKD v1.13.2 仅支持规则级 swipeArg，规则组级会被静默丢弃，请移至 rules[i]"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].action: GKD v1.13.2 仅支持规则级 action，规则组级会被静默丢弃，请移至 rules[i]",
+          "app.groups[0].position: GKD v1.13.2 仅支持规则级 position，规则组级会被静默丢弃，请移至 rules[i]",
+          "app.groups[0].swipeArg: GKD v1.13.2 仅支持规则级 swipeArg，规则组级会被静默丢弃，请移至 rules[i]"
+        ]
+      },
+      {
+        "id": "reject-action-click-with-position",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].action",
+            "code": "value",
+            "message": "action: \"click\" 在目标节点可点击时会静默忽略 position，请改用 \"clickCenter\" 或省略 action"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].rules[0].action: action: \"click\" 在目标节点可点击时会静默忽略 position，请改用 \"clickCenter\" 或省略 action",
+          "action \"click\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position"
+        ]
+      },
+      {
+        "id": "reject-action-click-node-with-position",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].action",
+            "code": "value",
+            "message": "action: \"clickNode\" 不会使用 position（会静默忽略），携带 position 时仅允许 \"clickCenter\"、\"longClickCenter\" 或省略 action"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].rules[0].action: action: \"clickNode\" 不会使用 position（会静默忽略），携带 position 时仅允许 \"clickCenter\"、\"longClickCenter\" 或省略 action",
+          "action \"clickNode\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position"
+        ]
+      },
+      {
+        "id": "reject-action-long-click-with-position",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].action",
+            "code": "value",
+            "message": "action: \"longClick\" 在目标节点可点击时会静默忽略 position，请改用 \"longClickCenter\" 或省略 action"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].rules[0].action: action: \"longClick\" 在目标节点可点击时会静默忽略 position，请改用 \"longClickCenter\" 或省略 action",
+          "action \"longClick\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position"
+        ]
+      },
+      {
+        "id": "reject-action-long-click-node-with-position",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].action",
+            "code": "value",
+            "message": "action: \"longClickNode\" 不会使用 position（会静默忽略），携带 position 时仅允许 \"clickCenter\"、\"longClickCenter\" 或省略 action"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].rules[0].action: action: \"longClickNode\" 不会使用 position（会静默忽略），携带 position 时仅允许 \"clickCenter\"、\"longClickCenter\" 或省略 action",
+          "action \"longClickNode\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position"
+        ]
+      },
+      {
+        "id": "reject-action-back-with-position",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].action",
+            "code": "value",
+            "message": "action: \"back\" 不会使用 position（会静默忽略），携带 position 时仅允许 \"clickCenter\"、\"longClickCenter\" 或省略 action"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].rules[0].action: action: \"back\" 不会使用 position（会静默忽略），携带 position 时仅允许 \"clickCenter\"、\"longClickCenter\" 或省略 action",
+          "action \"back\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position"
+        ]
+      },
+      {
+        "id": "reject-action-none-with-position",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].action",
+            "code": "value",
+            "message": "action: \"none\" 不会使用 position（会静默忽略），携带 position 时仅允许 \"clickCenter\"、\"longClickCenter\" 或省略 action"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].rules[0].action: action: \"none\" 不会使用 position（会静默忽略），携带 position 时仅允许 \"clickCenter\"、\"longClickCenter\" 或省略 action",
+          "action \"none\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position"
+        ]
+      },
+      {
+        "id": "reject-action-swipe-with-position",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].position",
+            "code": "value",
+            "message": "滑动规则不能同时携带 position 坐标"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].rules[0].position: 滑动规则不能同时携带 position 坐标",
+          "action \"swipe\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position",
+          "点击偏移规则不能同时携带 swipeArg 滑动轨迹"
+        ]
+      },
+      {
+        "id": "reject-position-with-swipe-arg-coexistence",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].action",
+            "code": "value",
+            "message": "规则携带 swipeArg 时必须显式声明 action: \"swipe\""
+          },
+          {
+            "path": "app.groups[0].rules[0].position",
+            "code": "value",
+            "message": "规则不能同时携带 position 和 swipeArg"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].rules[0].action: 规则携带 swipeArg 时必须显式声明 action: \"swipe\"",
+          "app.groups[0].rules[0].position: 规则不能同时携带 position 和 swipeArg",
+          "点击偏移规则不能同时携带 swipeArg 滑动轨迹"
+        ]
+      },
+      {
+        "id": "reject-null-coord-key-in-position",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].position.left",
+            "code": "value",
+            "message": "坐标键不能显式为 null，未使用的键必须省略"
+          }
+        ],
+        "hardErrors": [
+          "app.groups[0].rules[0].position.left: 坐标键不能显式为 null，未使用的键必须省略"
+        ]
+      },
+      {
+        "id": "hard-error-out-of-screen-bounds",
+        "valid": true,
+        "issues": [],
+        "hardErrors": [
+          "点击偏移落点越界：(1340, 604) 超出屏幕 [0,1080] × [0,2400]"
+        ]
+      },
+      {
+        "id": "hard-error-div-by-zero-in-position",
+        "valid": true,
+        "issues": [],
+        "hardErrors": [
+          "点击偏移坐标求值失败：left：除数不能为 0"
+        ]
+      }
+    ],
+    "nonStrictResults": [
+      {
+        "id": "legacy-group-level-position-warns-but-valid",
+        "valid": true,
+        "issues": [],
+        "warnings": [
+          {
+            "path": "app.groups[0].action",
+            "code": "value",
+            "message": "GKD v1.13.2 仅支持规则级 action，规则组级会被静默丢弃，建议迁移至 rules[i]"
+          },
+          {
+            "path": "app.groups[0].position",
+            "code": "value",
+            "message": "GKD v1.13.2 仅支持规则级 position，规则组级会被静默丢弃，建议迁移至 rules[i]"
+          }
+        ]
+      },
+      {
+        "id": "legacy-null-coord-key-still-rejected",
+        "valid": false,
+        "issues": [
+          {
+            "path": "app.groups[0].rules[0].position.left",
+            "code": "value",
+            "message": "坐标键不能显式为 null，未使用的键必须省略"
+          },
+          {
+            "path": "app.groups[0].rules[0].position",
+            "code": "missing",
+            "message": "缺少水平坐标（left/right/x 至少填一个）"
+          }
+        ],
+        "warnings": []
+      }
+    ]
+  }
+}

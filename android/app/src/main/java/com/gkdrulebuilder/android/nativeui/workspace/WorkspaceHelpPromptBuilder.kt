@@ -18,9 +18,9 @@ import com.gkdrulebuilder.android.domain.core.findSafeClickableAncestorWithDiagn
 import com.gkdrulebuilder.android.domain.core.getUnsafeClickableTargetReason
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
 import com.gkdrulebuilder.android.domain.rules.AppRuleGroupDraft
-import com.gkdrulebuilder.android.domain.rules.GkdCoordValue as RuleCoordValue
-import com.gkdrulebuilder.android.domain.rules.GkdPosition as RulePosition
-import com.gkdrulebuilder.android.domain.rules.GkdSwipeArg as RuleSwipeArg
+import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
+import com.gkdrulebuilder.android.domain.rules.GkdPosition
+import com.gkdrulebuilder.android.domain.rules.GkdSwipeArg
 import com.gkdrulebuilder.android.domain.rules.RiskWords
 import com.gkdrulebuilder.android.domain.rules.RULE_SETTINGS_PRESETS
 import com.gkdrulebuilder.android.domain.rules.RuleDraft
@@ -30,9 +30,6 @@ import com.gkdrulebuilder.android.domain.rules.isDynamicActivityId
 import com.gkdrulebuilder.android.domain.rules.isDynamicCountdownText
 import com.gkdrulebuilder.android.domain.rules.isSkipLikeText
 import com.gkdrulebuilder.android.domain.rules.toJsonObject
-import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue as SwipeCoordValue
-import com.gkdrulebuilder.android.domain.swipe.GkdPosition as SwipePosition
-import com.gkdrulebuilder.android.domain.swipe.GkdSwipeArg as SwipeArg
 import com.gkdrulebuilder.android.domain.swipe.SwipeCoordinateAnchor
 import com.gkdrulebuilder.android.domain.swipe.SwipeScreenSize
 import com.gkdrulebuilder.android.domain.swipe.collectAppDraftSwipeHardErrors
@@ -1776,7 +1773,7 @@ private fun isSwipeRule(group: AppRuleGroupDraft, rule: RuleDraft): Boolean =
         group.swipeArg != null ||
         rule.swipeArg != null
 
-private fun validateRuleSwipeArgStatics(swipeArg: RuleSwipeArg): List<String> {
+private fun validateRuleSwipeArgStatics(swipeArg: GkdSwipeArg): List<String> {
     val errors = mutableListOf<String>()
     if (swipeArg.duration <= 0) {
         errors += "swipeArg.duration 必须是正整数毫秒"
@@ -1785,8 +1782,8 @@ private fun validateRuleSwipeArgStatics(swipeArg: RuleSwipeArg): List<String> {
     for (position in positions) {
         for ((key, value) in position.entries()) {
             val raw = when (value) {
-                is RuleCoordValue.Text -> value.value
-                is RuleCoordValue.Number -> value.value.toString()
+                is GkdCoordValue.Text -> value.value
+                is GkdCoordValue.Number -> value.value.toString()
             }
             if (raw.contains("^") || raw.contains("**")) {
                 errors += "swipeArg.$key 禁止使用幂运算 ^ 或 **"
@@ -1929,39 +1926,30 @@ private fun formatOneDecimal(value: Double): String =
 private fun formatTwoDecimals(value: Double): String =
     java.util.Locale.US.let { locale -> String.format(locale, "%.2f", value) }
 
-private fun ruleSwipeArgToJsonText(swipeArg: RuleSwipeArg): String = buildJsonObject {
+private fun ruleSwipeArgToJsonText(swipeArg: GkdSwipeArg): String = buildJsonObject {
     put("start", rulePositionToJson(swipeArg.start))
     swipeArg.end?.let { put("end", rulePositionToJson(it)) }
     put("duration", swipeArg.duration)
 }.toString()
 
-private fun rulePositionToJson(position: RulePosition): kotlinx.serialization.json.JsonObject =
+private fun rulePositionToJson(position: GkdPosition): kotlinx.serialization.json.JsonObject =
     buildJsonObject {
         position.entries().forEach { (key, value) ->
             put(
                 key,
                 when (value) {
-                    is RuleCoordValue.Text -> JsonPrimitive(value.value)
-                    is RuleCoordValue.Number -> JsonPrimitive(value.value)
+                    is GkdCoordValue.Text -> JsonPrimitive(value.value)
+                    is GkdCoordValue.Number -> JsonPrimitive(value.value)
                 },
             )
         }
     }
 
-private fun rulePositionToJsonText(position: RulePosition): String =
+private fun rulePositionToJsonText(position: GkdPosition): String =
     rulePositionToJson(position).toString()
 
-private fun swipePositionToJsonText(position: SwipePosition): String = buildJsonObject {
-    position.entries().forEach { (key, value) ->
-        put(
-            key,
-            when (value) {
-                is SwipeCoordValue.Text -> JsonPrimitive(value.value)
-                is SwipeCoordValue.Number -> JsonPrimitive(value.value)
-            },
-        )
-    }
-}.toString()
+private fun swipePositionToJsonText(position: GkdPosition): String =
+    rulePositionToJson(position).toString()
 
 private fun StringOrList?.asList(): List<String> = when (this) {
     null -> emptyList()
@@ -1970,10 +1958,10 @@ private fun StringOrList?.asList(): List<String> = when (this) {
 }
 
 @Suppress("unused")
-private fun SwipePosition.toDebugText(): String = entries().joinToString(", ") { (key, value) ->
+private fun GkdPosition.toDebugText(): String = entries().joinToString(", ") { (key, value) ->
     val raw = when (value) {
-        is SwipeCoordValue.Text -> value.value
-        is SwipeCoordValue.Number -> value.value.toString()
+        is GkdCoordValue.Text -> value.value
+        is GkdCoordValue.Number -> value.value.toString()
     }
     "$key=$raw"
 }

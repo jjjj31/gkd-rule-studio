@@ -1190,7 +1190,7 @@ class SwipeContractsTest {
         )
         assertTrue(hasIssue(positionConflict, "app.groups[0].rules[0].position", "value"))
 
-        val inheritedConflict = validateSwipeAppDraftStrict(
+        val groupActionConflict = validateSwipeAppDraftStrict(
             appWithRule(
                 buildJsonObject {
                     put("swipeArg", validSwipeArg)
@@ -1205,7 +1205,9 @@ class SwipeContractsTest {
                 buildJsonObject { put("action", "swipe") },
             ),
         )
-        assertTrue(hasIssue(inheritedConflict, "app.groups[0].rules[0].position", "value"))
+        assertTrue(hasIssue(groupActionConflict, "app.groups[0].action", "value"))
+        assertTrue(hasIssue(groupActionConflict, "app.groups[0].rules[0].action", "value"))
+        assertTrue(hasIssue(groupActionConflict, "app.groups[0].rules[0].position", "value"))
 
         val implicitSwipe = validateSwipeAppDraftStrict(
             appWithRule(buildJsonObject { put("swipeArg", validSwipeArg) }),

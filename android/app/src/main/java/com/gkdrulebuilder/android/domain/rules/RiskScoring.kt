@@ -3,6 +3,7 @@ package com.gkdrulebuilder.android.domain.rules
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
 import com.gkdrulebuilder.android.domain.core.nodeArea
+import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
 
 private val AD_LIKE_WORD_PATTERN = Regex("""\bad\b""")
 private val SKIP_DIGIT_PREFIX_PATTERN = Regex(

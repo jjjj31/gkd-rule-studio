@@ -11,8 +11,6 @@ import com.gkdrulebuilder.android.domain.flow.stringifyFlowRuleDraft
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
 import com.gkdrulebuilder.android.domain.rules.DEFAULT_RULE_SETTINGS
 import com.gkdrulebuilder.android.domain.rules.DEFAULT_SWIPE_PRESET_ID
-import com.gkdrulebuilder.android.domain.rules.GkdCoordValue as RuleCoordValue
-import com.gkdrulebuilder.android.domain.rules.GkdPosition as RulePosition
 import com.gkdrulebuilder.android.domain.rules.RuleSettings
 import com.gkdrulebuilder.android.domain.rules.RuleSettingsPreset
 import com.gkdrulebuilder.android.domain.rules.SelectorCandidate
@@ -323,46 +321,18 @@ fun switchActionModeSettings(
 fun toRuleSwipeDraft(draft: SwipeDraftConfig): RuleSwipeDraftConfig = RuleSwipeDraftConfig(
     anchor = draft.anchor.wire,
     direction = draft.direction.wire,
-    start = toRulePosition(draft.start),
-    end = toRulePosition(draft.end),
+    start = draft.start,
+    end = draft.end,
     duration = parseSwipeDraftDuration(draft) ?: 0L,
 )
 
 fun ruleSwipeDraftToDomain(draft: RuleSwipeDraftConfig): SwipeDraftConfig = SwipeDraftConfig(
     anchor = SwipeCoordinateAnchor.fromWire(draft.anchor) ?: SwipeCoordinateAnchor.SCREEN,
     direction = SwipeDirectionPreset.fromWire(draft.direction) ?: SwipeDirectionPreset.CUSTOM,
-    start = toSwipePosition(draft.start),
-    end = toSwipePosition(draft.end),
+    start = draft.start,
+    end = draft.end,
     duration = SwipeCoordValue.Number(draft.duration.toDouble()),
 )
-
-private fun toRulePosition(position: SwipePosition): RulePosition = RulePosition(
-    left = position.left?.let(::toRuleCoord),
-    top = position.top?.let(::toRuleCoord),
-    right = position.right?.let(::toRuleCoord),
-    bottom = position.bottom?.let(::toRuleCoord),
-    x = position.x?.let(::toRuleCoord),
-    y = position.y?.let(::toRuleCoord),
-)
-
-private fun toRuleCoord(value: SwipeCoordValue): RuleCoordValue = when (value) {
-    is SwipeCoordValue.Number -> RuleCoordValue.Number(value.value)
-    is SwipeCoordValue.Text -> RuleCoordValue.Text(value.value)
-}
-
-private fun toSwipePosition(position: RulePosition): SwipePosition = SwipePosition(
-    left = position.left?.let(::toSwipeCoord),
-    top = position.top?.let(::toSwipeCoord),
-    right = position.right?.let(::toSwipeCoord),
-    bottom = position.bottom?.let(::toSwipeCoord),
-    x = position.x?.let(::toSwipeCoord),
-    y = position.y?.let(::toSwipeCoord),
-)
-
-private fun toSwipeCoord(value: RuleCoordValue): SwipeCoordValue = when (value) {
-    is RuleCoordValue.Number -> SwipeCoordValue.Number(value.value)
-    is RuleCoordValue.Text -> SwipeCoordValue.Text(value.value)
-}
 
 data class SwipeAxisKeys(
     val horizontalKey: String,

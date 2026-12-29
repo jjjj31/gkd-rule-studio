@@ -477,4 +477,118 @@ describe("swipe rule non-strict (external subscription) validation", () => {
     expect(validation.valid).toBe(false);
     expect(hasIssue(validation, "app.groups[0].rules[0].swipeArg.start", "missing")).toBe(true);
   });
+
+  it("records compatibility warnings for legacy group-level action/position/swipeArg in non-strict mode", () => {
+    const validation = looseValidate(
+      buildApp(
+        {
+          action: "clickCenter",
+          position: { right: "-width * 0.0557", top: "-height * 0.0569" },
+          swipeArg: validSwipeArg,
+        },
+        [{ key: 0, matches: ['[vid="skip"]'] }],
+      ),
+    );
+    expect(validation.valid).toBe(true);
+    expect(validation.warnings.map((item) => item.path)).toEqual([
+      "app.groups[0].action",
+      "app.groups[0].position",
+      "app.groups[0].swipeArg",
+    ]);
+    expect(validation.warnings.every((item) => item.message.includes("v1.13.2"))).toBe(true);
+  });
+});
+
+const validClickPosition = {
+  right: "-width * 0.0557",
+  top: "-height * 0.0569",
+};
+
+describe("click position & group-level strict validation (ADR-0007)", () => {
+  it("rejects group-level action, position, and swipeArg in strict mode", () => {
+    const validation = strictValidate(
+      buildApp(
+        {
+          action: "clickCenter",
+          position: validClickPosition,
+          swipeArg: validSwipeArg,
+        },
+        [{ key: 0, matches: ['[vid="skip"]'] }],
+      ),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].action", "value")).toBe(true);
+    expect(hasIssue(validation, "app.groups[0].position", "value")).toBe(true);
+    expect(hasIssue(validation, "app.groups[0].swipeArg", "value")).toBe(true);
+    expect(formatGkdRuleValidationIssues(validation)).toContain("静默丢弃");
+  });
+
+  it("does not treat group-level action: swipe as inherited by child rules in strict mode", () => {
+    const validation = strictValidate(
+      buildApp(
+        { action: "swipe" },
+        [{ key: 0, matches: ['[vid="skip"]'], swipeArg: validSwipeArg }],
+      ),
+    );
+    expect(validation.valid).toBe(false);
+    expect(hasIssue(validation, "app.groups[0].action", "value")).toBe(true);
+    expect(hasIssue(validation, "app.groups[0].rules[0].action", "value")).toBe(true);
+  });
+
+  it("accepts rule-level position with clickCenter, longClickCenter, or omitted action", () => {
+    for (const action of ["clickCenter", "longClickCenter", undefined]) {
+      const rule: Record<string, unknown> = {
+        key: 0,
+        matches: ['[text="口令已复制"][visibleToUser=true]'],
+        position: validClickPosition,
+      };
+      if (action !== undefined) rule.action = action;
+      const validation = strictValidate(buildApp({}, [rule]));
+      expect(validation.valid).toBe(true);
+      expect(validation.issues).toEqual([]);
+    }
+  });
+
+  it("rejects rule-level position paired with incompatible actions in strict mode", () => {
+    for (const action of ["click", "clickNode", "longClick", "longClickNode", "back", "none"]) {
+      const validation = strictValidate(
+        buildApp({}, [{
+          key: 0,
+          matches: ['[text="口令已复制"][visibleToUser=true]'],
+          action,
+          position: validClickPosition,
+        }]),
+      );
+      expect(validation.valid).toBe(false);
+      expect(hasIssue(validation, "app.groups[0].rules[0].action", "value")).toBe(true);
+    }
+
+    const swipeWithPosition = strictValidate(
+      buildApp({}, [{
+        key: 0,
+        matches: ['[text="口令已复制"][visibleToUser=true]'],
+        action: "swipe",
+        swipeArg: validSwipeArg,
+        position: validClickPosition,
+      }]),
+    );
+    expect(swipeWithPosition.valid).toBe(false);
+    expect(hasIssue(swipeWithPosition, "app.groups[0].rules[0].position", "value")).toBe(true);
+  });
+
+  it("rejects position coexisting with swipeArg even when action is clickCenter or omitted", () => {
+    for (const action of ["clickCenter", undefined]) {
+      const rule: Record<string, unknown> = {
+        key: 0,
+        matches: ['[text="口令已复制"][visibleToUser=true]'],
+        position: validClickPosition,
+        swipeArg: validSwipeArg,
+      };
+      if (action !== undefined) rule.action = action;
+      const validation = strictValidate(buildApp({}, [rule]));
+      expect(validation.valid).toBe(false);
+      expect(hasIssue(validation, "app.groups[0].rules[0].position", "value")).toBe(true);
+      expect(hasIssue(validation, "app.groups[0].rules[0].action", "value")).toBe(true);
+    }
+  });
 });

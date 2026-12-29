@@ -19,9 +19,10 @@ contracts/
     05-swipe-and-guardrails/     # 滑动预设、9 变量表达式、草稿校验、护栏与硬错误
     06-flow-and-export/          # 多步流程装配、快照 Markdown 导出、自定义场景解析与合并
     07-ai-parse-and-verify/      # 离线 AI 回复解析、静态校验/修复/重排、思考档位与端侧 Few-Shot 检索
+    08-click-position/           # 点击偏移智能跨分辨率公式、换锚点/切基准锁落点、护栏与严格校验纠偏
 ```
 
-至此 7 组黄金夹具（Stage 0–Stage 6）全部建齐。
+至此 8 组黄金夹具（含点击偏移契约）全部建齐。
 
 每组夹具由成对文件组成，文件名使用同一前缀：
 
@@ -94,6 +95,14 @@ contracts/
 - `ai-thinking-and-fewshot`：
   - `thinkingModels[]`（`id` + `model`）、`thinkingLevels[]` 与 `maxTokensFieldCases[]`（`id` + `model` + `maxTokensField`）：输出每个模型的 `family`（`detectAiThinkingFamily`）及每个档位的 `thinkingParams`（`buildAiThinkingParams`），并输出 `resolveAiMaxTokensField` 对 `auto` / 显式字段的解析结果（用 `normalizeAiConfig` 构造配置）。输入档位 `default` 对应领域枚举 `none`（跟随服务端默认、不发送思考字段），输出保留输入档位名以便跨端比对；覆盖 OpenAI `o3`/`gpt-5`、Claude、Gemini、DeepSeek、Qwen、GLM 与未知模型。
   - 脱敏 `snapshot` + 选点 `point` + `fewShotTopK`：输出 `fewShot.pickedNodeId`、`fewShot.query`（`buildQueryFromSnapshot` 的 `targetPath`、`features`、升序 `anchorIds`）以及 `fewShot.hits[]`（`retrieveOnDeviceFewShot` 的 Top-K 记录 `recordId`、`selector`、`kind` 与 6 位小数 `score`）。
+
+### 08-click-position
+
+本组验证 ADR-0007 点击偏移分层模型、确定性智能跨分辨率坐标公式、护栏分级与 GKD `v1.13.2` 严格校验纠偏：
+
+- `adaptive-coordinates`（`operation: "click-position-adaptive"`）：覆盖 `formatPositionRatio`（最多 4 位小数去尾零、`-0` 归一、不做中心吸附）、`pixelToAdaptivePosition`（脱敏 Issue #17 快手弹窗卡片右上角微外偏移、全屏拉伸容器贴顶/贴底 `width * k`、卡片中段 `height * k`、高宽比 `>= 1.4` 外沿负值、按屏幕比例以及零宽/零高除零字段级拦截）、`detectPositionAnchor`（`node` / `screen` / `custom`）、`switchPositionDraftAnchor`（`node ↔ screen` 锁落点、`random = 0.5`、`fallbackPixel`）、`reanchorPositionDraft`（全屏容器换弹窗卡片锁落点不跳变、退化锚点保留原草稿）与 `resolvePositionDraft`（清理 `undefined`/`null` 键与逐字段报错）。
+- `position-guardrails`（`operation: "click-position-guardrails"`）：覆盖 `evaluatePositionGuardrails`（合法节点外偏移通过、屏幕越界/除零/`action` 冲突/`swipeArg` 共存硬阻断、以及全部 9 个软警示码：裸大容器锚点、`|k| > 1.5` 外推、全屏/屏幕比例漂移、写死绝对像素、缺范围/缺 `visibleToUser`/低 `actionCd`、左右 6%/顶底 5% 手势区、落点命中危险 CTA 与广告热区控件）与 `formatPositionSummary`（`按节点 · 右外 5.6%, 上外 5.7%`、`按屏幕 · 89.8%, 27.4%`、`自定义表达式`）。
+- `strict-validation-and-hard-errors`（`operation: "click-position-validation"`）：覆盖严格校验拒绝规则组级 `action`/`position`/`swipeArg`、放行 `clickCenter`/`longClickCenter`/省略 `action` 搭配 `position`、拦截 `click`/`clickNode`/`longClick`/`longClickNode`/`back`/`none`/`swipe` 搭配 `position` 及 `position + swipeArg` 共存、非 `strict` 兼容保留并记录 `warnings`、以及 `collectAppDraftPositionHardErrors` 统一硬门禁（校验错误 + 组级 `position` + 运行期除零 + 屏幕越界）。
 
 ## 更新算法时的操作顺序
 

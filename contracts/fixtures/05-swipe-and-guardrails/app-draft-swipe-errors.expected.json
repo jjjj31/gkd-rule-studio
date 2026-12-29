@@ -27,13 +27,25 @@
         "valid": false,
         "issues": [
           {
+            "path": "app.groups[0].action",
+            "code": "value",
+            "message": "GKD v1.13.2 仅支持规则级 action，规则组级会被静默丢弃，请移至 rules[i]"
+          },
+          {
+            "path": "app.groups[0].rules[0].action",
+            "code": "value",
+            "message": "规则携带 swipeArg 时必须显式声明 action: \"swipe\""
+          },
+          {
             "path": "app.groups[0].rules[0].position",
             "code": "value",
-            "message": "滑动规则不能同时携带 position 坐标"
+            "message": "规则不能同时携带 position 和 swipeArg"
           }
         ],
         "hardErrors": [
-          "app.groups[0].rules[0].position: 滑动规则不能同时携带 position 坐标"
+          "app.groups[0].action: GKD v1.13.2 仅支持规则级 action，规则组级会被静默丢弃，请移至 rules[i]",
+          "app.groups[0].rules[0].action: 规则携带 swipeArg 时必须显式声明 action: \"swipe\"",
+          "app.groups[0].rules[0].position: 规则不能同时携带 position 和 swipeArg"
         ]
       },
       {

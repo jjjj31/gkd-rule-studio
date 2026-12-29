@@ -460,15 +460,15 @@ export function collectAppDraftSwipeHardErrors(
   if (snapshot) {
     for (const group of app.groups) {
       for (const rule of group.rules) {
-        const effAction = rule.action ?? group.action;
-        const effSwipeArg = rule.swipeArg ?? group.swipeArg;
-        if (effAction !== "swipe" && effSwipeArg === undefined) continue;
-        if (!effSwipeArg) {
+        const ruleAction = rule.action;
+        const ruleSwipeArg = rule.swipeArg;
+        if (ruleAction !== "swipe" && ruleSwipeArg === undefined) continue;
+        if (!ruleSwipeArg) {
           pushUnique("滑动规则缺少 swipeArg");
           continue;
         }
         const report = evaluateSwipeGuardrails({
-          swipeArg: effSwipeArg,
+          swipeArg: ruleSwipeArg,
           snapshot,
           triggerNode: triggerNode ?? null,
           rule,

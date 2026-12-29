@@ -3,6 +3,11 @@ package com.gkdrulebuilder.android.domain.rules
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 enum class SelectorAttr(val wire: String) {
     ID("id"),
@@ -109,35 +114,55 @@ sealed class StringOrList {
     }
 }
 
-sealed class GkdCoordValue {
-    data class Text(val value: String) : GkdCoordValue()
+typealias GkdCoordValue = com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
+typealias GkdPosition = com.gkdrulebuilder.android.domain.swipe.GkdPosition
+typealias GkdSwipeArg = com.gkdrulebuilder.android.domain.swipe.GkdSwipeArg
 
-    data class Number(val value: Double) : GkdCoordValue()
-}
+enum class ClickPositionAnchor(val wire: String) {
+    NODE("node"),
+    SCREEN("screen"),
+    CUSTOM("custom"),
+    ;
 
-data class GkdPosition(
-    val left: GkdCoordValue? = null,
-    val top: GkdCoordValue? = null,
-    val right: GkdCoordValue? = null,
-    val bottom: GkdCoordValue? = null,
-    val x: GkdCoordValue? = null,
-    val y: GkdCoordValue? = null,
-) {
-    fun entries(): List<Pair<String, GkdCoordValue>> = buildList {
-        left?.let { add("left" to it) }
-        top?.let { add("top" to it) }
-        right?.let { add("right" to it) }
-        bottom?.let { add("bottom" to it) }
-        x?.let { add("x" to it) }
-        y?.let { add("y" to it) }
+    companion object {
+        fun fromWire(value: String): ClickPositionAnchor? =
+            entries.firstOrNull { it.wire == value }
     }
 }
 
-data class GkdSwipeArg(
-    val start: GkdPosition,
-    val end: GkdPosition? = null,
-    val duration: Long,
-)
+data class ClickPositionDraftConfig(
+    val enabled: Boolean = false,
+    val anchor: ClickPositionAnchor = ClickPositionAnchor.NODE,
+    val position: GkdPosition = GkdPosition(),
+) {
+    fun toJsonObject(): JsonObject = buildJsonObject {
+        put("enabled", enabled)
+        put("anchor", anchor.wire)
+        put("position", position.toJsonObject())
+    }
+
+    companion object {
+        fun fromJsonObject(json: JsonObject): ClickPositionDraftConfig? {
+            val enabledPrimitive = json["enabled"] as? JsonPrimitive ?: return null
+            if (enabledPrimitive is JsonNull || enabledPrimitive.isString) return null
+            val enabled = when (enabledPrimitive.content) {
+                "true" -> true
+                "false" -> false
+                else -> return null
+            }
+            val anchorPrimitive = json["anchor"] as? JsonPrimitive ?: return null
+            if (anchorPrimitive is JsonNull || !anchorPrimitive.isString) return null
+            val anchor = ClickPositionAnchor.fromWire(anchorPrimitive.content) ?: return null
+            val position = (json["position"] as? JsonObject)?.let(GkdPosition::fromJsonObject)
+                ?: GkdPosition()
+            return ClickPositionDraftConfig(
+                enabled = enabled,
+                anchor = anchor,
+                position = position,
+            )
+        }
+    }
+}
 
 data class SwipeDraftConfig(
     val anchor: String,
@@ -159,6 +184,7 @@ data class RuleSettings(
     val forcedTime: Int? = null,
     val matchRoot: Boolean? = null,
     val swipeDraft: SwipeDraftConfig? = null,
+    val positionDraft: ClickPositionDraftConfig? = null,
 )
 
 data class RuleDraft(
@@ -213,6 +239,7 @@ data class RuleActionPlan(
     val matchRoot: Boolean? = null,
     val resetMatch: String? = null,
     val swipeArg: GkdSwipeArg? = null,
+    val position: GkdPosition? = null,
     val fastQuery: Boolean? = null,
     val rankAdjustment: Int = 0,
     val riskNotes: List<String> = emptyList(),

@@ -1,0 +1,474 @@
+{
+  "schemaVersion": 1,
+  "operation": "click-position-validation",
+  "anchorNodeId": 2,
+  "snapshot": {
+    "id": 802,
+    "appId": "com.demo.modal",
+    "activityId": "com.demo.modal.TaskCenterActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.modal",
+      "name": "Demo Modal"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 1,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.view.ViewGroup",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 1,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.view.ViewGroup",
+          "visibleToUser": true,
+          "left": 140,
+          "top": 660,
+          "right": 940,
+          "bottom": 1640,
+          "width": 800,
+          "height": 980,
+          "childCount": 1,
+          "index": 0,
+          "depth": 2
+        }
+      },
+      {
+        "id": 3,
+        "pid": 2,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "限时邀1位好友立得",
+          "visibleToUser": true,
+          "left": 240,
+          "top": 760,
+          "right": 840,
+          "bottom": 840,
+          "width": 600,
+          "height": 80,
+          "childCount": 0,
+          "index": 0,
+          "depth": 3
+        }
+      }
+    ]
+  },
+  "strictCases": [
+    {
+      "id": "valid-click-center-outside-node",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "任务弹窗关闭",
+            "activityIds": "com.demo.modal.TaskCenterActivity",
+            "actionCd": 1200,
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"],
+                "action": "clickCenter",
+                "position": { "right": "-width * 0.0563", "top": "-height * 0.0571" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "valid-long-click-center-position",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "长按偏移",
+            "activityIds": "com.demo.modal.TaskCenterActivity",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"],
+                "action": "longClickCenter",
+                "position": { "left": "width * 0.5", "top": "height * 0.5" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "valid-omitted-action-position",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "省略动作偏移",
+            "activityIds": "com.demo.modal.TaskCenterActivity",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"],
+                "position": { "right": "-width * 0.0563", "top": "-height * 0.0571" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject-group-level-action-position-swipe-arg",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "错误组级字段",
+            "action": "clickCenter",
+            "position": { "right": "-width * 0.0563", "top": "-height * 0.0571" },
+            "swipeArg": {
+              "start": { "x": "screenWidth * 0.5", "y": "screenHeight * 0.72" },
+              "end": { "x": "screenWidth * 0.5", "y": "screenHeight * 0.28" },
+              "duration": 280
+            },
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject-action-click-with-position",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "click 冲突",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"],
+                "action": "click",
+                "position": { "right": "-width * 0.0563", "top": "-height * 0.0571" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject-action-click-node-with-position",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "clickNode 冲突",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"],
+                "action": "clickNode",
+                "position": { "right": "-width * 0.0563", "top": "-height * 0.0571" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject-action-long-click-with-position",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "longClick 冲突",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"],
+                "action": "longClick",
+                "position": { "right": "-width * 0.0563", "top": "-height * 0.0571" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject-action-long-click-node-with-position",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "longClickNode 冲突",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"],
+                "action": "longClickNode",
+                "position": { "right": "-width * 0.0563", "top": "-height * 0.0571" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject-action-back-with-position",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "back 冲突",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"],
+                "action": "back",
+                "position": { "right": "-width * 0.0563", "top": "-height * 0.0571" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject-action-none-with-position",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "none 冲突",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"],
+                "action": "none",
+                "position": { "right": "-width * 0.0563", "top": "-height * 0.0571" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject-action-swipe-with-position",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "swipe 冲突",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"],
+                "action": "swipe",
+                "swipeArg": {
+                  "start": { "x": "screenWidth * 0.5", "y": "screenHeight * 0.72" },
+                  "end": { "x": "screenWidth * 0.5", "y": "screenHeight * 0.28" },
+                  "duration": 280
+                },
+                "position": { "right": "-width * 0.0563", "top": "-height * 0.0571" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject-position-with-swipe-arg-coexistence",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "共存冲突",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"],
+                "action": "clickCenter",
+                "swipeArg": {
+                  "start": { "x": "screenWidth * 0.5", "y": "screenHeight * 0.72" },
+                  "end": { "x": "screenWidth * 0.5", "y": "screenHeight * 0.28" },
+                  "duration": 280
+                },
+                "position": { "right": "-width * 0.0563", "top": "-height * 0.0571" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject-null-coord-key-in-position",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "null 坐标键",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"],
+                "action": "clickCenter",
+                "position": { "left": null, "right": "-width * 0.0563", "top": "-height * 0.0571" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "hard-error-out-of-screen-bounds",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "屏幕越界",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"],
+                "action": "clickCenter",
+                "position": { "right": "-width * 0.5", "top": "-height * 0.0571" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "hard-error-div-by-zero-in-position",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "运行时除零",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"],
+                "action": "clickCenter",
+                "position": { "left": "100 / (width - width)", "top": "height * 0.5" }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "nonStrictCases": [
+    {
+      "id": "legacy-group-level-position-warns-but-valid",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "存量外部订阅组级偏移",
+            "action": "clickCenter",
+            "position": { "right": "-width * 0.0563", "top": "-height * 0.0571" },
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "legacy-null-coord-key-still-rejected",
+      "appDraft": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "存量 null 键仍拦截",
+            "rules": [
+              {
+                "key": 0,
+                "matches": ["[text=\"限时邀1位好友立得\"][visibleToUser=true]"],
+                "position": { "left": null, "top": "height * 0.5" }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

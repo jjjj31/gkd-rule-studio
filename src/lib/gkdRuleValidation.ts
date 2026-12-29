@@ -31,6 +31,8 @@ export interface GkdRuleValidationOptions {
 export interface GkdRuleValidationResult {
   valid: boolean;
   issues: GkdRuleValidationIssue[];
+  /** 非 strict 模式下记录的兼容提示（如 GKD v1.13.2 会静默丢弃的规则组级 action/position/swipeArg）。 */
+  warnings: GkdRuleValidationIssue[];
 }
 
 const APP_FIELDS = new Set(["id", "name", "groups"]);
@@ -129,8 +131,11 @@ const ACTION_NAMES = new Set([
 ]);
 
 const RESET_MATCH_VALUES = new Set(["app", "activity", "match"]);
+const POSITION_ALLOWED_ACTIONS = new Set(["clickCenter", "longClickCenter"]);
+const POSITION_SILENT_NODE_OVERRIDE_ACTIONS = new Set(["click", "longClick"]);
 const POSITION_FIELDS = new Set(["left", "top", "right", "bottom", "x", "y"]);
 const SWIPE_ARG_FIELDS = new Set(["start", "end", "duration"]);
+const GROUP_RULE_ONLY_FIELDS = ["action", "position", "swipeArg"] as const;
 const SELECTOR_FIELDS = [
   "matches",
   "anyMatches",
@@ -143,11 +148,12 @@ export function validateAppRuleDraft(
   options: GkdRuleValidationOptions = {},
 ): GkdRuleValidationResult {
   const issues: GkdRuleValidationIssue[] = [];
+  const warnings: GkdRuleValidationIssue[] = [];
   const strict = options.strict === true;
   const validateSelectors = options.validateSelectors !== false;
 
   if (!isRecord(value)) {
-    return invalid("app", "必须是对象", "type", issues);
+    return invalid("app", "必须是对象", "type", issues, warnings);
   }
 
   checkKnownFields(value, "app", APP_FIELDS, strict, issues);
@@ -156,7 +162,7 @@ export function validateAppRuleDraft(
 
   if (!Array.isArray(value.groups)) {
     issue("app.groups", "必须是数组", "type", issues);
-    return result(issues);
+    return result(issues, warnings);
   }
   if (value.groups.length === 0) {
     issue("app.groups", "至少需要一个规则组", "value", issues);
@@ -165,11 +171,11 @@ export function validateAppRuleDraft(
     validateGroup(
       group,
       `app.groups[${groupIndex}]`,
-      { strict, validateSelectors, issues },
+      { strict, validateSelectors, issues, warnings },
     );
   });
 
-  return result(issues);
+  return result(issues, warnings);
 }
 
 export function formatGkdRuleValidationIssues(
@@ -196,12 +202,7 @@ interface ValidationContext {
   strict: boolean;
   validateSelectors: boolean;
   issues: GkdRuleValidationIssue[];
-}
-
-interface GroupInheritedFields {
-  action?: string;
-  swipeArg?: unknown;
-  position?: unknown;
+  warnings: GkdRuleValidationIssue[];
 }
 
 function validateGroup(
@@ -281,9 +282,32 @@ function validateGroup(
     context.issues,
   );
 
-  checkOptionalEnum(value.action, `${path}.action`, ACTION_NAMES, context.issues);
-  checkOptionalPosition(value.position, `${path}.position`, context.issues, context.strict);
-  checkOptionalSwipeArg(value.swipeArg, `${path}.swipeArg`, context.issues, context.strict);
+  if (context.strict) {
+    for (const field of GROUP_RULE_ONLY_FIELDS) {
+      if (value[field] !== undefined && value[field] !== null) {
+        issue(
+          `${path}.${field}`,
+          `GKD v1.13.2 仅支持规则级 ${field}，规则组级会被静默丢弃，请移至 rules[i]`,
+          "value",
+          context.issues,
+        );
+      }
+    }
+  } else {
+    for (const field of GROUP_RULE_ONLY_FIELDS) {
+      if (value[field] !== undefined && value[field] !== null) {
+        issue(
+          `${path}.${field}`,
+          `GKD v1.13.2 仅支持规则级 ${field}，规则组级会被静默丢弃，建议迁移至 rules[i]`,
+          "value",
+          context.warnings,
+        );
+      }
+    }
+    checkOptionalEnum(value.action, `${path}.action`, ACTION_NAMES, context.issues);
+    checkOptionalPosition(value.position, `${path}.position`, context.issues, false);
+    checkOptionalSwipeArg(value.swipeArg, `${path}.swipeArg`, context.issues, false);
+  }
 
   if (!Array.isArray(value.rules)) {
     issue(`${path}.rules`, "必须是数组", "type", context.issues);
@@ -292,13 +316,8 @@ function validateGroup(
   if (value.rules.length === 0) {
     issue(`${path}.rules`, "至少需要一条规则", "value", context.issues);
   }
-  const groupInherited: GroupInheritedFields = {
-    action: typeof value.action === "string" ? value.action : undefined,
-    swipeArg: value.swipeArg,
-    position: value.position,
-  };
   value.rules.forEach((rule, ruleIndex) => {
-    validateRule(rule, `${path}.rules[${ruleIndex}]`, context, groupInherited);
+    validateRule(rule, `${path}.rules[${ruleIndex}]`, context);
   });
 }
 
@@ -306,7 +325,6 @@ function validateRule(
   value: unknown,
   path: string,
   context: ValidationContext,
-  groupInherited: GroupInheritedFields,
 ): void {
   if (!isRecord(value)) {
     issue(path, "必须是对象", "type", context.issues);
@@ -426,42 +444,71 @@ function validateRule(
   }
 
   if (context.strict) {
-    validateActionSwipeLinkage(value, path, groupInherited, context.issues);
+    validateActionCoordLinkage(value, path, context.issues);
   }
 }
 
 /**
- * strict 下的动作/坐标联动：滑动规则必须显式 action: "swipe" 且必带 swipeArg、不混带 position；
- * 非滑动动作携带 swipeArg 一律拦截。考虑组级继承的有效字段（{ ...group, ...rule }）。
+ * strict 下的规则级动作/坐标联动（GKD v1.13.2 无组级继承）：
+ * 1) action: "swipe" 必带 swipeArg 且不可携带 position；
+ * 2) 携带 swipeArg 必须显式 action: "swipe"，且不可与 position 共存；
+ * 3) 携带 position 时仅允许 action 为 "clickCenter"、"longClickCenter" 或省略，
+ *    拦截 click/clickNode/longClick/longClickNode/back/none/swipe 等静默失效组合。
  */
-function validateActionSwipeLinkage(
+function validateActionCoordLinkage(
   value: Record<string, unknown>,
   path: string,
-  groupInherited: GroupInheritedFields,
   issues: GkdRuleValidationIssue[],
 ): void {
-  const effectiveAction = value.action !== undefined ? value.action : groupInherited.action;
-  const effectiveSwipeArg = value.swipeArg !== undefined ? value.swipeArg : groupInherited.swipeArg;
-  const effectivePosition = value.position !== undefined ? value.position : groupInherited.position;
+  const ruleAction = typeof value.action === "string" ? value.action : undefined;
+  const hasSwipeArg = value.swipeArg !== undefined && value.swipeArg !== null;
+  const hasPosition = value.position !== undefined && value.position !== null;
 
-  const actionIsSwipe = effectiveAction === "swipe";
-  const hasSwipeArg = effectiveSwipeArg !== undefined && effectiveSwipeArg !== null;
-  const hasPosition = effectivePosition !== undefined && effectivePosition !== null;
-
-  if (actionIsSwipe) {
+  if (ruleAction === "swipe") {
     if (!hasSwipeArg) {
       issue(`${path}.swipeArg`, "滑动规则（action: swipe）必须提供 swipeArg", "missing", issues);
     }
     if (hasPosition) {
       issue(`${path}.position`, "滑动规则不能同时携带 position 坐标", "value", issues);
     }
-  } else if (hasSwipeArg) {
+    return;
+  }
+
+  if (hasSwipeArg) {
     issue(
       `${path}.action`,
       '规则携带 swipeArg 时必须显式声明 action: "swipe"',
       "value",
       issues,
     );
+    if (hasPosition) {
+      issue(`${path}.position`, "规则不能同时携带 position 和 swipeArg", "value", issues);
+    }
+    return;
+  }
+
+  if (
+    hasPosition &&
+    ruleAction !== undefined &&
+    ACTION_NAMES.has(ruleAction) &&
+    !POSITION_ALLOWED_ACTIONS.has(ruleAction)
+  ) {
+    if (POSITION_SILENT_NODE_OVERRIDE_ACTIONS.has(ruleAction)) {
+      const recommended = ruleAction === "longClick" ? "longClickCenter" : "clickCenter";
+      issue(
+        `${path}.action`,
+        `action: "${ruleAction}" 在目标节点可点击时会静默忽略 position，请改用 "${recommended}" 或省略 action`,
+        "value",
+        issues,
+      );
+    } else {
+      issue(
+        `${path}.action`,
+        `action: "${ruleAction}" 不会使用 position（会静默忽略），携带 position 时仅允许 "clickCenter"、"longClickCenter" 或省略 action`,
+        "value",
+        issues,
+      );
+    }
   }
 }
 
@@ -838,13 +885,17 @@ function invalid(
   message: string,
   code: GkdRuleValidationCode,
   issues: GkdRuleValidationIssue[],
+  warnings: GkdRuleValidationIssue[],
 ): GkdRuleValidationResult {
   issue(path, message, code, issues);
-  return result(issues);
+  return result(issues, warnings);
 }
 
-function result(issues: GkdRuleValidationIssue[]): GkdRuleValidationResult {
-  return { valid: issues.length === 0, issues };
+function result(
+  issues: GkdRuleValidationIssue[],
+  warnings: GkdRuleValidationIssue[],
+): GkdRuleValidationResult {
+  return { valid: issues.length === 0, issues, warnings };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

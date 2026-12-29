@@ -1,0 +1,371 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "formatRatioResults": [
+      {
+        "id": "zero",
+        "ratio": 0,
+        "formatted": "0"
+      },
+      {
+        "id": "tiny-negative-to-zero",
+        "ratio": -0.00001,
+        "formatted": "0"
+      },
+      {
+        "id": "half",
+        "ratio": 0.5,
+        "formatted": "0.5"
+      },
+      {
+        "id": "one",
+        "ratio": 1,
+        "formatted": "1"
+      },
+      {
+        "id": "ten",
+        "ratio": 10,
+        "formatted": "10"
+      },
+      {
+        "id": "four-decimals",
+        "ratio": 0.1352,
+        "formatted": "0.1352"
+      },
+      {
+        "id": "round-down",
+        "ratio": 0.13524,
+        "formatted": "0.1352"
+      },
+      {
+        "id": "round-up",
+        "ratio": 0.13526,
+        "formatted": "0.1353"
+      },
+      {
+        "id": "negative-outside",
+        "ratio": -0.0557,
+        "formatted": "-0.0557"
+      },
+      {
+        "id": "near-center-no-snap-below",
+        "ratio": 0.4992,
+        "formatted": "0.4992"
+      },
+      {
+        "id": "near-center-no-snap-above",
+        "ratio": 0.5008,
+        "formatted": "0.5008"
+      }
+    ],
+    "adaptiveResults": [
+      {
+        "id": "kuaishou-modal-card-outside-top-right",
+        "ok": true,
+        "anchor": "node",
+        "position": {
+          "right": "-width * 0.0563",
+          "top": "-height * 0.0571"
+        }
+      },
+      {
+        "id": "fullscreen-splash-top-right-width-k",
+        "ok": true,
+        "anchor": "node",
+        "position": {
+          "right": "width * 0.1",
+          "top": "width * 0.15"
+        }
+      },
+      {
+        "id": "fullscreen-splash-bottom-center-width-k",
+        "ok": true,
+        "anchor": "node",
+        "position": {
+          "left": "width * 0.5",
+          "bottom": "width * 0.25"
+        }
+      },
+      {
+        "id": "fullscreen-mid-vertical-height-k",
+        "ok": true,
+        "anchor": "node",
+        "position": {
+          "left": "width * 0.5",
+          "top": "height * 0.45"
+        }
+      },
+      {
+        "id": "tall-card-aspect-ratio-outside-top-width-k",
+        "ok": true,
+        "anchor": "node",
+        "position": {
+          "left": "-width * 0.1",
+          "top": "-width * 0.1"
+        }
+      },
+      {
+        "id": "card-mid-height-k-no-center-snap",
+        "ok": true,
+        "anchor": "node",
+        "position": {
+          "left": "width * 0.4975",
+          "bottom": "height * 0.4975"
+        }
+      },
+      {
+        "id": "screen-proportional",
+        "ok": true,
+        "anchor": "screen",
+        "position": {
+          "x": "screenWidth * 0.8981",
+          "y": "screenHeight * 0.2742"
+        }
+      },
+      {
+        "id": "zero-width-div-by-zero-block",
+        "ok": false,
+        "errorFields": [
+          "left"
+        ],
+        "errors": {
+          "left": "锚点节点宽度为 0 或无效，无法按节点生成水平偏移（禁止除零）"
+        }
+      },
+      {
+        "id": "zero-height-div-by-zero-block",
+        "ok": false,
+        "errorFields": [
+          "top"
+        ],
+        "errors": {
+          "top": "锚点节点高度为 0 或无效，无法按节点生成垂直偏移（禁止除零）"
+        }
+      },
+      {
+        "id": "zero-both-div-by-zero-block",
+        "ok": false,
+        "errorFields": [
+          "left",
+          "top"
+        ],
+        "errors": {
+          "left": "锚点节点宽度为 0 或无效，无法按节点生成水平偏移（禁止除零）",
+          "top": "锚点节点高度为 0 或无效，无法按节点生成垂直偏移（禁止除零）"
+        }
+      }
+    ],
+    "detectAnchorResults": [
+      {
+        "id": "node-outside-right-top",
+        "anchor": "node"
+      },
+      {
+        "id": "node-fullscreen-width-k",
+        "anchor": "node"
+      },
+      {
+        "id": "node-div-half",
+        "anchor": "node"
+      },
+      {
+        "id": "screen-proportional",
+        "anchor": "screen"
+      },
+      {
+        "id": "screen-hardcoded-numbers",
+        "anchor": "screen"
+      },
+      {
+        "id": "custom-cross-axis",
+        "anchor": "custom"
+      },
+      {
+        "id": "custom-cross-screen-var",
+        "anchor": "custom"
+      },
+      {
+        "id": "custom-complex-add",
+        "anchor": "custom"
+      },
+      {
+        "id": "custom-random",
+        "anchor": "custom"
+      },
+      {
+        "id": "custom-redundant-same-axis",
+        "anchor": "custom"
+      }
+    ],
+    "switchAnchorResults": [
+      {
+        "id": "node-to-screen-locks-pixel",
+        "ok": true,
+        "draft": {
+          "enabled": true,
+          "anchor": "screen",
+          "position": {
+            "x": "screenWidth * 0.9121",
+            "y": "screenHeight * 0.2517"
+          }
+        },
+        "pixel": {
+          "x": 985.04,
+          "y": 604.042
+        }
+      },
+      {
+        "id": "screen-to-node-locks-pixel",
+        "ok": true,
+        "draft": {
+          "enabled": true,
+          "anchor": "node",
+          "position": {
+            "right": "-width * 0.0563",
+            "top": "-height * 0.0571"
+          }
+        },
+        "pixel": {
+          "x": 985.068,
+          "y": 604.08
+        }
+      },
+      {
+        "id": "custom-random-to-screen",
+        "ok": true,
+        "draft": {
+          "enabled": true,
+          "anchor": "screen",
+          "position": {
+            "x": "screenWidth * 0.5463",
+            "y": "screenHeight * 0.4792"
+          }
+        },
+        "pixel": {
+          "x": 590,
+          "y": 1150
+        }
+      },
+      {
+        "id": "broken-expr-uses-fallback-pixel",
+        "ok": true,
+        "draft": {
+          "enabled": true,
+          "anchor": "screen",
+          "position": {
+            "x": "screenWidth * 0.5",
+            "y": "screenHeight * 0.5"
+          }
+        },
+        "pixel": {
+          "x": 540,
+          "y": 1200
+        }
+      },
+      {
+        "id": "broken-expr-no-fallback-fails",
+        "ok": false,
+        "draft": {
+          "enabled": true,
+          "anchor": "custom",
+          "position": {
+            "left": "min(1, 2)",
+            "top": "height * 0.5"
+          }
+        },
+        "errorFields": [
+          "position"
+        ],
+        "errors": {
+          "position": "当前偏移表达式无法求值，且缺少兜底落点坐标"
+        }
+      }
+    ],
+    "reanchorResults": [
+      {
+        "id": "fullscreen-to-modal-card-locks-pixel",
+        "ok": true,
+        "draft": {
+          "enabled": true,
+          "anchor": "node",
+          "position": {
+            "right": "-width * 0.0562",
+            "top": "-height * 0.0571"
+          }
+        },
+        "pixel": {
+          "x": 984.96,
+          "y": 604.044
+        }
+      },
+      {
+        "id": "screen-anchor-reanchor-stays-screen",
+        "ok": true,
+        "draft": {
+          "enabled": true,
+          "anchor": "screen",
+          "position": {
+            "x": "screenWidth * 0.912",
+            "y": "screenHeight * 0.2517"
+          }
+        },
+        "pixel": {
+          "x": 984.96,
+          "y": 604.08
+        }
+      },
+      {
+        "id": "reanchor-to-zero-width-preserves-draft",
+        "ok": false,
+        "draft": {
+          "enabled": true,
+          "anchor": "node",
+          "position": {
+            "right": "-width * 0.0563",
+            "top": "-height * 0.0571"
+          }
+        },
+        "errorFields": [
+          "left"
+        ],
+        "errors": {
+          "left": "锚点节点宽度为 0 或无效，无法按节点生成水平偏移（禁止除零）"
+        }
+      }
+    ],
+    "resolveDraftResults": [
+      {
+        "id": "clean-strips-null-keys",
+        "ok": true,
+        "position": {
+          "top": "-height * 0.0569",
+          "right": "-width * 0.0557"
+        }
+      },
+      {
+        "id": "missing-vertical-axis",
+        "ok": false,
+        "errorFields": [
+          "y"
+        ],
+        "errors": {
+          "y": "缺少垂直坐标（top/bottom/y 至少一项）"
+        }
+      },
+      {
+        "id": "invalid-expr-and-empty-string",
+        "ok": false,
+        "errorFields": [
+          "left",
+          "right",
+          "top"
+        ],
+        "errors": {
+          "left": "存在无法解析的字符 \"^\"",
+          "right": "不支持的变量或标识符 \"min\"",
+          "top": "坐标表达式不能为空字符串"
+        }
+      }
+    ]
+  }
+}

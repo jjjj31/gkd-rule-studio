@@ -28,6 +28,7 @@ export interface GkdSwipeArg {
 
 export type SwipeCoordinateAnchor = "screen" | "node" | "custom";
 export type SwipeDirectionPreset = "up" | "down" | "left" | "right" | "custom";
+export type ClickPositionAnchor = "node" | "screen" | "custom";
 
 /** 编辑态滑动草稿：保存在 RuleSettings 中，切换回点击模式时不丢失，仅在 action==="swipe" 时参与装配。 */
 export interface SwipeDraftConfig {
@@ -38,6 +39,14 @@ export interface SwipeDraftConfig {
   end: GkdPosition;
   /** 正整数毫秒；编辑态允许暂存非法值以便字段旁报错而不清空 */
   duration: number | string;
+}
+
+/** 编辑态点击偏移草稿：保存在 RuleSettings 中，关闭偏移或切去滑动模式时不丢失。 */
+export interface ClickPositionDraftConfig {
+  enabled: boolean;
+  anchor: ClickPositionAnchor;
+  /** 偏移落点原始输入（支持标准比例表达式或用户手写表达式） */
+  position: GkdPosition;
 }
 
 export interface RuleSettings {
@@ -52,6 +61,7 @@ export interface RuleSettings {
   forcedTime?: number | null;
   matchRoot?: boolean | null;
   swipeDraft?: SwipeDraftConfig;
+  positionDraft?: ClickPositionDraftConfig;
 }
 
 /** prompt 里携带的场景信息：预设/自定义场景的名称和说明，帮助 AI 理解参数为什么这么选。 */
@@ -187,6 +197,7 @@ export interface RuleActionPlan {
   matchRoot?: boolean;
   resetMatch?: "app" | "activity" | "match";
   swipeArg?: GkdSwipeArg;
+  position?: GkdPosition;
   rankAdjustment: number;
   riskNotes: string[];
   debugAdvice: string[];

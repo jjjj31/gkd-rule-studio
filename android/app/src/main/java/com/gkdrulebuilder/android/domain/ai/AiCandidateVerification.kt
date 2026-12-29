@@ -7,9 +7,8 @@ import com.gkdrulebuilder.android.domain.core.canSelectorFastQuery
 import com.gkdrulebuilder.android.domain.core.findSafeClickableAncestor
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
 import com.gkdrulebuilder.android.domain.rules.AppRuleGroupDraft
-import com.gkdrulebuilder.android.domain.rules.GkdCoordValue as RuleCoordValue
-import com.gkdrulebuilder.android.domain.rules.GkdPosition as RulePosition
-import com.gkdrulebuilder.android.domain.rules.GkdSwipeArg as RuleSwipeArg
+import com.gkdrulebuilder.android.domain.rules.GkdPosition
+import com.gkdrulebuilder.android.domain.rules.GkdSwipeArg
 import com.gkdrulebuilder.android.domain.rules.RiskWords
 import com.gkdrulebuilder.android.domain.rules.RuleDraft
 import com.gkdrulebuilder.android.domain.rules.StringOrList
@@ -18,9 +17,6 @@ import com.gkdrulebuilder.android.domain.rules.isDynamicCountdownText
 import com.gkdrulebuilder.android.domain.rules.isSkipLikeText
 import com.gkdrulebuilder.android.domain.rules.toJsonElement
 import com.gkdrulebuilder.android.domain.rules.validateAppRuleAgainstSnapshot
-import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue as SwipeCoordValue
-import com.gkdrulebuilder.android.domain.swipe.GkdPosition as SwipePosition
-import com.gkdrulebuilder.android.domain.swipe.GkdSwipeArg as SwipeArg
 import com.gkdrulebuilder.android.domain.swipe.SwipeGuardrailResult
 import com.gkdrulebuilder.android.domain.swipe.SwipeRuleContext
 import com.gkdrulebuilder.android.domain.swipe.SwipeScreenSize
@@ -662,12 +658,12 @@ private fun getEffectiveAction(
 private fun getEffectiveSwipeArg(
     group: AppRuleGroupDraft,
     rule: RuleDraft,
-): RuleSwipeArg? = rule.swipeArg ?: group.swipeArg
+): GkdSwipeArg? = rule.swipeArg ?: group.swipeArg
 
 private fun getEffectivePosition(
     group: AppRuleGroupDraft,
     rule: RuleDraft,
-): RulePosition? = rule.position ?: group.position
+): GkdPosition? = rule.position ?: group.position
 
 private fun isEffectiveSwipeRule(
     group: AppRuleGroupDraft,
@@ -1983,48 +1979,28 @@ private fun List<Int>?.toJsonIntArrayValue(): JsonElement {
     return buildJsonArray { forEach { add(JsonPrimitive(it)) } }
 }
 
-private fun RuleSwipeArg?.toComparableSwipeJson(): JsonElement =
+private fun GkdSwipeArg?.toComparableSwipeJson(): JsonElement =
     if (this == null) {
         JsonNull
     } else {
-        normalizeSwipeArgForCompare(toSwipeArg())
+        normalizeSwipeArgForCompare(this)
     }
 
-private fun RulePosition?.toComparablePositionJson(): JsonElement =
+private fun GkdPosition?.toComparablePositionJson(): JsonElement =
     if (this == null) {
         JsonNull
     } else {
-        normalizeSwipeArgForCompare(toSwipePosition().toJsonObject())
+        normalizeSwipeArgForCompare(this.toJsonObject())
     }
-
-private fun RuleCoordValue.toSwipeCoord(): SwipeCoordValue = when (this) {
-    is RuleCoordValue.Text -> SwipeCoordValue.Text(value)
-    is RuleCoordValue.Number -> SwipeCoordValue.Number(value)
-}
-
-private fun RulePosition.toSwipePosition(): SwipePosition = SwipePosition(
-    left = left?.toSwipeCoord(),
-    top = top?.toSwipeCoord(),
-    right = right?.toSwipeCoord(),
-    bottom = bottom?.toSwipeCoord(),
-    x = x?.toSwipeCoord(),
-    y = y?.toSwipeCoord(),
-)
-
-private fun RuleSwipeArg.toSwipeArg(): SwipeArg = SwipeArg(
-    start = start.toSwipePosition(),
-    end = end?.toSwipePosition(),
-    duration = duration,
-)
 
 private fun evaluateSwipeGuardrailsFor(
-    swipeArg: RuleSwipeArg,
+    swipeArg: GkdSwipeArg,
     snapshot: NormalizedSnapshot,
     triggerNode: NormalizedSnapshotNode?,
     rule: RuleDraft,
     group: AppRuleGroupDraft,
 ): SwipeGuardrailResult = evaluateSwipeGuardrails(
-    swipeArg = swipeArg.toSwipeArg(),
+    swipeArg = swipeArg,
     screenSize = SwipeScreenSize(snapshot.screenWidth, snapshot.screenHeight),
     triggerBounds = triggerNode?.let {
         SwipeTriggerBounds(

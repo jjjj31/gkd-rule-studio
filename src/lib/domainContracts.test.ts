@@ -24,6 +24,18 @@ import {
   resolveSwipeDraftToArg,
 } from "./swipeGuardrails";
 import {
+  collectAppDraftPositionHardErrors,
+  detectPositionAnchor,
+  evaluatePositionGuardrails,
+  formatPositionRatio,
+  formatPositionSummary,
+  pixelToAdaptivePosition,
+  reanchorPositionDraft,
+  resolvePositionDraft,
+  switchPositionDraftAnchor,
+} from "./clickPosition";
+import type { GkdPositionEvaluation } from "./clickPosition";
+import {
   buildPresetSwipeDraft,
   detectSwipeAnchor,
   evaluateGkdCoordinateExpression,
@@ -35,6 +47,9 @@ import type { ParsedGkdSnapshot, RawGkdSnapshot } from "../types/gkdSnapshot";
 import type { FlowRuleStep } from "../types/flowDraft";
 import type {
   AppRuleDraft,
+  ClickPositionAnchor,
+  ClickPositionDraftConfig,
+  GkdPosition,
   GkdSwipeArg,
   RuleDraft,
   RuleSettings,
@@ -90,6 +105,11 @@ const OPERATIONS_BY_DIR: Record<string, readonly string[]> = {
     "ai-parse-and-repair",
     "ai-verify-and-rerank",
     "ai-thinking-and-fewshot",
+  ],
+  "08-click-position": [
+    "click-position-adaptive",
+    "click-position-guardrails",
+    "click-position-validation",
   ],
 };
 
@@ -890,6 +910,258 @@ function runAiThinkingAndFewShot(input: JsonRecord): JsonRecord {
   };
 }
 
+function projectPositionEvaluation(evaluation: GkdPositionEvaluation): JsonRecord {
+  return {
+    x: round6(evaluation.x),
+    y: round6(evaluation.y),
+    inBounds: evaluation.inBounds,
+  };
+}
+
+function projectSortedErrors(errors: Record<string, string>): {
+  errorFields: string[];
+  errors: Record<string, string>;
+} {
+  const keys = Object.keys(errors).sort();
+  return {
+    errorFields: keys,
+    errors: Object.fromEntries(keys.map((key) => [key, errors[key]])),
+  };
+}
+
+function runClickPositionAdaptive(input: JsonRecord): JsonRecord {
+  const formatRatioCases = input.formatRatioCases as Array<{
+    id: string;
+    ratio: number;
+  }>;
+  const adaptiveCases = input.adaptiveCases as Array<{
+    id: string;
+    anchor: "node" | "screen";
+    point: { x: number; y: number };
+    env: GkdCoordinateEnv;
+  }>;
+  const detectAnchorCases = input.detectAnchorCases as Array<{
+    id: string;
+    position: GkdPosition;
+  }>;
+  const switchAnchorCases = input.switchAnchorCases as Array<{
+    id: string;
+    draft: ClickPositionDraftConfig;
+    nextAnchor: ClickPositionAnchor;
+    env: GkdCoordinateEnv;
+    fallbackPixel?: { x: number; y: number };
+  }>;
+  const reanchorCases = input.reanchorCases as Array<{
+    id: string;
+    draft: ClickPositionDraftConfig;
+    oldEnv: GkdCoordinateEnv;
+    newEnv: GkdCoordinateEnv;
+    fallbackPixel?: { x: number; y: number };
+  }>;
+  const resolveDraftCases = input.resolveDraftCases as Array<{
+    id: string;
+    draft: ClickPositionDraftConfig;
+  }>;
+
+  return {
+    formatRatioResults: formatRatioCases.map((item) => ({
+      id: item.id,
+      ratio: item.ratio,
+      formatted: formatPositionRatio(item.ratio),
+    })),
+    adaptiveResults: adaptiveCases.map((item) => {
+      const res = pixelToAdaptivePosition(item.point, item.anchor, item.env);
+      if (res.ok) {
+        return {
+          id: item.id,
+          ok: true,
+          anchor: res.anchor,
+          position: JSON.parse(JSON.stringify(res.position)) as JsonRecord,
+        };
+      }
+      return {
+        id: item.id,
+        ok: false,
+        ...projectSortedErrors(res.errors),
+      };
+    }),
+    detectAnchorResults: detectAnchorCases.map((item) => ({
+      id: item.id,
+      anchor: detectPositionAnchor(item.position),
+    })),
+    switchAnchorResults: switchAnchorCases.map((item) => {
+      const res = switchPositionDraftAnchor(
+        item.draft,
+        item.nextAnchor,
+        item.env,
+        item.fallbackPixel ?? null,
+      );
+      if (res.ok) {
+        return {
+          id: item.id,
+          ok: true,
+          draft: JSON.parse(JSON.stringify(res.draft)) as JsonRecord,
+          pixel: { x: round6(res.pixel.x), y: round6(res.pixel.y) },
+        };
+      }
+      return {
+        id: item.id,
+        ok: false,
+        draft: JSON.parse(JSON.stringify(res.draft)) as JsonRecord,
+        ...projectSortedErrors(res.errors),
+      };
+    }),
+    reanchorResults: reanchorCases.map((item) => {
+      const res = reanchorPositionDraft(
+        item.draft,
+        item.oldEnv,
+        item.newEnv,
+        item.fallbackPixel ?? null,
+      );
+      if (res.ok) {
+        return {
+          id: item.id,
+          ok: true,
+          draft: JSON.parse(JSON.stringify(res.draft)) as JsonRecord,
+          pixel: { x: round6(res.pixel.x), y: round6(res.pixel.y) },
+        };
+      }
+      return {
+        id: item.id,
+        ok: false,
+        draft: JSON.parse(JSON.stringify(res.draft)) as JsonRecord,
+        ...projectSortedErrors(res.errors),
+      };
+    }),
+    resolveDraftResults: resolveDraftCases.map((item) => {
+      const res = resolvePositionDraft(item.draft);
+      if (res.ok) {
+        return {
+          id: item.id,
+          ok: true,
+          position: JSON.parse(JSON.stringify(res.position)) as JsonRecord,
+        };
+      }
+      return {
+        id: item.id,
+        ok: false,
+        ...projectSortedErrors(res.errors),
+      };
+    }),
+  };
+}
+
+function runClickPositionGuardrails(input: JsonRecord): JsonRecord {
+  const snapshot = buildSnapshot(input);
+  const guardrailCases = input.guardrailCases as Array<{
+    id: string;
+    anchorNodeId?: number | null;
+    position: GkdPosition;
+    rule?: Partial<RuleDraft>;
+    group?: Partial<AppRuleDraft["groups"][number]>;
+  }>;
+  const summaryCases = input.summaryCases as Array<{
+    id: string;
+    anchorNodeId?: number | null;
+    position: GkdPosition;
+  }>;
+
+  return {
+    guardrailResults: guardrailCases.map((item) => {
+      const anchorNode =
+        typeof item.anchorNodeId === "number"
+          ? (snapshot.nodeById.get(item.anchorNodeId) ?? null)
+          : null;
+      const report = evaluatePositionGuardrails({
+        position: item.position,
+        snapshot,
+        anchorNode,
+        rule: item.rule,
+        group: item.group,
+      });
+      return {
+        id: item.id,
+        anchor: report.anchor,
+        evaluation: report.evaluation
+          ? projectPositionEvaluation(report.evaluation)
+          : null,
+        evaluatedTargetNodeId: report.evaluatedTargetNodeId,
+        hardErrors: [...report.hardErrors],
+        softWarnings: report.softWarnings.map((warning) => ({
+          code: warning.code,
+          penalty: warning.penalty,
+          label: warning.label,
+          reason: warning.reason,
+        })),
+      };
+    }),
+    summaryResults: summaryCases.map((item) => {
+      const anchorNode =
+        typeof item.anchorNodeId === "number"
+          ? (snapshot.nodeById.get(item.anchorNodeId) ?? null)
+          : null;
+      return {
+        id: item.id,
+        summary: formatPositionSummary(item.position, snapshot, anchorNode),
+      };
+    }),
+  };
+}
+
+function runClickPositionValidation(input: JsonRecord): JsonRecord {
+  const snapshot = buildSnapshot(input);
+  const anchorNode =
+    typeof input.anchorNodeId === "number"
+      ? (snapshot.nodeById.get(input.anchorNodeId) ?? null)
+      : null;
+  const strictCases = input.strictCases as Array<{
+    id: string;
+    appDraft: AppRuleDraft;
+  }>;
+  const nonStrictCases = input.nonStrictCases as Array<{
+    id: string;
+    appDraft: AppRuleDraft;
+  }>;
+
+  return {
+    strictResults: strictCases.map((item) => {
+      const validation = validateAppRuleDraft(item.appDraft, { strict: true });
+      const hardErrors = collectAppDraftPositionHardErrors(
+        item.appDraft,
+        snapshot,
+        anchorNode,
+      );
+      return {
+        id: item.id,
+        valid: validation.valid,
+        issues: validation.issues.map((issue) => ({
+          path: issue.path,
+          code: issue.code,
+          message: issue.message,
+        })),
+        hardErrors,
+      };
+    }),
+    nonStrictResults: nonStrictCases.map((item) => {
+      const validation = validateAppRuleDraft(item.appDraft, { strict: false });
+      return {
+        id: item.id,
+        valid: validation.valid,
+        issues: validation.issues.map((issue) => ({
+          path: issue.path,
+          code: issue.code,
+          message: issue.message,
+        })),
+        warnings: validation.warnings.map((warning) => ({
+          path: warning.path,
+          code: warning.code,
+          message: warning.message,
+        })),
+      };
+    }),
+  };
+}
+
 function runFixture(operation: string, input: JsonRecord): JsonRecord {
   switch (operation) {
     case "snapshot-normalize":
@@ -922,6 +1194,12 @@ function runFixture(operation: string, input: JsonRecord): JsonRecord {
       return runAiVerifyAndRerank(input);
     case "ai-thinking-and-fewshot":
       return runAiThinkingAndFewShot(input);
+    case "click-position-adaptive":
+      return runClickPositionAdaptive(input);
+    case "click-position-guardrails":
+      return runClickPositionGuardrails(input);
+    case "click-position-validation":
+      return runClickPositionValidation(input);
     default:
       throw new Error(`unknown contract operation: ${operation}`);
   }
@@ -1110,6 +1388,24 @@ describe("contracts/fixtures golden parity", () => {
             (item) => (item.assessment as JsonRecord).needsRepair === false,
           ),
         ).toBe(true);
+      }
+
+      if (operation === "click-position-adaptive") {
+        const result = expected.result as JsonRecord;
+        for (const item of result.resolveDraftResults as Array<JsonRecord>) {
+          if (item.ok) {
+            const nullPaths: string[] = [];
+            collectNullPaths(item.position, "position", nullPaths);
+            expect(nullPaths).toEqual([]);
+          }
+        }
+        for (const item of result.adaptiveResults as Array<JsonRecord>) {
+          if (item.ok) {
+            const nullPaths: string[] = [];
+            collectNullPaths(item.position, "position", nullPaths);
+            expect(nullPaths).toEqual([]);
+          }
+        }
       }
 
       if (operation === "ai-thinking-and-fewshot") {
@@ -1566,5 +1862,66 @@ describe("contracts/fixtures golden parity", () => {
     expect(query.features).toContain("anchor:广告");
     expect(query.features).toContain("anchor:关闭");
     expect(query.anchorIds).toEqual([3, 4]);
+
+    const positionFixtures = byDir("08-click-position");
+    expect(
+      new Set(positionFixtures.map((fixture) => fixture.input.operation)),
+    ).toEqual(
+      new Set([
+        "click-position-adaptive",
+        "click-position-guardrails",
+        "click-position-validation",
+      ]),
+    );
+    const adaptiveResult = positionFixtures.find(
+      (fixture) => fixture.input.operation === "click-position-adaptive",
+    )!.expected.result as JsonRecord;
+    const kuaishouCase = (
+      adaptiveResult.adaptiveResults as Array<JsonRecord>
+    ).find((item) => item.id === "kuaishou-modal-card-outside-top-right");
+    expect(kuaishouCase?.position).toEqual({
+      right: "-width * 0.0563",
+      top: "-height * 0.0571",
+    });
+
+    const guardrailsResult = positionFixtures.find(
+      (fixture) => fixture.input.operation === "click-position-guardrails",
+    )!.expected.result as JsonRecord;
+    const allSoftCodes = new Set(
+      (guardrailsResult.guardrailResults as Array<JsonRecord>).flatMap((item) =>
+        (item.softWarnings as Array<JsonRecord>).map((w) => w.code as string),
+      ),
+    );
+    expect(allSoftCodes).toEqual(
+      new Set([
+        "bare-fullscreen-anchor",
+        "extreme-node-extrapolation",
+        "fullscreen-or-screen-ratio-drift",
+        "hardcoded-pixel-coords",
+        "missing-scope",
+        "missing-visible-to-user",
+        "low-action-cd",
+        "edge-gesture-zone",
+        "dangerous-cta-at-point",
+      ]),
+    );
+
+    const validationResult = positionFixtures.find(
+      (fixture) => fixture.input.operation === "click-position-validation",
+    )!.expected.result as JsonRecord;
+    const strictResults = validationResult.strictResults as Array<JsonRecord>;
+    expect(
+      strictResults.find((item) => item.id === "valid-click-center-outside-node")
+        ?.valid,
+    ).toBe(true);
+    expect(
+      strictResults.find(
+        (item) => item.id === "reject-group-level-action-position-swipe-arg",
+      )?.valid,
+    ).toBe(false);
+    expect(
+      strictResults.find((item) => item.id === "hard-error-out-of-screen-bounds")
+        ?.hardErrors,
+    ).not.toEqual([]);
   });
 });

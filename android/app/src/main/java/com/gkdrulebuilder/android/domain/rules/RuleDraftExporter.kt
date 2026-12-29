@@ -11,8 +11,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.math.abs
-import kotlin.math.floor
 
 private data class GroupFields(
     val matchTime: Int? = null,
@@ -304,32 +302,6 @@ fun RuleDraft.toJsonObject(): JsonObject = buildJsonObject {
 fun StringOrList.toJsonElement(): JsonElement = when (this) {
     is StringOrList.Single -> JsonPrimitive(value)
     is StringOrList.Multiple -> values.toJsonStringArray()
-}
-
-fun GkdSwipeArg.toJsonObject(): JsonObject = buildJsonObject {
-    put("start", start.toJsonObject())
-    end?.let { put("end", it.toJsonObject()) }
-    put("duration", duration)
-}
-
-fun GkdPosition.toJsonObject(): JsonObject = buildJsonObject {
-    entries().forEach { (key, value) ->
-        when (value) {
-            is GkdCoordValue.Text -> put(key, value.value)
-            is GkdCoordValue.Number -> put(key, jsonCoordinateNumber(value.value))
-        }
-    }
-}
-
-private fun jsonCoordinateNumber(value: Double): JsonElement {
-    if (
-        value.isFinite() &&
-        value == floor(value) &&
-        abs(value) <= 9_007_199_254_740_991.0
-    ) {
-        return JsonPrimitive(value.toLong())
-    }
-    return JsonPrimitive(value)
 }
 
 private fun List<String>.toJsonStringArray(): JsonArray =
