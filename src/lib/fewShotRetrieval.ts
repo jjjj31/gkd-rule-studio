@@ -13,6 +13,9 @@ import type {
   NormalizedSnapshotNode,
   ParsedGkdSnapshot,
 } from "../types/gkdSnapshot";
+import type { GkdPosition } from "../types/ruleDraft";
+
+export const CLICK_POSITION_FEW_SHOT_KIND = "click_position";
 
 export interface FewShotTarget {
   id: number;
@@ -61,12 +64,16 @@ export interface FewShotRecord {
   target: FewShotTarget;
   context: FewShotContext;
   features: string[];
+  action?: string;
+  position?: GkdPosition;
 }
 
 export interface FewShotQuery {
   target: FewShotTarget;
   context: FewShotContext;
   features: string[];
+  action?: string;
+  position?: GkdPosition;
 }
 
 export interface FewShotHit {
@@ -331,6 +338,11 @@ export function formatFewShotExamples(examples: FewShotHit[]): string[] {
     const siblings = hit.record.context.siblings.slice(0, 3).map(describeNode);
     if (siblings.length > 0) lines.push(`  上下文：${siblings.join("；")}`);
     lines.push(`  答案：${hit.record.selector}`);
+    if (hit.record.position) {
+      lines.push(
+        `  动作：action: ${JSON.stringify(hit.record.action ?? "clickCenter")}, position: ${JSON.stringify(hit.record.position)}`,
+      );
+    }
   });
   return lines;
 }
@@ -419,6 +431,8 @@ interface CompactDistilledEntry {
   t: [string, string | null, string | null, string | null, number, number | null];
   b: Array<[string, string | null, string | null, string | null, number]>;
   f: string[];
+  act?: string;
+  p?: GkdPosition;
 }
 
 const OBFUSCATED_VID_SET = new Set([
@@ -540,6 +554,8 @@ function ensureDistilledEntries(): Array<{
         targetPath: cls,
       },
       features: entry.f,
+      ...(entry.act ? { action: entry.act } : {}),
+      ...(entry.p ? { position: entry.p } : {}),
     };
     return { record, obsTokens: entry.f };
   });
@@ -551,10 +567,12 @@ export function retrieveOnDeviceFewShot({
   snapshot,
   pickResult,
   k = 3,
+  includePosition = false,
 }: {
   snapshot: ParsedGkdSnapshot;
   pickResult: NodePickResult | null;
   k?: number;
+  includePosition?: boolean;
 }): FewShotHit[] {
   if (!pickResult || k <= 0) return [];
   const targetNode = pickResult.pickedNode;
@@ -643,13 +661,41 @@ export function retrieveOnDeviceFewShot({
   const queryTokens = [...tokens].sort();
   const entries = ensureDistilledEntries();
   const scored: FewShotHit[] = [];
+  const positionScored: FewShotHit[] = [];
   for (const entry of entries) {
+    const isPositionEntry =
+      entry.record.selectorShape.kind === CLICK_POSITION_FEW_SHOT_KIND;
+    if (isPositionEntry && !includePosition) continue;
     if (entry.record.appId === snapshot.appId) continue;
     const score = onDeviceSimilarity(queryTokens, entry.obsTokens);
-    scored.push({ record: entry.record, score });
+    if (isPositionEntry) {
+      positionScored.push({ record: entry.record, score });
+    } else {
+      scored.push({ record: entry.record, score });
+    }
   }
 
   scored.sort(compareFewShotHits);
+  if (includePosition) {
+    positionScored.sort(compareFewShotHits);
+    const picked: FewShotHit[] = [];
+    const seenSelectors = new Set<string>();
+    for (const hit of positionScored) {
+      if (picked.length >= k) break;
+      if (seenSelectors.has(hit.record.selector)) continue;
+      seenSelectors.add(hit.record.selector);
+      picked.push(hit);
+    }
+    if (picked.length < k) {
+      for (const hit of scored) {
+        if (picked.length >= k) break;
+        if (seenSelectors.has(hit.record.selector)) continue;
+        seenSelectors.add(hit.record.selector);
+        picked.push(hit);
+      }
+    }
+    return picked;
+  }
 
   if (scored.length === 0) return [];
 

@@ -33,6 +33,7 @@ import com.gkdrulebuilder.android.domain.ai.verifyAiCandidates
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
+import com.gkdrulebuilder.android.domain.rules.PositionPixelPoint
 import com.gkdrulebuilder.android.domain.rules.validateAppRuleAgainstSnapshot
 import com.gkdrulebuilder.android.nativeui.WorkspaceMode
 import kotlinx.coroutines.CancellationException
@@ -672,6 +673,8 @@ object WorkspaceAiCandidateAnalyzer {
         pickedNode: NormalizedSnapshotNode?,
         rawReply: String,
         allowActionDelay: Boolean = false,
+        desiredOffsetPoint: PositionPixelPoint? = null,
+        isClickPositionMode: Boolean = false,
     ): WorkspaceAiAnalyzeResult {
         val trimmed = rawReply.trim()
         require(trimmed.isNotEmpty()) { "请先粘贴外部 AI 回复（包含 JSON5 代码块或 { candidates: [...] }）" }
@@ -689,6 +692,8 @@ object WorkspaceAiCandidateAnalyzer {
             pickedNode = pickedNode,
             rawCandidates = parsed,
             allowActionDelay = allowActionDelay,
+            desiredOffsetPoint = desiredOffsetPoint,
+            isClickPositionMode = isClickPositionMode,
         )
     }
 
@@ -697,6 +702,8 @@ object WorkspaceAiCandidateAnalyzer {
         pickedNode: NormalizedSnapshotNode?,
         rawCandidates: List<AiRuleCandidate>,
         allowActionDelay: Boolean = false,
+        desiredOffsetPoint: PositionPixelPoint? = null,
+        isClickPositionMode: Boolean = false,
     ): WorkspaceAiAnalyzeResult {
         val repairs: List<AiRepairResult> = rawCandidates.map { candidate ->
             repairAiCandidate(candidate, snapshot, pickedNode)
@@ -710,6 +717,8 @@ object WorkspaceAiCandidateAnalyzer {
             pickedNode = pickedNode,
             candidates = repairedCandidates,
             allowActionDelay = allowActionDelay,
+            desiredOffsetPoint = desiredOffsetPoint,
+            isClickPositionMode = isClickPositionMode,
             repairMetadata = repairMetadata,
         )
     }
@@ -719,11 +728,22 @@ object WorkspaceAiCandidateAnalyzer {
         pickedNode: NormalizedSnapshotNode?,
         candidates: List<AiRuleCandidate>,
         allowActionDelay: Boolean = false,
+        desiredOffsetPoint: PositionPixelPoint? = null,
+        isClickPositionMode: Boolean = false,
         repairMetadata: Map<String, Pair<Boolean, List<String>>> = emptyMap(),
     ): WorkspaceAiAnalyzeResult {
-        val options = AiCandidateVerificationOptions(allowActionDelay = allowActionDelay)
+        val options = AiCandidateVerificationOptions(
+            allowActionDelay = allowActionDelay,
+            desiredOffsetPoint = desiredOffsetPoint,
+            isClickPositionMode = isClickPositionMode,
+        )
         val repairedCandidates = candidates
-        val explicitVerifications = verifyAiCandidates(snapshot, repairedCandidates, pickedNode)
+        val explicitVerifications = verifyAiCandidates(
+            snapshot = snapshot,
+            candidates = repairedCandidates,
+            pickedNode = pickedNode,
+            options = options,
+        )
         val reranked = rerankAiCandidates(
             snapshot = snapshot,
             candidates = repairedCandidates,
@@ -806,13 +826,19 @@ fun assessAnalyzedAutoRepairNeed(
     analyzed: WorkspaceAiAnalyzeResult,
     pickedNode: NormalizedSnapshotNode?,
     allowActionDelay: Boolean = false,
+    desiredOffsetPoint: PositionPixelPoint? = null,
+    isClickPositionMode: Boolean = false,
 ): AiAutoRepairAssessment? {
     val reranked = analyzed.reranked ?: return null
     return assessAiAutoRepairNeed(
         snapshot = snapshot,
         reranked = reranked,
         pickedNode = pickedNode,
-        options = AiCandidateVerificationOptions(allowActionDelay = allowActionDelay),
+        options = AiCandidateVerificationOptions(
+            allowActionDelay = allowActionDelay,
+            desiredOffsetPoint = desiredOffsetPoint,
+            isClickPositionMode = isClickPositionMode,
+        ),
     )
 }
 
@@ -822,8 +848,14 @@ fun buildWorkspaceAiRepairPrompt(
     snapshot: NormalizedSnapshot,
     pickedNode: NormalizedSnapshotNode?,
     allowActionDelay: Boolean = false,
+    desiredOffsetPoint: PositionPixelPoint? = null,
+    isClickPositionMode: Boolean = false,
 ): String {
-    val options = AiCandidateVerificationOptions(allowActionDelay = allowActionDelay)
+    val options = AiCandidateVerificationOptions(
+        allowActionDelay = allowActionDelay,
+        desiredOffsetPoint = desiredOffsetPoint,
+        isClickPositionMode = isClickPositionMode,
+    )
     val basePrompt = analyzed.staticFailurePrompt?.takeIf { it.isNotBlank() }
         ?: buildExternalStaticFailurePrompt(
             candidates = analyzed.results.map { it.candidate },
@@ -880,6 +912,8 @@ suspend fun executeWorkspaceAiWithAutoRepair(
     bridge: WorkspaceAiRequestBridge,
     history: List<WorkspaceAiMessage> = emptyList(),
     allowActionDelay: Boolean = false,
+    desiredOffsetPoint: PositionPixelPoint? = null,
+    isClickPositionMode: Boolean = false,
     imageUrl: String? = null,
     maxRepairRounds: Int = 1,
     onAutoTunePatch: (AiAutoTunePatch) -> Unit = {},
@@ -931,6 +965,8 @@ suspend fun executeWorkspaceAiWithAutoRepair(
         pickedNode = pickedNode,
         rawReply = firstReply,
         allowActionDelay = allowActionDelay,
+        desiredOffsetPoint = desiredOffsetPoint,
+        isClickPositionMode = isClickPositionMode,
     )
     val maxRounds = maxRepairRounds.coerceAtLeast(0)
     val initialAssessment = assessAnalyzedAutoRepairNeed(
@@ -938,6 +974,8 @@ suspend fun executeWorkspaceAiWithAutoRepair(
         analyzed = initialAnalyzed,
         pickedNode = pickedNode,
         allowActionDelay = allowActionDelay,
+        desiredOffsetPoint = desiredOffsetPoint,
+        isClickPositionMode = isClickPositionMode,
     )
     if (maxRounds == 0 || initialAssessment == null || !initialAssessment.needsRepair) {
         return WorkspaceAiRunResult(
@@ -961,6 +999,8 @@ suspend fun executeWorkspaceAiWithAutoRepair(
             analyzed = currentAnalyzed,
             pickedNode = pickedNode,
             allowActionDelay = allowActionDelay,
+            desiredOffsetPoint = desiredOffsetPoint,
+            isClickPositionMode = isClickPositionMode,
         ) ?: break
         if (!assessment.needsRepair) break
         repairTriggered = true
@@ -970,6 +1010,8 @@ suspend fun executeWorkspaceAiWithAutoRepair(
             snapshot = snapshot,
             pickedNode = pickedNode,
             allowActionDelay = allowActionDelay,
+            desiredOffsetPoint = desiredOffsetPoint,
+            isClickPositionMode = isClickPositionMode,
         )
         val repairReply = try {
             onLog("auto-repair:start round=$round reasons=${assessment.reasons.size}")
@@ -1043,6 +1085,8 @@ suspend fun executeWorkspaceAiWithAutoRepair(
             pickedNode = pickedNode,
             candidates = mergedCandidates,
             allowActionDelay = allowActionDelay,
+            desiredOffsetPoint = desiredOffsetPoint,
+            isClickPositionMode = isClickPositionMode,
             repairMetadata = mergedMetadata,
         )
         currentRaw = repairReply
@@ -1051,6 +1095,8 @@ suspend fun executeWorkspaceAiWithAutoRepair(
             analyzed = currentAnalyzed,
             pickedNode = pickedNode,
             allowActionDelay = allowActionDelay,
+            desiredOffsetPoint = desiredOffsetPoint,
+            isClickPositionMode = isClickPositionMode,
         )
         latestNeedsRepair = latestAssessment?.needsRepair ?: false
         onLog(
@@ -1076,27 +1122,52 @@ suspend fun executeWorkspaceAiWithAutoRepair(
 fun buildWorkspaceAiSystemPrompt(
     includeSwipe: Boolean = false,
     flowMode: Boolean = false,
+    includePosition: Boolean = false,
 ): String = buildString {
     appendLine("你是 GKD 规则专家，负责根据用户给出的快照、选点、参考案例与历史测试反馈生成或修正 GKD 规则测试版。")
     appendLine("只输出唯一一个 ```json5 代码块，块内格式为 { candidates: [{ id, title, summary, risk, app }] }，candidates 数量 2-4 个。")
     appendLine("禁止输出节点树复述、无关解释或第二个代码块；接近长度限制时优先保证 JSON 完整闭合。")
     appendLine()
-    appendLine(AI_RULE_OUTPUT_CONTRACT)
+    appendLine(getAiRuleOutputContract(includeSwipe = includeSwipe, includePosition = includePosition))
     appendLine()
-    if (includeSwipe) {
-        appendLine(AI_SWIPE_RULE_CONTRACT)
+    when {
+        includeSwipe && includePosition -> {
+            appendLine("滑动与点击偏移规则 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：")
+            appendLine(AI_SWIPE_RULE_EXAMPLE)
+            appendLine()
+            appendLine(AI_POSITION_RULE_EXAMPLE)
+        }
+
+        includeSwipe -> {
+            appendLine("滑动规则 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：")
+            appendLine(AI_SWIPE_RULE_EXAMPLE)
+        }
+
+        includePosition -> {
+            appendLine("点击偏移规则 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：")
+            appendLine(AI_POSITION_RULE_EXAMPLE)
+        }
+
+        else -> {
+            appendLine("完整 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：")
+            appendLine(AI_RULE_OUTPUT_EXAMPLE)
+        }
+    }
+    if (includePosition) {
         appendLine()
-        appendLine("滑动规则 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：")
-        appendLine(AI_SWIPE_RULE_EXAMPLE)
-    } else {
-        appendLine("完整 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：")
-        appendLine(AI_RULE_OUTPUT_EXAMPLE)
+        appendLine("本次包含点击偏移任务：必须在规则级显式写 action: \"clickCenter\" 与相对 position（严禁写到规则组级、严禁 null 键、严禁与 swipeArg 混用）；锚点节点不需要 clickable=true，严禁强行 @ 抬升破坏锚点边界，允许改选同弹窗内更稳的锚点节点并重算相对 position 命中用户期望落点。")
     }
     if (flowMode) {
         appendLine()
         appendLine("多步流程用 rules[].preKeys 表达先后依赖，不要编造 workflow 或 GKD 不支持的字段。")
     }
     appendLine()
-    appendLine("修正轮次要求：基于对话中已给出的上一轮测试版与用户测试反馈修正，严禁重复已被证实失败的 selector；每轮都重新输出完整 candidates。")
+    appendLine(
+        if (includePosition) {
+            "修正轮次要求：基于对话中已给出的上一轮测试版与用户测试反馈修正；触发/锚点类失败严禁重复失败 selector；坐标/时机类失败允许保留已验证命中的原锚点 matches，集中调整 position 或 actionDelay/actionCd/matchRoot；每轮都重新输出完整 candidates。"
+        } else {
+            "修正轮次要求：基于对话中已给出的上一轮测试版与用户测试反馈修正，严禁重复已被证实失败的 selector；每轮都重新输出完整 candidates。"
+        },
+    )
 }
 

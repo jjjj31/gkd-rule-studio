@@ -1,5 +1,15 @@
 package com.gkdrulebuilder.android.domain.rules
 
+import com.gkdrulebuilder.android.domain.ai.AiCandidateVerification
+import com.gkdrulebuilder.android.domain.ai.AiCandidateVerificationOptions
+import com.gkdrulebuilder.android.domain.ai.AiRuleVerification
+import com.gkdrulebuilder.android.domain.ai.assessAiAutoRepairNeed
+import com.gkdrulebuilder.android.domain.ai.decodeAiRuleCandidateElement
+import com.gkdrulebuilder.android.domain.ai.overrideAiCandidatePosition
+import com.gkdrulebuilder.android.domain.ai.rerankAiCandidates
+import com.gkdrulebuilder.android.domain.ai.restoreAiCandidatePosition
+import com.gkdrulebuilder.android.domain.ai.retrieveOnDeviceFewShot
+import com.gkdrulebuilder.android.domain.ai.verifyAiCandidates
 import com.gkdrulebuilder.android.domain.core.NodePoint
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.RawGkdSnapshot
@@ -1016,6 +1026,217 @@ private fun runClickPositionFlowAndLibrary(input: JsonObject): JsonObject {
     }
 }
 
+private fun projectAiPositionRuleVerification(rule: AiRuleVerification): JsonObject =
+    buildJsonObject {
+        put("groupIndex", rule.groupIndex)
+        put("ruleIndex", rule.ruleIndex)
+        putJsonArray("matches") { rule.matches.forEach { add(JsonPrimitive(it)) } }
+        if (!rule.anyMatches.isNullOrEmpty()) {
+            putJsonArray("anyMatches") { rule.anyMatches.forEach { add(JsonPrimitive(it)) } }
+        }
+        put("status", rule.status.wire)
+        put("hitCount", rule.hitCount)
+        putJsonArray("hitNodeIds") { rule.hitNodeIds.sorted().forEach { add(JsonPrimitive(it)) } }
+        putJsonArray("extraNodeIds") { rule.extraNodeIds.sorted().forEach { add(JsonPrimitive(it)) } }
+        put("hitPickedNode", rule.hitPickedNode)
+        putJsonArray("failureCodes") { rule.failureCodes.forEach { add(JsonPrimitive(it.wire)) } }
+        putJsonArray("diagnostics") { rule.diagnostics.forEach { add(JsonPrimitive(it)) } }
+    }
+
+private fun projectAiPositionCandidateVerification(
+    verification: AiCandidateVerification,
+): JsonObject = buildJsonObject {
+    put("candidateId", verification.candidateId)
+    put("title", verification.title)
+    put("status", verification.status.wire)
+    put("allRulesPass", verification.allRulesPass)
+    putJsonArray("rules") {
+        verification.rules.forEach { add(projectAiPositionRuleVerification(it)) }
+    }
+    putJsonArray("matchedNodeIds") {
+        verification.matchedNodeIds.sorted().forEach { add(JsonPrimitive(it)) }
+    }
+    putJsonArray("extraNodeIds") {
+        verification.extraNodeIds.sorted().forEach { add(JsonPrimitive(it)) }
+    }
+    put("hitPickedNode", verification.hitPickedNode)
+    putJsonArray("failureCodes") {
+        verification.failureCodes.forEach { add(JsonPrimitive(it.wire)) }
+    }
+    putJsonArray("diagnostics") {
+        verification.diagnostics.forEach { add(JsonPrimitive(it)) }
+    }
+}
+
+private fun runClickPositionAiVerify(input: JsonObject): JsonObject {
+    val snapshot = buildSnapshotFromFixture(input)
+    val pickedNodeId = input.requiredInt("pickedNodeId")
+    val pickedNode = snapshot.nodeById[pickedNodeId]
+        ?: error("ai-position-verify: missing pickedNodeId #$pickedNodeId")
+    val desiredObj = input.getValue("desiredOffsetPoint").jsonObject
+    val defaultDesired = PositionPixelPoint(
+        x = desiredObj.requiredDouble("x"),
+        y = desiredObj.requiredDouble("y"),
+    )
+    val defaultOpts = AiCandidateVerificationOptions(
+        desiredOffsetPoint = defaultDesired,
+        isClickPositionMode = true,
+    )
+    val candidates = input.getValue("candidates").jsonArray.mapIndexed { index, element ->
+        decodeAiRuleCandidateElement(element, index, validateApp = false)
+    }
+    val verifications = verifyAiCandidates(snapshot, candidates, pickedNode, defaultOpts)
+    val candidateById = candidates.associateBy { it.id }
+
+    val cases = buildJsonArray {
+        for (caseEl in input.getValue("assessmentCases").jsonArray) {
+            val item = caseEl.jsonObject
+            val subset = item.getValue("candidateIds").jsonArray.map { idEl ->
+                val cid = idEl.jsonPrimitive.content
+                candidateById[cid] ?: error("unknown ai-position candidate: $cid")
+            }
+            val caseDesired = (item["desiredOffsetPoint"] as? JsonObject)?.let { pt ->
+                PositionPixelPoint(
+                    x = pt.requiredDouble("x"),
+                    y = pt.requiredDouble("y"),
+                )
+            } ?: defaultDesired
+            val opts = AiCandidateVerificationOptions(
+                desiredOffsetPoint = caseDesired,
+                isClickPositionMode = true,
+            )
+            val reranked = rerankAiCandidates(snapshot, subset, pickedNode, opts)
+            val assessment = assessAiAutoRepairNeed(snapshot, reranked, pickedNode, opts)
+            add(
+                buildJsonObject {
+                    put("id", item.requiredString("id"))
+                    put(
+                        "reranked",
+                        buildJsonObject {
+                            putJsonArray("rankedCandidateIds") {
+                                reranked.rankedCandidates.forEach { add(JsonPrimitive(it.id)) }
+                            }
+                            put("bestPassed", reranked.bestPassed)
+                            put("repairedCount", reranked.repairedCount)
+                            putJsonArray("verifications") {
+                                reranked.verifications.forEach {
+                                    add(projectAiPositionCandidateVerification(it))
+                                }
+                            }
+                        },
+                    )
+                    put(
+                        "assessment",
+                        buildJsonObject {
+                            put("needsRepair", assessment.needsRepair)
+                            putJsonArray("reasons") {
+                                assessment.reasons.forEach { add(JsonPrimitive(it)) }
+                            }
+                        },
+                    )
+                },
+            )
+        }
+    }
+
+    val overrideRestoreResults = buildJsonArray {
+        for (caseEl in input.getValue("overrideRestoreCases").jsonArray) {
+            val item = caseEl.jsonObject
+            val cid = item.requiredString("candidateId")
+            val base = candidateById[cid] ?: error("unknown override candidate: $cid")
+            var current = base
+            for (posEl in item.getValue("overrides").jsonArray) {
+                current = overrideAiCandidatePosition(
+                    current,
+                    GkdPosition.fromJsonObject(posEl.jsonObject),
+                )
+            }
+            val restored = restoreAiCandidatePosition(current)
+            val overriddenRule = current.app.groups[0].rules[0]
+            val restoredRule = restored.app.groups[0].rules[0]
+            add(
+                buildJsonObject {
+                    put("id", item.requiredString("id"))
+                    put(
+                        "overriddenAction",
+                        overriddenRule.action?.let(::JsonPrimitive) ?: JsonNull,
+                    )
+                    put(
+                        "overriddenPosition",
+                        overriddenRule.position?.toJsonObject() ?: JsonNull,
+                    )
+                    put(
+                        "originalPosition",
+                        current.originalPosition?.toJsonObject() ?: JsonNull,
+                    )
+                    put("overriddenHasSwipeArg", overriddenRule.swipeArg != null)
+                    putJsonArray("overriddenMatches") {
+                        overriddenRule.matches.forEach { add(JsonPrimitive(it)) }
+                    }
+                    put(
+                        "restoredAction",
+                        restoredRule.action?.let(::JsonPrimitive) ?: JsonNull,
+                    )
+                    put(
+                        "restoredPosition",
+                        restoredRule.position?.toJsonObject() ?: JsonNull,
+                    )
+                    putJsonArray("restoredMatches") {
+                        restoredRule.matches.forEach { add(JsonPrimitive(it)) }
+                    }
+                },
+            )
+        }
+    }
+
+    val fewShotObj = input.getValue("fewShotCase").jsonObject
+    val anchorNodeId = fewShotObj.requiredInt("anchorNodeId")
+    val topK = fewShotObj.requiredInt("topK")
+    val anchorNode = snapshot.nodeById[anchorNodeId]
+        ?: error("missing fewShot anchor #$anchorNodeId")
+    val fewShotPick = pickExistingNode(snapshot, anchorNode)
+    val defaultHits = retrieveOnDeviceFewShot(snapshot, fewShotPick, k = topK)
+    val positionHits = retrieveOnDeviceFewShot(
+        snapshot = snapshot,
+        pickResult = fewShotPick,
+        k = topK,
+        includePosition = true,
+    )
+    fun projectHit(hit: com.gkdrulebuilder.android.domain.ai.FewShotHit): JsonObject =
+        buildJsonObject {
+            put("recordId", hit.record.id)
+            put("selector", hit.record.selector)
+            put("kind", hit.record.selectorShape.kind)
+            put("score", testNumberJson(round6(hit.score)))
+            if (hit.record.position != null) {
+                put("action", hit.record.action ?: "clickCenter")
+                put("position", hit.record.position.toJsonObject())
+            }
+        }
+
+    return buildJsonObject {
+        put("pickedNodeId", pickedNodeId)
+        putJsonArray("verifications") {
+            verifications.forEach { add(projectAiPositionCandidateVerification(it)) }
+        }
+        put("cases", cases)
+        put("overrideRestoreResults", overrideRestoreResults)
+        put(
+            "fewShot",
+            buildJsonObject {
+                put("anchorNodeId", anchorNodeId)
+                put("topK", topK)
+                put(
+                    "defaultHasPositionExample",
+                    defaultHits.any { it.record.selectorShape.kind == "click_position" },
+                )
+                putJsonArray("defaultHits") { defaultHits.forEach { add(projectHit(it)) } }
+                putJsonArray("positionHits") { positionHits.forEach { add(projectHit(it)) } }
+            },
+        )
+    }
+}
+
 private fun assertClickPositionFixture(stem: String, expectedOperation: String) {
     val inputFile = File(FIXTURE_DIR, "$stem.input.json")
     val expectedFile = File(FIXTURE_DIR, "$stem.expected.json")
@@ -1034,6 +1255,7 @@ private fun assertClickPositionFixture(stem: String, expectedOperation: String) 
         "click-position-validation" -> runClickPositionValidation(input)
         "click-position-local-candidates" -> runClickPositionLocalCandidates(input)
         "click-position-flow-and-library" -> runClickPositionFlowAndLibrary(input)
+        "click-position-ai-verify" -> runClickPositionAiVerify(input)
         else -> error("unknown click-position operation: $expectedOperation")
     }
     val expectedResult = expected.getValue("result")
@@ -1042,7 +1264,7 @@ private fun assertClickPositionFixture(stem: String, expectedOperation: String) 
 
 class ClickPositionContractsTest {
     @Test
-    fun coversAllFiveClickPositionGoldenFixtures() {
+    fun coversAllSixClickPositionGoldenFixtures() {
         val inputFiles = FIXTURE_DIR.listFiles { file ->
             file.isFile && file.name.endsWith(".input.json")
         }?.sortedBy { it.name }
@@ -1050,6 +1272,7 @@ class ClickPositionContractsTest {
         assertEquals(
             listOf(
                 "adaptive-coordinates",
+                "ai-position-verify",
                 "flow-and-library-compat",
                 "local-offset-candidates",
                 "position-guardrails",
@@ -1057,6 +1280,11 @@ class ClickPositionContractsTest {
             ),
             inputFiles.map { it.name.removeSuffix(".input.json") },
         )
+    }
+
+    @Test
+    fun aiPositionVerifyMatchesGoldenFixture() {
+        assertClickPositionFixture("ai-position-verify", "click-position-ai-verify")
     }
 
     @Test

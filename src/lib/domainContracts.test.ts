@@ -81,8 +81,10 @@ import {
   buildAiThinkingParams,
   detectAiThinkingFamily,
   normalizeAiConfig,
+  overrideAiCandidatePosition,
   parseAiCandidates,
   resolveAiMaxTokensField,
+  restoreAiCandidatePosition,
   tryRepairJson5,
   type AiMaxTokensField,
   type AiRuleCandidate,
@@ -134,6 +136,7 @@ const OPERATIONS_BY_DIR: Record<string, readonly string[]> = {
     "click-position-validation",
     "click-position-local-candidates",
     "click-position-flow-and-library",
+    "click-position-ai-verify",
   ],
 };
 
@@ -1539,6 +1542,154 @@ function runClickPositionFlowAndLibrary(input: JsonRecord): JsonRecord {
   };
 }
 
+function runClickPositionAiVerify(input: JsonRecord): JsonRecord {
+  const snapshot = buildSnapshot(input);
+  const pickedNodeId = Number(input.pickedNodeId);
+  const pickedNode = snapshot.nodeById.get(pickedNodeId);
+  if (!pickedNode) {
+    throw new Error(`ai-position-verify: missing pickedNodeId #${pickedNodeId}`);
+  }
+  const defaultDesired = input.desiredOffsetPoint as { x: number; y: number };
+  const defaultOpts = {
+    desiredOffsetPoint: defaultDesired,
+    isClickPositionMode: true,
+  };
+  const candidates = input.candidates as AiRuleCandidate[];
+  const verifications = verifyAiCandidates(
+    snapshot,
+    candidates,
+    pickedNode,
+    defaultOpts,
+  );
+  const candidateById = new Map(
+    candidates.map((candidate) => [candidate.id, candidate] as const),
+  );
+
+  const assessmentCases = input.assessmentCases as Array<{
+    id: string;
+    candidateIds: string[];
+    desiredOffsetPoint?: { x: number; y: number };
+  }>;
+  const cases = assessmentCases.map((item) => {
+    const subset = item.candidateIds.map((candidateId) => {
+      const candidate = candidateById.get(candidateId);
+      if (!candidate) {
+        throw new Error(`unknown ai-position candidate: ${candidateId}`);
+      }
+      return candidate;
+    });
+    const opts = {
+      desiredOffsetPoint: item.desiredOffsetPoint ?? defaultDesired,
+      isClickPositionMode: true,
+    };
+    const reranked = rerankAiCandidates(snapshot, subset, pickedNode, opts);
+    const assessment = assessAiAutoRepairNeed(
+      snapshot,
+      reranked,
+      pickedNode,
+      opts,
+    );
+    return {
+      id: item.id,
+      reranked: {
+        rankedCandidateIds: reranked.rankedCandidates.map((c) => c.id),
+        bestPassed: reranked.bestPassed,
+        repairedCount: reranked.repairedCount,
+        verifications: reranked.verifications.map(projectAiCandidateVerification),
+      },
+      assessment: {
+        needsRepair: assessment.needsRepair,
+        reasons: [...assessment.reasons],
+      },
+    };
+  });
+
+  const overrideRestoreCases = input.overrideRestoreCases as Array<{
+    id: string;
+    candidateId: string;
+    overrides: GkdPosition[];
+  }>;
+  const overrideRestoreResults = overrideRestoreCases.map((item) => {
+    const base = candidateById.get(item.candidateId);
+    if (!base) {
+      throw new Error(`unknown override candidate: ${item.candidateId}`);
+    }
+    let current = base;
+    for (const nextPos of item.overrides) {
+      current = overrideAiCandidatePosition(current, nextPos);
+    }
+    const restored = restoreAiCandidatePosition(current);
+    const overriddenRule = current.app.groups[0].rules[0];
+    const restoredRule = restored.app.groups[0].rules[0];
+    return {
+      id: item.id,
+      overriddenAction: overriddenRule.action ?? null,
+      overriddenPosition: overriddenRule.position
+        ? (JSON.parse(JSON.stringify(overriddenRule.position)) as JsonRecord)
+        : null,
+      originalPosition: current.originalPosition
+        ? (JSON.parse(JSON.stringify(current.originalPosition)) as JsonRecord)
+        : null,
+      overriddenHasSwipeArg: overriddenRule.swipeArg !== undefined,
+      overriddenMatches: [...overriddenRule.matches],
+      restoredAction: restoredRule.action ?? null,
+      restoredPosition: restoredRule.position
+        ? (JSON.parse(JSON.stringify(restoredRule.position)) as JsonRecord)
+        : null,
+      restoredMatches: [...restoredRule.matches],
+    };
+  });
+
+  const fewShotCase = input.fewShotCase as {
+    anchorNodeId: number;
+    topK: number;
+  };
+  const fewShotAnchor = snapshot.nodeById.get(fewShotCase.anchorNodeId);
+  if (!fewShotAnchor) {
+    throw new Error(`missing fewShot anchor #${fewShotCase.anchorNodeId}`);
+  }
+  const fewShotPick = pickExistingNode(snapshot, fewShotAnchor);
+  const defaultHits = retrieveOnDeviceFewShot({
+    snapshot,
+    pickResult: fewShotPick,
+    k: fewShotCase.topK,
+  });
+  const positionHits = retrieveOnDeviceFewShot({
+    snapshot,
+    pickResult: fewShotPick,
+    k: fewShotCase.topK,
+    includePosition: true,
+  });
+  const projectHit = (hit: (typeof defaultHits)[number]) => ({
+    recordId: hit.record.id,
+    selector: hit.record.selector,
+    kind: hit.record.selectorShape.kind,
+    score: round6(hit.score),
+    ...(hit.record.position
+      ? {
+          action: hit.record.action ?? "clickCenter",
+          position: JSON.parse(JSON.stringify(hit.record.position)) as JsonRecord,
+        }
+      : {}),
+  });
+
+  return {
+    pickedNodeId,
+    verifications: verifications.map(projectAiCandidateVerification),
+    cases,
+    overrideRestoreResults,
+    fewShot: {
+      anchorNodeId: fewShotCase.anchorNodeId,
+      topK: fewShotCase.topK,
+      defaultHasPositionExample: defaultHits.some(
+        (hit) => hit.record.selectorShape.kind === "click_position",
+      ),
+      defaultHits: defaultHits.map(projectHit),
+      positionHits: positionHits.map(projectHit),
+    },
+  };
+}
+
 function runFixture(operation: string, input: JsonRecord): JsonRecord {
   switch (operation) {
     case "snapshot-normalize":
@@ -1581,6 +1732,8 @@ function runFixture(operation: string, input: JsonRecord): JsonRecord {
       return runClickPositionLocalCandidates(input);
     case "click-position-flow-and-library":
       return runClickPositionFlowAndLibrary(input);
+    case "click-position-ai-verify":
+      return runClickPositionAiVerify(input);
     default:
       throw new Error(`unknown contract operation: ${operation}`);
   }
@@ -2288,6 +2441,7 @@ describe("contracts/fixtures golden parity", () => {
         "click-position-validation",
         "click-position-local-candidates",
         "click-position-flow-and-library",
+        "click-position-ai-verify",
       ]),
     );
     const adaptiveResult = positionFixtures.find(

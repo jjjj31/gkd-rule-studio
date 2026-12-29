@@ -8,6 +8,10 @@ export type AuthoringFeedbackCategory =
   | "swipe-wrong-direction"
   | "swipe-loop"
   | "swipe-mistouch"
+  | "position-no-trigger"
+  | "position-false-trigger"
+  | "position-off-target"
+  | "position-no-effect"
   | "node-unavailable"
   | "static-unsatisfied"
   | "scope-or-timing-pending"
@@ -52,6 +56,10 @@ const CATEGORIES = new Set<AuthoringFeedbackCategory>([
   "swipe-wrong-direction",
   "swipe-loop",
   "swipe-mistouch",
+  "position-no-trigger",
+  "position-false-trigger",
+  "position-off-target",
+  "position-no-effect",
   "node-unavailable",
   "static-unsatisfied",
   "scope-or-timing-pending",
@@ -66,6 +74,10 @@ export const LABELS: Record<AuthoringFeedbackCategory, string> = {
   "swipe-wrong-direction": "滑动方向反了或位置偏了",
   "swipe-loop": "反复狂滑停不下来",
   "swipe-mistouch": "误滑了正常页面",
+  "position-no-trigger": "未触发（规则没匹配到锚点）",
+  "position-false-trigger": "误触发了正常页面（锚点太宽泛）",
+  "position-off-target": "触发了但点偏了（落点没对准目标）",
+  "position-no-effect": "触发了但没点掉（疑似动画未稳/穿透连点或点击被遮挡）",
   "node-unavailable": "节点不可用",
   "static-unsatisfied": "静态条件不满足",
   "scope-or-timing-pending": "范围或时机待核对",
@@ -80,11 +92,19 @@ const REPAIR_HINTS: Record<AuthoringFeedbackCategory, string> = {
   "swipe-wrong-direction": "对调或调整 swipeArg 起终点与坐标基准，可保留原触发选择器。",
   "swipe-loop": "补 [visibleToUser=true]、调大 actionCd（>=1200）或 actionDelay，必要时补 excludeMatches，可保留原触发选择器。",
   "swipe-mistouch": "缩窄 matches 并限制 activityIds，禁止重用原选择器。",
+  "position-no-trigger": "锚点选择器未命中目标弹窗，必须更换 matches（避开动态属性），必要时改选同弹窗内更稳的锚点并重算 position。",
+  "position-false-trigger": "锚点选择器过于宽泛导致误触正常页面，必须更换并收窄 matches（补弹窗业务文案、activityIds 与 [visibleToUser=true]），严禁重用原选择器。",
+  "position-off-target": "锚点已验证命中，允许保留原锚点 matches；建议开启 GKD「轨迹提示」核对真机红点落点，集中修订规则级 position 并保持 action: \"clickCenter\"。",
+  "position-no-effect": "锚点已验证命中，允许保留原锚点 matches；建议开启 GKD「轨迹提示」核对真机红点，集中调整 actionDelay / actionCd / matchRoot 或微调 position 避开遮挡，保持 action: \"clickCenter\"。",
   "node-unavailable": "重新抓取快照，并改用稳定的上下文。",
   "static-unsatisfied": "检查页面和 App 版本条件是否适用。",
   "scope-or-timing-pending": "核对 Activity、匹配窗口和冷却状态。",
   other: "补充症状、页面变化和是否误触。",
 };
+
+/** 真机核对点击偏移红点的轻量提示（TS + Kotlin 同构文案）。 */
+export const POSITION_TRAIL_HINT =
+  "真机核对提示：建议开启 GKD「轨迹提示」，测试一次即可直接看到真机点击红点是否落在关闭按钮上。";
 
 const LEGACY_RESULTS = new Set<AuthoringFeedbackCategory>([
   "not-triggered",
@@ -107,6 +127,59 @@ const SWIPE_GESTURE_OR_LOOP_CATEGORIES = new Set<AuthoringFeedbackCategory>([
 export function isSwipeGestureOrLoopFeedback(category: string): boolean {
   return SWIPE_GESTURE_OR_LOOP_CATEGORIES.has(category as AuthoringFeedbackCategory);
 }
+
+const POSITION_TRIGGER_OR_ANCHOR_CATEGORIES = new Set<AuthoringFeedbackCategory>([
+  "position-no-trigger",
+  "position-false-trigger",
+]);
+
+const POSITION_COORD_OR_TIMING_CATEGORIES = new Set<AuthoringFeedbackCategory>([
+  "position-off-target",
+  "position-no-effect",
+]);
+
+/** 判断该反馈是否属于点击偏移「触发/锚点类」失败（严禁复用原 matches）。 */
+export function isPositionTriggerOrAnchorFeedback(category: string): boolean {
+  return POSITION_TRIGGER_OR_ANCHOR_CATEGORIES.has(
+    category as AuthoringFeedbackCategory,
+  );
+}
+
+/** 判断该反馈是否属于点击偏移「坐标/时机类」失败（明确允许保留已验证命中的原锚点 matches）。 */
+export function isPositionCoordOrTimingFeedback(category: string): boolean {
+  return POSITION_COORD_OR_TIMING_CATEGORIES.has(
+    category as AuthoringFeedbackCategory,
+  );
+}
+
+/** 点击偏移模式下的结构化反馈选项（分根因：触发/锚点类 vs 坐标/时机类 vs 兜底）。 */
+export const POSITION_FEEDBACK_OPTIONS: ReadonlyArray<{
+  value: AuthoringFeedbackCategory;
+  label: string;
+  group: "trigger" | "position" | "fallback";
+}> = [
+  {
+    value: "position-no-trigger",
+    label: LABELS["position-no-trigger"],
+    group: "trigger",
+  },
+  {
+    value: "position-false-trigger",
+    label: LABELS["position-false-trigger"],
+    group: "trigger",
+  },
+  {
+    value: "position-off-target",
+    label: LABELS["position-off-target"],
+    group: "position",
+  },
+  {
+    value: "position-no-effect",
+    label: LABELS["position-no-effect"],
+    group: "position",
+  },
+  { value: "other", label: LABELS.other, group: "fallback" },
+];
 
 /**
  * 滑动模式下的失败反馈选项（供 M3 面板直接渲染）：

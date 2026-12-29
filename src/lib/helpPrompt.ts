@@ -10,19 +10,31 @@ import type {
 } from "../types/gkdSnapshot";
 import type { PromptScenarioInfo, RuleSettings } from "../types/ruleDraft";
 import {
+  AI_POSITION_RULE_CONTRACT,
+  AI_POSITION_RULE_EXAMPLE,
   AI_RULE_OUTPUT_CONTRACT,
   AI_RULE_OUTPUT_EXAMPLE,
   AI_SWIPE_RULE_CONTRACT,
   AI_SWIPE_RULE_EXAMPLE,
 } from "./aiRuleContract";
+import {
+  detectPositionAnchor,
+  formatPositionSummary,
+  isClickPositionEnabled,
+  resolvePositionDraft,
+} from "./clickPosition";
 import { isDynamicActivityId, isDynamicCountdownText } from "./countdownText";
 import {
   formatFewShotExamples,
   retrieveOnDeviceFewShot,
   type FewShotHit,
 } from "./fewShotRetrieval";
-import { detectSwipeAnchor } from "./swipeExpression";
-import { formatSwipeSummary, resolveSwipeDraftToArg } from "./swipeGuardrails";
+import { detectSwipeAnchor, evaluateGkdPosition } from "./swipeExpression";
+import {
+  buildCoordinateEnv,
+  formatSwipeSummary,
+  resolveSwipeDraftToArg,
+} from "./swipeGuardrails";
 import {
   buildVisualTargetIds,
   findSafeClickableAncestorWithDiagnostics,
@@ -120,6 +132,26 @@ const SWIPE_FEW_SHOT_LINES = [
   "滑动历史范例（只学习滑动字段结构与防连滑思路，appId/selector 不可照抄）：",
   '- 短视频按屏幕中轴上滑：matches: ["[text=\\"广告\\"][visibleToUser=true]"]；action: "swipe"；swipeArg: { start: { x: "screenWidth * 0.5", y: "screenHeight * 0.72" }, end: { x: "screenWidth * 0.5", y: "screenHeight * 0.28" }, duration: 280 }；actionDelay: 200；actionCd: 1200。',
   '- 广告卡片按节点右滑关闭：matches: ["[text=\\"广告\\"][visibleToUser=true]"]；action: "swipe"；swipeArg: { start: { left: "width * 0.18", top: "height * 0.5" }, end: { left: "width * 0.82", top: "height * 0.5" }, duration: 200 }；actionDelay: 300；actionCd: 1200。',
+];
+
+/** 点击偏移模式下替代普通点击专属硬规则/自检的偏移专属提示（避免强制 @ 抬升或误导点击容器中心）。 */
+const POSITION_RULE_HARD_RULES = [
+  "点击偏移规则硬规则（GKD v1.13+）：",
+  '- 必须在规则级显式写 action: "clickCenter"（长按保持 "longClickCenter"），严禁把 action/position 写到规则组级，严禁与 swipeArg 或 click/clickNode/longClick/longClickNode/back/none/swipe 混用。',
+  "- 规则级 position 横轴（left/right/x）与纵轴（top/bottom/y）各至少填 1 个，严禁任何 null 键；表达式仅允许 left/top/right/bottom/width/height/screenWidth/screenHeight/random 这 9 个变量 + 四则运算 + 圆括号 + 单前缀。",
+  "- 严禁使用 ^ / **、任何函数（min/max/clamp/round）、.5 / 2. 残缺小数、隐式乘法与写死的绝对像素常量；选择器内仍严禁写 [left=...]/[top=...] 像素过滤。",
+  "- 拉伸竖向容器贴顶/底边缘偏移（含节点外沿）纵轴乘 width（如 width * k）抗全面屏比例拉伸；弹窗卡片、横条或垂直中段纵轴乘 height（如 height * k）；允许负系数点击锚点边界外。",
+  "- 锚点节点只用于识别弹窗特征并作为偏移坐标参考系，不需要 clickable=true；严禁为了可点击强行用 @ 抬升到外层容器，选择器必须带 [visibleToUser=true] 防盲点。",
+  "- 允许改选同弹窗内更稳的锚点节点（如弹窗卡片或稳定业务文案节点）并重算相对 position，只要实算落点精准命中用户期望落点像素 (px, py) 附近且不落到正向危险 CTA 即可。",
+];
+
+const POSITION_RULE_SELF_CHECK = [
+  "输出前自检（在内部完成，不要输出自检过程）：",
+  '1. 每条点击偏移规则是否只在规则级显式写了 action: "clickCenter" 与 position，且规则组级无 action/position、无 swipeArg？',
+  "2. position 是否横纵轴齐全、没有 null 键、仅用 9 变量纯四则表达式、没有 ^/函数/写死绝对像素？",
+  "3. 锚点选择器是否带 [visibleToUser=true] 且具备稳定业务特征（无编造 vid/id、无硬编码倒计时或动态 activityId）？",
+  "4. 按命中锚点边界实算出的落点像素是否精准落在用户期望落点 (px, py) 附近且在屏幕物理边界内、未命中下载/安装等正向 CTA？",
+  "5. 只输出一个 json5 代码块，candidates 2-4 个。",
 ];
 
 export interface PromptInput {
@@ -255,6 +287,7 @@ export function buildHelpPrompt(input: PromptInput): string {
 
   const isBuiltin = audience === "builtin";
   const isSwipeMode = ruleSettings.action === "swipe";
+  const isPositionMode = isClickPositionEnabled(ruleSettings);
 
   const outputFormatLines = [
     "输出格式（严格按此格式输出，否则提取失败）：",
@@ -264,7 +297,9 @@ export function buildHelpPrompt(input: PromptInput): string {
     "4. summary 用 1 句话（≤60 字）说明验证思路和可能失败点；risk 用 1 句话（≤60 字）说明误触风险。",
     isSwipeMode
       ? "5. 测试版默认 3 个：A=保守方案（高置信稳定触发节点 selector + 标准 swipeArg 轨迹与合理防连滑参数），B=同框节点/父节点触发层验证或切换更稳的坐标基准/轨迹起终点，C=调整 actionDelay/actionCd/actionMaximum 等防连滑与触发时机参数；不要把滑动退化为 clickCenter，也不要为了凑数输出 4 个。"
-      : "5. 测试版默认 3 个：A=保守方案(高置信稳定 selector，不设 actionDelay 立即点击)，B=同框节点/父节点/真实按钮层验证（同样不设 actionDelay），C=调整 actionDelay/actionCd/actionMaximum 等执行参数（若当前已有明确跳过文案/容器，不要全套都加 actionDelay）；只有材料明确显示需要广告容器兜底时才加 D，不要为了凑数输出 4 个。",
+      : isPositionMode
+        ? '5. 测试版默认 3 个：A=保守方案（高置信稳定锚点 selector + 规则级 action: "clickCenter" 与精准相对 position），B=改选同弹窗内更稳的卡片容器或文本锚点并重算相对 position（保持实算落点精准命中目标像素），C=调整 actionDelay/actionCd/matchRoot 等防穿透与动画就绪参数；不要为了凑数输出 4 个。'
+        : "5. 测试版默认 3 个：A=保守方案(高置信稳定 selector，不设 actionDelay 立即点击)，B=同框节点/父节点/真实按钮层验证（同样不设 actionDelay），C=调整 actionDelay/actionCd/actionMaximum 等执行参数（若当前已有明确跳过文案/容器，不要全套都加 actionDelay）；只有材料明确显示需要广告容器兜底时才加 D，不要为了凑数输出 4 个。",
     "6. 如果内容接近长度限制，优先保证 JSON 完整闭合；不要重复节点树或规则解释。",
     ...(isBuiltin
       ? []
@@ -280,15 +315,23 @@ export function buildHelpPrompt(input: PromptInput): string {
         "- 本次生成滑动规则：触发节点只用于识别何时触发，不需要 clickable=true；请按 GKD v1.13+ 契约输出 action: \"swipe\" 与 swipeArg，不要把滑动改写成 clickCenter，也不要为了可点击强行用 @ 抬升外层容器。",
         "- 优先沿用用户已设定的滑动方向与坐标基准；若结合截图发现起点落入边缘手势区，或有更稳的起终点/防连滑参数，可在候选中一并优化。",
       ]
-    : [
-        "重要原则：",
-        "- pickedNode 是用户选中的目标区域，不是可以随意跳过的参考。第一条候选必须命中 pickedNode 本身，或与它矩形重合的视觉摞/它的安全 clickable 父容器；只有材料明确显示遮罩层、WebView 遮挡或真实按钮层时，才允许改点父子层或使用 clickCenter。禁止用同屏标题、兄弟 CTA、无关关闭图标代替目标。",
-        "- 不要因为单次 exact text 命中就忽略倒计时、WebView 遮挡、广告热区和 action 执行策略。",
-      ];
+    : isPositionMode
+      ? [
+          "重要原则：",
+          '- 本次生成点击偏移规则：锚点节点仅用于识别弹窗特征并作为坐标参考系，不需要 clickable=true；必须在规则级显式输出 action: "clickCenter" 与相对 position，严禁写到规则组级，严禁为了可点击强行用 @ 抬升破坏锚点边界。',
+          "- 明确允许改选同弹窗内更稳的锚点节点（例如用弹窗卡片容器或内部稳定业务文案节点替代裸全屏 ViewGroup）并重算相对 position，只要实算落点精准命中用户期望落点像素 (px, py) 附近且避开正向危险 CTA 即可。",
+        ]
+      : [
+          "重要原则：",
+          "- pickedNode 是用户选中的目标区域，不是可以随意跳过的参考。第一条候选必须命中 pickedNode 本身，或与它矩形重合的视觉摞/它的安全 clickable 父容器；只有材料明确显示遮罩层、WebView 遮挡或真实按钮层时，才允许改点父子层或使用 clickCenter。禁止用同屏标题、兄弟 CTA、无关关闭图标代替目标。",
+          "- 不要因为单次 exact text 命中就忽略倒计时、WebView 遮挡、广告热区和 action 执行策略。",
+        ];
 
   const actionDiagnosisRequirement = isSwipeMode
     ? "- 有触发但没滑走或反复狂滑时，优先调整 swipeArg（起终点/方向/时长）与 [visibleToUser=true]/actionCd/actionDelay；触发 selector 命中时可保留，不要只改 selector。"
-    : "- 有触发记录但没关时，优先诊断 actionDelay、clickCenter、actionMaximum、actionCd、forcedTime、matchRoot，不要只改 selector。";
+    : isPositionMode
+      ? "- 触发了但点偏或没点掉时，允许保留已验证命中的锚点 selector，优先调整规则级 position、actionDelay、actionCd、matchRoot，不要盲目丢弃正确锚点。"
+      : "- 有触发记录但没关时，优先诊断 actionDelay、clickCenter、actionMaximum、actionCd、forcedTime、matchRoot，不要只改 selector。";
 
   const lines = [
     "你是 GKD 规则专家。请根据下面的快照信息，为我生成稳定、低误触、尽量省电的 GKD 应用规则 JSON5。",
@@ -306,13 +349,15 @@ export function buildHelpPrompt(input: PromptInput): string {
     "",
     ...(isSwipeMode
       ? SWIPE_RULE_HARD_RULES
-      : [
-          ...GKD_RULE_DIAGNOSIS_STEPS,
-          "",
-          ...GKD_RULE_HARD_RULES,
-          "",
-          ...GKD_RULE_CONTRAST_EXAMPLES,
-        ]),
+      : isPositionMode
+        ? POSITION_RULE_HARD_RULES
+        : [
+            ...GKD_RULE_DIAGNOSIS_STEPS,
+            "",
+            ...GKD_RULE_HARD_RULES,
+            "",
+            ...GKD_RULE_CONTRAST_EXAMPLES,
+          ]),
     "",
     ...outputFormatLines,
     ...(isSwipeMode
@@ -325,16 +370,26 @@ export function buildHelpPrompt(input: PromptInput): string {
           AI_SWIPE_RULE_EXAMPLE,
           "",
         ]
-      : isBuiltin
-        ? [""]
-        : [
+      : isPositionMode
+        ? [
+            ...(isBuiltin ? [] : ["", AI_RULE_OUTPUT_CONTRACT]),
             "",
-            AI_RULE_OUTPUT_CONTRACT,
+            AI_POSITION_RULE_CONTRACT,
             "",
-            "完整 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：",
-            AI_RULE_OUTPUT_EXAMPLE,
+            "标准点击偏移 JSON5 示例（只学习偏移字段结构，不要照抄 appId/selector）：",
+            AI_POSITION_RULE_EXAMPLE,
             "",
-          ]),
+          ]
+        : isBuiltin
+          ? [""]
+          : [
+              "",
+              AI_RULE_OUTPUT_CONTRACT,
+              "",
+              "完整 JSON5 示例（只学习字段结构，不要照抄 appId/selector）：",
+              AI_RULE_OUTPUT_EXAMPLE,
+              "",
+            ]),
     "应用信息：",
     `- appId: ${snapshot.appId}`,
     `- appName: ${snapshot.appInfo?.name ?? "-"}`,
@@ -356,7 +411,11 @@ export function buildHelpPrompt(input: PromptInput): string {
         ]
       : []),
     "期望运行参数：",
-    ...formatRuleSettingsLines(ruleSettings),
+    ...formatRuleSettingsLines(
+      ruleSettings,
+      snapshot,
+      pickResult?.pickedNode ?? null,
+    ),
     "",
   ];
 
@@ -407,6 +466,10 @@ export function buildHelpPrompt(input: PromptInput): string {
     if (isSwipeMode) {
       lines.push(
         `【滑动规则】当前为滑动规则，触发节点 (#${pickedNode.id}) 仅用于识别何时触发，不需要 clickable=true，请勿强行用 @ 抬升或改为 clickCenter，并务必带 [visibleToUser=true]。`,
+      );
+    } else if (isPositionMode) {
+      lines.push(
+        `【点击偏移规则】当前为点击偏移规则，锚点节点 (#${pickedNode.id}) 仅用于识别弹窗特征并作为偏移坐标参考系，不需要 clickable=true；请勿强行用 @ 抬升到外层可点击容器（以免破坏坐标基准），请在规则级显式设置 action: "clickCenter" 与相对 position，并务必带 [visibleToUser=true]。若当前锚点缺少稳定特征，允许改选同弹窗内更稳的锚点节点并按期望落点像素重算 position。`,
       );
     } else if (!pickedNode.attr.clickable) {
       if (safeClickableTarget) {
@@ -529,10 +592,17 @@ export function buildHelpPrompt(input: PromptInput): string {
     // 点击模式的官方范例均为点击/关闭类，滑动模式只在存在滑动范例时召回滑动范例。
     lines.push(...SWIPE_FEW_SHOT_LINES, "");
   } else if (snapshot && pickResult) {
-    const clickFewShots = retrieveOnDeviceFewShot({ snapshot, pickResult, k: 2 });
+    const clickFewShots = retrieveOnDeviceFewShot({
+      snapshot,
+      pickResult,
+      k: 2,
+      includePosition: isPositionMode,
+    });
     if (clickFewShots.length > 0) {
       lines.push(
-        "相似历史案例（来自其它应用的官方标准答案，只学习属性选择、层级/兄弟/联合写法；案例里的 appId、vid、id、text、selector 都不能直接用于当前快照）：",
+        isPositionMode
+          ? "相似点击偏移案例（来自社区实测范例，只学习锚点选择与相对 position 比例写法；案例里的 appId、vid、id、text、selector 与具体系数都不能直接照抄）："
+          : "相似历史案例（来自其它应用的官方标准答案，只学习属性选择、层级/兄弟/联合写法；案例里的 appId、vid、id、text、selector 都不能直接用于当前快照）：",
         ...formatFewShotExamples(clickFewShots),
         "",
       );
@@ -559,13 +629,24 @@ export function buildHelpPrompt(input: PromptInput): string {
     );
   }
 
-  lines.push("", ...(isSwipeMode ? SWIPE_RULE_SELF_CHECK : GKD_RULE_SELF_CHECK));
+  lines.push(
+    "",
+    ...(isSwipeMode
+      ? SWIPE_RULE_SELF_CHECK
+      : isPositionMode
+        ? POSITION_RULE_SELF_CHECK
+        : GKD_RULE_SELF_CHECK),
+  );
 
   return lines.join("\n");
 }
 
 /** 运行参数行（不带「期望运行参数：」标题），单步 prompt 和多步每步场景参数共用。 */
-export function formatRuleSettingsLines(ruleSettings: RuleSettings): string[] {
+export function formatRuleSettingsLines(
+  ruleSettings: RuleSettings,
+  snapshot?: ParsedGkdSnapshot | null,
+  anchorNode?: NormalizedSnapshotNode | null,
+): string[] {
   const lines = [
     `- groupName: ${ruleSettings.groupName || "-"}`,
     `- activityIds: ${ruleSettings.activityIds || "(留空)"}`,
@@ -596,6 +677,51 @@ export function formatRuleSettingsLines(ruleSettings: RuleSettings): string[] {
           `  - duration: ${swipeArg.duration}ms`,
         );
       }
+    }
+  } else if (isClickPositionEnabled(ruleSettings)) {
+    const resolved = resolvePositionDraft(ruleSettings.positionDraft);
+    if (resolved.ok) {
+      const position = resolved.position;
+      const anchor = detectPositionAnchor(position);
+      const anchorLabel =
+        anchor === "screen"
+          ? "按屏幕比例"
+          : anchor === "node"
+            ? "按节点偏移"
+            : "自定义表达式";
+      const summary = formatPositionSummary(
+        position,
+        snapshot ?? null,
+        anchorNode ?? null,
+      );
+      let evaluatedPixelLine: string | null = null;
+      let targetPixelText = "(px, py)";
+      if (snapshot) {
+        const env = {
+          ...buildCoordinateEnv(snapshot, anchorNode ?? null),
+          random: 0.5,
+        };
+        const evalRes = evaluateGkdPosition(position, env);
+        if (evalRes.ok) {
+          const px = Math.round(evalRes.x);
+          const py = Math.round(evalRes.y);
+          targetPixelText = `(${px}, ${py})`;
+          evaluatedPixelLine = `  - 用户期望偏移落点像素: (${px}, ${py})`;
+        }
+      }
+      lines.push(
+        "- 用户当前点击偏移参考（允许改选同弹窗内更稳的锚点节点并重算相对 position，只要实算落点精准命中用户期望落点像素附近即可）：",
+        ...(anchorNode
+          ? [
+              `  - 当前锚点节点: #${anchorNode.id} ${shortName(anchorNode.attr.name)} bounds=[${anchorNode.attr.left},${anchorNode.attr.top},${anchorNode.attr.right},${anchorNode.attr.bottom}] (${anchorNode.attr.width}x${anchorNode.attr.height})`,
+            ]
+          : []),
+        `  - 坐标基准: ${anchorLabel}`,
+        `  - 偏移摘要: ${summary}`,
+        ...(evaluatedPixelLine ? [evaluatedPixelLine] : []),
+        `  - 参考 position: ${JSON.stringify(position)}`,
+        `  - 换锚点说明: 若当前锚点为裸全屏/无特征大容器，允许改选同弹窗内更稳的卡片容器或文本节点作为锚点并重算相对 position，只要实算落点精准命中 ${targetPixelText} 附近即可。`,
+      );
     }
   }
   return lines;

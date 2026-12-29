@@ -7,14 +7,20 @@ import com.gkdrulebuilder.android.domain.core.canSelectorFastQuery
 import com.gkdrulebuilder.android.domain.core.findSafeClickableAncestor
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
 import com.gkdrulebuilder.android.domain.rules.AppRuleGroupDraft
+import com.gkdrulebuilder.android.domain.rules.ClickPositionAnchor
+import com.gkdrulebuilder.android.domain.rules.ClickPositionDraftConfig
 import com.gkdrulebuilder.android.domain.rules.GkdPosition
 import com.gkdrulebuilder.android.domain.rules.GkdSwipeArg
+import com.gkdrulebuilder.android.domain.rules.PositionGuardrailReport
 import com.gkdrulebuilder.android.domain.rules.RiskWords
 import com.gkdrulebuilder.android.domain.rules.RuleDraft
 import com.gkdrulebuilder.android.domain.rules.StringOrList
+import com.gkdrulebuilder.android.domain.rules.detectPositionAnchor
+import com.gkdrulebuilder.android.domain.rules.evaluatePositionGuardrails
 import com.gkdrulebuilder.android.domain.rules.isDynamicActivityId
 import com.gkdrulebuilder.android.domain.rules.isDynamicCountdownText
 import com.gkdrulebuilder.android.domain.rules.isSkipLikeText
+import com.gkdrulebuilder.android.domain.rules.resolvePositionDraft
 import com.gkdrulebuilder.android.domain.rules.toJsonElement
 import com.gkdrulebuilder.android.domain.rules.validateAppRuleAgainstSnapshot
 import com.gkdrulebuilder.android.domain.swipe.SwipeGuardrailResult
@@ -32,8 +38,10 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import java.util.Locale
 
 private val OVERLAY_RESOURCE_SIGNALS = listOf(
     "shade",
@@ -127,19 +135,271 @@ private val GENERIC_FRAMEWORK_ID_RE = Regex(
 private val WEBVIEW_NAME_RE = Regex("webview", RegexOption.IGNORE_CASE)
 private val DIGITS_ONLY_RE = Regex("""^[0-9]+$""")
 
+data class RulePositionDeviation(
+    val tier: String, // "exact" | "soft_drift" | "wrong_position"
+    val evalX: Double,
+    val evalY: Double,
+    val targetX: Double,
+    val targetY: Double,
+    val dx: Double,
+    val dy: Double,
+    val distPx: Double,
+    val shortSide: Double,
+    val softDiagnostic: String? = null,
+    val hardDiagnostic: String? = null,
+)
+
+data class RuleClickPositionAnalysis(
+    val isPositionRule: Boolean,
+    val hasGroupPosition: Boolean,
+    val hasRulePosition: Boolean,
+    val hasValidRulePosition: Boolean,
+    val failureCodes: List<AiVerificationFailureCode>,
+    val hardDiagnostics: List<String>,
+    val softDiagnostics: List<String>,
+    val report: PositionGuardrailReport?,
+    val targetDeviation: RulePositionDeviation?,
+    val positionTargetAccepted: Boolean,
+)
+
+private fun formatSignedPx(delta: Long): String =
+    if (delta > 0L) "+$delta" else "$delta"
+
+fun analyzeRuleClickPosition(
+    snapshot: NormalizedSnapshot,
+    group: AppRuleGroupDraft,
+    rule: RuleDraft,
+    hitNodes: List<NormalizedSnapshotNode>,
+    options: AiCandidateVerificationOptions = AiCandidateVerificationOptions(),
+): RuleClickPositionAnalysis {
+    if (isEffectiveSwipeRule(group, rule)) {
+        return RuleClickPositionAnalysis(
+            isPositionRule = false,
+            hasGroupPosition = false,
+            hasRulePosition = false,
+            hasValidRulePosition = false,
+            failureCodes = emptyList(),
+            hardDiagnostics = emptyList(),
+            softDiagnostics = emptyList(),
+            report = null,
+            targetDeviation = null,
+            positionTargetAccepted = false,
+        )
+    }
+
+    val hasGroupPosition = group.position != null
+    val hasRulePosition = rule.position != null
+    if (!hasGroupPosition && !hasRulePosition) {
+        return RuleClickPositionAnalysis(
+            isPositionRule = false,
+            hasGroupPosition = false,
+            hasRulePosition = false,
+            hasValidRulePosition = false,
+            failureCodes = emptyList(),
+            hardDiagnostics = emptyList(),
+            softDiagnostics = emptyList(),
+            report = null,
+            targetDeviation = null,
+            positionTargetAccepted = false,
+        )
+    }
+
+    val failureCodes = LinkedHashSet<AiVerificationFailureCode>()
+    val hardDiagnostics = mutableListOf<String>()
+    val softDiagnostics = mutableListOf<String>()
+
+    if (hasGroupPosition) {
+        failureCodes.add(AiVerificationFailureCode.INVALID_POSITION)
+        hardDiagnostics.add(
+            "规则组级 position 会被 GKD v1.13+ 静默丢弃，必须写到规则级 rules[].position 并显式设置 action: \"clickCenter\"。",
+        )
+    }
+
+    val ruleAction = rule.action
+    val groupAction = group.action
+    var hasActionConflict = false
+    if (
+        ruleAction != null &&
+        ruleAction != "clickCenter" &&
+        ruleAction != "longClickCenter"
+    ) {
+        hasActionConflict = true
+        failureCodes.add(AiVerificationFailureCode.INVALID_POSITION)
+        hardDiagnostics.add(
+            "action \"$ruleAction\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position。",
+        )
+    } else if (
+        ruleAction == null &&
+        groupAction != null &&
+        groupAction != "clickCenter" &&
+        groupAction != "longClickCenter"
+    ) {
+        hasActionConflict = true
+        failureCodes.add(AiVerificationFailureCode.INVALID_POSITION)
+        hardDiagnostics.add(
+            "规则组级 action \"$groupAction\" 与点击偏移 position 冲突且组级 action 会被 GKD 静默忽略，请在规则级显式设置 action: \"clickCenter\"。",
+        )
+    }
+
+    var report: PositionGuardrailReport? = null
+    var targetDeviation: RulePositionDeviation? = null
+
+    val rulePosition = rule.position
+    if (rulePosition != null) {
+        val resolved = resolvePositionDraft(
+            ClickPositionDraftConfig(
+                enabled = true,
+                anchor = ClickPositionAnchor.CUSTOM,
+                position = rulePosition,
+            ),
+        )
+        if (!resolved.ok || resolved.position == null) {
+            failureCodes.add(AiVerificationFailureCode.INVALID_POSITION)
+            for (key in resolved.errorFields) {
+                hardDiagnostics.add("position.$key 非法：${resolved.errors[key]}")
+            }
+        } else {
+            val anchorForEval = hitNodes.firstOrNull()
+            val posAnchor = detectPositionAnchor(resolved.position)
+            if (anchorForEval != null || posAnchor == ClickPositionAnchor.SCREEN) {
+                report = evaluatePositionGuardrails(
+                    position = resolved.position,
+                    snapshot = snapshot,
+                    anchorNode = anchorForEval,
+                    rule = rule,
+                    group = group,
+                )
+                val evaluation = report.evaluation
+                if (evaluation == null) {
+                    failureCodes.add(AiVerificationFailureCode.INVALID_POSITION)
+                    for (err in report.hardErrors) {
+                        if (hasActionConflict && err.contains("与点击偏移 position 冲突")) {
+                            continue
+                        }
+                        hardDiagnostics.add("点击偏移静态校验失败：$err")
+                    }
+                } else if (!evaluation.inBounds) {
+                    failureCodes.add(AiVerificationFailureCode.POSITION_OUT_OF_BOUNDS)
+                    hardDiagnostics.add(
+                        "点击偏移落点越界：(${Math.round(evaluation.x)}, ${Math.round(evaluation.y)}) 超出屏幕 [0,${snapshot.screenWidth}] × [0,${snapshot.screenHeight}]。",
+                    )
+                } else {
+                    for (warning in report.softWarnings) {
+                        softDiagnostics.add("偏移风险：${warning.label}（${warning.reason}）")
+                    }
+                    val desired = options.desiredOffsetPoint
+                    if (desired != null && desired.x.isFinite() && desired.y.isFinite()) {
+                        val shortSide = max(
+                            1,
+                            min(snapshot.screenWidth, snapshot.screenHeight),
+                        ).toDouble()
+                        val dx = evaluation.x - desired.x
+                        val dy = evaluation.y - desired.y
+                        val distPx = hypot(dx, dy)
+                        val tier1Max = shortSide * 0.04
+                        val tier2Max = shortSide * 0.08
+                        val evalXR = Math.round(evaluation.x)
+                        val evalYR = Math.round(evaluation.y)
+                        val targetXR = Math.round(desired.x)
+                        val targetYR = Math.round(desired.y)
+                        val distR = Math.round(distPx)
+                        if (distPx <= tier1Max) {
+                            targetDeviation = RulePositionDeviation(
+                                tier = "exact",
+                                evalX = evaluation.x,
+                                evalY = evaluation.y,
+                                targetX = desired.x,
+                                targetY = desired.y,
+                                dx = dx,
+                                dy = dy,
+                                distPx = distPx,
+                                shortSide = shortSide,
+                            )
+                        } else if (distPx <= tier2Max) {
+                            val pct = String.format(Locale.US, "%.1f", (distPx / shortSide) * 100.0)
+                            val softDiag =
+                                "偏移落点轻微漂移：实算落点 ($evalXR, $evalYR) 距目标 ($targetXR, $targetYR) 偏移约 ${distR}px（短边 $pct%），可在画布原地微调。"
+                            softDiagnostics.add(softDiag)
+                            targetDeviation = RulePositionDeviation(
+                                tier = "soft_drift",
+                                evalX = evaluation.x,
+                                evalY = evaluation.y,
+                                targetX = desired.x,
+                                targetY = desired.y,
+                                dx = dx,
+                                dy = dy,
+                                distPx = distPx,
+                                shortSide = shortSide,
+                                softDiagnostic = softDiag,
+                            )
+                        } else {
+                            val dxR = Math.round(dx)
+                            val dyR = Math.round(dy)
+                            val hardDiag =
+                                "偏移落点偏差过大：实算落点 ($evalXR, $evalYR)，目标落点 ($targetXR, $targetYR)，偏差 (Δx=${formatSignedPx(dxR)}px, Δy=${formatSignedPx(dyR)}px)，距离约 ${distR}px（超出短边 8% 阈值 ${Math.round(tier2Max)}px）。"
+                            failureCodes.add(AiVerificationFailureCode.WRONG_POSITION)
+                            hardDiagnostics.add(hardDiag)
+                            targetDeviation = RulePositionDeviation(
+                                tier = "wrong_position",
+                                evalX = evaluation.x,
+                                evalY = evaluation.y,
+                                targetX = desired.x,
+                                targetY = desired.y,
+                                dx = dx,
+                                dy = dy,
+                                distPx = distPx,
+                                shortSide = shortSide,
+                                hardDiagnostic = hardDiag,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val hasValidRulePosition =
+        hasRulePosition &&
+            !hasGroupPosition &&
+            AiVerificationFailureCode.INVALID_POSITION !in failureCodes &&
+            AiVerificationFailureCode.POSITION_OUT_OF_BOUNDS !in failureCodes &&
+            report?.evaluation?.inBounds == true
+
+    val positionTargetAccepted =
+        hasValidRulePosition &&
+            targetDeviation != null &&
+            targetDeviation.tier != "wrong_position" &&
+            hitNodes.size == 1
+
+    return RuleClickPositionAnalysis(
+        isPositionRule = true,
+        hasGroupPosition = hasGroupPosition,
+        hasRulePosition = hasRulePosition,
+        hasValidRulePosition = hasValidRulePosition,
+        failureCodes = failureCodes.toList(),
+        hardDiagnostics = hardDiagnostics,
+        softDiagnostics = softDiagnostics,
+        report = report,
+        targetDeviation = targetDeviation,
+        positionTargetAccepted = positionTargetAccepted,
+    )
+}
+
 fun verifyAiCandidates(
     snapshot: NormalizedSnapshot,
     candidates: List<AiRuleCandidate>,
     pickedNode: NormalizedSnapshotNode?,
+    options: AiCandidateVerificationOptions = AiCandidateVerificationOptions(),
 ): List<AiCandidateVerification> {
     val expectedNode = pickedNode?.let { snapshot.nodeById[it.id] }
-    return candidates.map { verifyCandidate(snapshot, it, expectedNode) }
+    return candidates.map { verifyCandidate(snapshot, it, expectedNode, options) }
 }
 
 private fun verifyCandidate(
     snapshot: NormalizedSnapshot,
     candidate: AiRuleCandidate,
     pickedNode: NormalizedSnapshotNode?,
+    options: AiCandidateVerificationOptions,
 ): AiCandidateVerification {
     val candidateCodes = LinkedHashSet<AiVerificationFailureCode>()
     val candidateDiagnostics = mutableListOf<String>()
@@ -174,6 +434,7 @@ private fun verifyCandidate(
                 pickedNode = pickedNode,
                 targetIds = targetIds,
                 appIdMismatch = candidate.app.id != snapshot.appId,
+                options = options,
             )
             rules.add(result)
             candidateCodes.addAll(result.failureCodes)
@@ -192,16 +453,16 @@ private fun verifyCandidate(
 
     val matchedNodeIds = uniqueSorted(rules.flatMap { it.hitNodeIds })
     val hitPickedNode =
-        targetIds != null && matchedNodeIds.any { it in targetIds }
-    val extraNodeIds = if (targetIds == null) {
-        matchedNodeIds
-    } else {
-        matchedNodeIds.filter { it !in targetIds }
-    }
+        (targetIds != null && matchedNodeIds.any { it in targetIds }) ||
+            rules.any { it.hitPickedNode }
+    val extraNodeIds = uniqueSorted(rules.flatMap { it.extraNodeIds })
 
     val dangerousFailedRules = rules.filter { rule ->
         rule.failureCodes.contains(AiVerificationFailureCode.INVALID_SELECTOR) ||
             rule.failureCodes.contains(AiVerificationFailureCode.WRONG_TARGET) ||
+            rule.failureCodes.contains(AiVerificationFailureCode.INVALID_POSITION) ||
+            rule.failureCodes.contains(AiVerificationFailureCode.POSITION_OUT_OF_BOUNDS) ||
+            rule.failureCodes.contains(AiVerificationFailureCode.WRONG_POSITION) ||
             (
                 rule.failureCodes.contains(AiVerificationFailureCode.MULTI_HIT) &&
                     rule.extraNodeIds.isNotEmpty()
@@ -211,6 +472,9 @@ private fun verifyCandidate(
         val badCodes = badRule.failureCodes.filter {
             it == AiVerificationFailureCode.INVALID_SELECTOR ||
                 it == AiVerificationFailureCode.WRONG_TARGET ||
+                it == AiVerificationFailureCode.INVALID_POSITION ||
+                it == AiVerificationFailureCode.POSITION_OUT_OF_BOUNDS ||
+                it == AiVerificationFailureCode.WRONG_POSITION ||
                 it == AiVerificationFailureCode.MULTI_HIT
         }
         candidateDiagnostics.add(
@@ -259,6 +523,7 @@ private fun verifyRule(
     pickedNode: NormalizedSnapshotNode?,
     targetIds: Set<Int>?,
     appIdMismatch: Boolean,
+    options: AiCandidateVerificationOptions,
 ): AiRuleVerification {
     val failureCodes = LinkedHashSet<AiVerificationFailureCode>()
     val diagnostics = mutableListOf<String>()
@@ -396,11 +661,29 @@ private fun verifyRule(
         }
     }
 
-    if (pickedNode != null && outsideTarget.isNotEmpty()) {
+    val positionAnalysis = analyzeRuleClickPosition(
+        snapshot = snapshot,
+        group = group,
+        rule = rule,
+        hitNodes = hitNodes,
+        options = options,
+    )
+    val usesDesiredOffsetPoint = positionAnalysis.isPositionRule &&
+        options.desiredOffsetPoint != null &&
+        options.desiredOffsetPoint.x.isFinite() &&
+        options.desiredOffsetPoint.y.isFinite()
+
+    if (pickedNode != null && outsideTarget.isNotEmpty() && !usesDesiredOffsetPoint) {
         failureCodes.add(AiVerificationFailureCode.WRONG_TARGET)
         diagnostics.add(
             "selector 命中了 ${formatNodeList(outsideTarget)}，但用户选的是 ${formatNode(pickedNode)}。",
         )
+    }
+
+    if (positionAnalysis.isPositionRule) {
+        failureCodes.addAll(positionAnalysis.failureCodes)
+        diagnostics.addAll(positionAnalysis.hardDiagnostics)
+        diagnostics.addAll(positionAnalysis.softDiagnostics)
     }
 
     if (isEffectiveSwipeRule(group, rule)) {
@@ -435,9 +718,15 @@ private fun verifyRule(
         }
     }
 
+    val hasHardPositionFailure =
+        failureCodes.contains(AiVerificationFailureCode.INVALID_POSITION) ||
+            failureCodes.contains(AiVerificationFailureCode.POSITION_OUT_OF_BOUNDS) ||
+            failureCodes.contains(AiVerificationFailureCode.WRONG_POSITION)
+
     val status = when {
         failureCodes.contains(AiVerificationFailureCode.INVALID_SELECTOR) ||
-            failureCodes.contains(AiVerificationFailureCode.SWIPE_INVALID) -> {
+            failureCodes.contains(AiVerificationFailureCode.SWIPE_INVALID) ||
+            hasHardPositionFailure -> {
             AiVerificationStatus.FAIL
         }
 
@@ -450,6 +739,19 @@ private fun verifyRule(
         else -> AiVerificationStatus.FAIL
     }
 
+    val effectiveTargetIds =
+        if (
+            positionAnalysis.positionTargetAccepted &&
+            !failureCodes.contains(AiVerificationFailureCode.MULTI_HIT)
+        ) {
+            buildSet {
+                if (targetIds != null) addAll(targetIds)
+                hitNodes.forEach { add(it.id) }
+            }
+        } else {
+            targetIds
+        }
+
     return ruleResult(
         groupIndex = groupIndex,
         ruleIndex = ruleIndex,
@@ -458,7 +760,7 @@ private fun verifyRule(
         status = status,
         hitNodes = hitNodes,
         pickedNode = pickedNode,
-        targetIds = targetIds,
+        targetIds = effectiveTargetIds,
         failureCodes = failureCodes,
         diagnostics = diagnostics,
     )
@@ -1260,7 +1562,7 @@ private fun scoreAndRankPreRepaired(
     pickedNode: NormalizedSnapshotNode?,
     options: AiCandidateVerificationOptions,
 ): RankedCandidatesResult {
-    val verifications = verifyAiCandidates(snapshot, candidates, pickedNode)
+    val verifications = verifyAiCandidates(snapshot, candidates, pickedNode, options)
     val verificationByCandidateId = LinkedHashMap<String, AiCandidateVerification>()
     verifications.forEach { verificationByCandidateId[it.candidateId] = it }
 
@@ -1292,6 +1594,7 @@ private fun scoreAndRankPreRepaired(
                     verification.failureCodes.contains(AiVerificationFailureCode.ACTIVITY_MISMATCH) -> 45
                     verification.failureCodes.contains(AiVerificationFailureCode.WRONG_TARGET) -> 30
                     verification.failureCodes.contains(AiVerificationFailureCode.MULTI_HIT) -> 25
+                    verification.failureCodes.contains(AiVerificationFailureCode.WRONG_POSITION) -> 20
                     verification.failureCodes.contains(AiVerificationFailureCode.ZERO_HIT) -> 10
                     else -> 0
                 }
@@ -1560,6 +1863,15 @@ fun assessAiAutoRepairNeed(
             topVerification.failureCodes.contains(AiVerificationFailureCode.ZERO_HIT) ->
                 reasons.add("候选在当前快照中 0 命中")
 
+            topVerification.failureCodes.contains(AiVerificationFailureCode.WRONG_POSITION) ->
+                reasons.add("候选点击偏移实算落点与用户期望目标偏差过大（超过短边 8%）")
+
+            topVerification.failureCodes.contains(AiVerificationFailureCode.POSITION_OUT_OF_BOUNDS) ->
+                reasons.add("候选点击偏移落点超出屏幕物理边界")
+
+            topVerification.failureCodes.contains(AiVerificationFailureCode.INVALID_POSITION) ->
+                reasons.add("候选点击偏移 position 配置不合法（语法错误、组级 position、action 冲突或除零）")
+
             topVerification.failureCodes.contains(AiVerificationFailureCode.WRONG_TARGET) ->
                 reasons.add("候选未命中用户选中的目标节点（错靶）")
 
@@ -1594,11 +1906,25 @@ fun assessAiAutoRepairNeed(
     var flaggedSwipeNoArg = false
     var flaggedSwipePosition = false
     var flaggedSwipeHard = false
+    var flaggedPositionHard = false
 
     for (entry in entries) {
         val action = getEffectiveAction(entry.group, entry.rule)
         val isNonClickAction = action != null && action in NON_CLICK_ACTIONS
         val isCenterClick = action != null && action in CENTER_CLICK_ACTIONS
+        val positionAnalysis = analyzeRuleClickPosition(
+            snapshot = snapshot,
+            group = entry.group,
+            rule = entry.rule,
+            hitNodes = entry.hitNodes,
+            options = options,
+        )
+        val isValidPositionRule = positionAnalysis.hasValidRulePosition
+
+        if (positionAnalysis.isPositionRule && !flaggedPositionHard && positionAnalysis.hardDiagnostics.isNotEmpty()) {
+            flaggedPositionHard = true
+            reasons.addAll(positionAnalysis.hardDiagnostics)
+        }
 
         if (isEffectiveSwipeRule(entry.group, entry.rule)) {
             val effectiveSwipeArg = getEffectiveSwipeArg(entry.group, entry.rule)
@@ -1643,6 +1969,7 @@ fun assessAiAutoRepairNeed(
             !flaggedUnclickable &&
             !isNonClickAction &&
             !isCenterClick &&
+            !isValidPositionRule &&
             entry.primaryHitNode != null &&
             !entry.primaryHitNode.attr.clickable
         ) {
@@ -1653,6 +1980,7 @@ fun assessAiAutoRepairNeed(
         if (
             !flaggedOverlay &&
             !isNonClickAction &&
+            !isValidPositionRule &&
             entry.hitNodes.any { isOverlayOrHotAreaNode(snapshot, it) }
         ) {
             flaggedOverlay = true
@@ -1661,15 +1989,21 @@ fun assessAiAutoRepairNeed(
             )
         }
 
-        if (
-            !flaggedDangerousCta &&
-            !isNonClickAction &&
-            entry.hitNodes.any(::isDangerousCtaNode)
-        ) {
-            flaggedDangerousCta = true
-            reasons.add(
-                "命中目标包含下载/安装/打开/查看详情/跳转/购买等正向危险 CTA 文案，禁止作为点击目标",
-            )
+        if (!flaggedDangerousCta && !isNonClickAction) {
+            if (isValidPositionRule) {
+                val ctaWarning = positionAnalysis.report?.softWarnings?.firstOrNull {
+                    it.code == "dangerous-cta-at-point"
+                }
+                if (ctaWarning != null) {
+                    flaggedDangerousCta = true
+                    reasons.add("${ctaWarning.label}：${ctaWarning.reason}")
+                }
+            } else if (entry.hitNodes.any(::isDangerousCtaNode)) {
+                flaggedDangerousCta = true
+                reasons.add(
+                    "命中目标包含下载/安装/打开/查看详情/跳转/购买等正向危险 CTA 文案，禁止作为点击目标",
+                )
+            }
         }
 
         if (!flaggedCountdown && hasDynamicCountdownLiteral(entry.allMatches)) {
@@ -1758,11 +2092,21 @@ private fun executionReadinessAdjustment(
     var rulesWithSelectors = 0
     var rulesWithAnchor = 0
     val appliedSwipeWarnings = LinkedHashSet<String>()
+    val appliedPositionWarnings = LinkedHashSet<String>()
+    var softDriftPenalized = false
 
     for (entry in entries) {
         val action = getEffectiveAction(entry.group, entry.rule)
         val isNonClickAction = action != null && action in NON_CLICK_ACTIONS
         val isCenterClick = action != null && action in CENTER_CLICK_ACTIONS
+        val positionAnalysis = analyzeRuleClickPosition(
+            snapshot = snapshot,
+            group = entry.group,
+            rule = entry.rule,
+            hitNodes = entry.hitNodes,
+            options = options,
+        )
+        val isValidPositionRule = positionAnalysis.hasValidRulePosition
 
         if (isEffectiveSwipeRule(entry.group, entry.rule)) {
             val effectiveSwipeArg = getEffectiveSwipeArg(entry.group, entry.rule)
@@ -1781,10 +2125,22 @@ private fun executionReadinessAdjustment(
             }
         }
 
+        if (isValidPositionRule && positionAnalysis.report != null) {
+            for (warning in positionAnalysis.report.softWarnings) {
+                if (!appliedPositionWarnings.add(warning.code)) continue
+                delta += warning.penalty
+            }
+            if (!softDriftPenalized && positionAnalysis.targetDeviation?.tier == "soft_drift") {
+                delta -= 5
+                softDriftPenalized = true
+            }
+        }
+
         if (
             !unclickablePenalized &&
             !isNonClickAction &&
             !isCenterClick &&
+            !isValidPositionRule &&
             entry.primaryHitNode != null &&
             !entry.primaryHitNode.attr.clickable
         ) {
@@ -1795,6 +2151,7 @@ private fun executionReadinessAdjustment(
         if (
             !overlayPenalized &&
             !isNonClickAction &&
+            !isValidPositionRule &&
             entry.hitNodes.any { isOverlayOrHotAreaNode(snapshot, it) }
         ) {
             delta -= 40
@@ -1804,6 +2161,7 @@ private fun executionReadinessAdjustment(
         if (
             !ctaPenalized &&
             !isNonClickAction &&
+            !isValidPositionRule &&
             entry.hitNodes.any(::isDangerousCtaNode)
         ) {
             delta -= 45
@@ -2037,3 +2395,126 @@ private fun firstNonEmpty(vararg values: String?): String? =
 
 private fun jsonStringLiteral(value: String): String =
     JsonPrimitive(value).toString()
+
+fun candidateHasPositionRule(candidate: AiRuleCandidate): Boolean =
+    candidate.app.groups.any { group ->
+        group.rules.any { rule ->
+            !isEffectiveSwipeRule(group, rule) &&
+                (rule.position != null || group.position != null)
+        }
+    }
+
+fun collectCandidatePositionSummaries(
+    candidate: AiRuleCandidate,
+): List<CandidatePositionSummary> {
+    val summaries = mutableListOf<CandidatePositionSummary>()
+    for (group in candidate.app.groups) {
+        for (rule in group.rules) {
+            if (isEffectiveSwipeRule(group, rule)) continue
+            val pos = rule.position ?: group.position ?: continue
+            if (pos.entries().isEmpty()) continue
+            summaries.add(
+                CandidatePositionSummary(
+                    action = getEffectiveAction(group, rule) ?: "clickCenter",
+                    position = pos,
+                    actionDelay = rule.actionDelay ?: rule.delay ?: group.actionDelay ?: group.delay,
+                    actionCd = rule.actionCd ?: rule.cd ?: group.actionCd ?: group.cd,
+                    matchRoot = rule.matchRoot ?: group.matchRoot,
+                ),
+            )
+        }
+    }
+    return summaries
+}
+
+private fun findPrimaryPositionRuleIndex(candidate: AiRuleCandidate): Pair<Int, Int>? {
+    for ((gIdx, group) in candidate.app.groups.withIndex()) {
+        for ((rIdx, rule) in group.rules.withIndex()) {
+            if (!isEffectiveSwipeRule(group, rule) && (rule.position != null || group.position != null)) {
+                return gIdx to rIdx
+            }
+        }
+    }
+    if (candidate.app.groups.isNotEmpty() && candidate.app.groups[0].rules.isNotEmpty()) {
+        return 0 to 0
+    }
+    return null
+}
+
+fun overrideAiCandidatePosition(
+    candidate: AiRuleCandidate,
+    nextPosition: GkdPosition,
+): AiRuleCandidate {
+    val target = findPrimaryPositionRuleIndex(candidate) ?: return candidate
+    val (targetGroupIdx, targetRuleIdx) = target
+    val group = candidate.app.groups[targetGroupIdx]
+    val originalRule = group.rules[targetRuleIdx]
+    val previousPosition = originalRule.position ?: group.position
+    val resolvedAction =
+        if (originalRule.action == "longClickCenter" || group.action == "longClickCenter") {
+            "longClickCenter"
+        } else {
+            "clickCenter"
+        }
+
+    val nextGroups = candidate.app.groups.mapIndexed { gIdx, grp ->
+        if (gIdx != targetGroupIdx) {
+            grp
+        } else {
+            grp.copy(
+                position = null,
+                rules = grp.rules.mapIndexed { rIdx, rule ->
+                    if (rIdx != targetRuleIdx) {
+                        rule
+                    } else {
+                        rule.copy(
+                            action = resolvedAction,
+                            position = nextPosition,
+                            swipeArg = null,
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    return candidate.copy(
+        app = candidate.app.copy(groups = nextGroups),
+        originalPosition = candidate.originalPosition ?: previousPosition,
+    )
+}
+
+fun restoreAiCandidatePosition(candidate: AiRuleCandidate): AiRuleCandidate {
+    val originalPos = candidate.originalPosition ?: return candidate
+    val target = findPrimaryPositionRuleIndex(candidate) ?: return candidate
+    val (targetGroupIdx, targetRuleIdx) = target
+    val group = candidate.app.groups[targetGroupIdx]
+    val originalRule = group.rules[targetRuleIdx]
+    val resolvedAction =
+        if (originalRule.action == "longClickCenter" || group.action == "longClickCenter") {
+            "longClickCenter"
+        } else {
+            "clickCenter"
+        }
+
+    val nextGroups = candidate.app.groups.mapIndexed { gIdx, grp ->
+        if (gIdx != targetGroupIdx) {
+            grp
+        } else {
+            grp.copy(
+                rules = grp.rules.mapIndexed { rIdx, rule ->
+                    if (rIdx != targetRuleIdx) {
+                        rule
+                    } else {
+                        rule.copy(
+                            action = resolvedAction,
+                            position = originalPos,
+                            swipeArg = null,
+                        )
+                    }
+                },
+            )
+        }
+    }
+    return candidate.copy(app = candidate.app.copy(groups = nextGroups))
+}

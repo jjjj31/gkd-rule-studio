@@ -1,0 +1,926 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "pickedNodeId": 1,
+    "verifications": [
+      {
+        "candidateId": "tier1-stabler-card-anchor",
+        "title": "测试版 A：改选弹窗卡片锚点精准偏移",
+        "status": "pass",
+        "allRulesPass": true,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+            ],
+            "status": "pass",
+            "hitCount": 1,
+            "hitNodeIds": [
+              2
+            ],
+            "extraNodeIds": [],
+            "hitPickedNode": true,
+            "failureCodes": [],
+            "diagnostics": []
+          }
+        ],
+        "matchedNodeIds": [
+          2
+        ],
+        "extraNodeIds": [],
+        "hitPickedNode": true,
+        "failureCodes": [],
+        "diagnostics": []
+      },
+      {
+        "candidateId": "tier2-soft-drift",
+        "title": "测试版 B：轻微漂移（4%~8% 短边）",
+        "status": "pass",
+        "allRulesPass": true,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+            ],
+            "status": "pass",
+            "hitCount": 1,
+            "hitNodeIds": [
+              2
+            ],
+            "extraNodeIds": [],
+            "hitPickedNode": true,
+            "failureCodes": [],
+            "diagnostics": [
+              "偏移落点轻微漂移：实算落点 (925, 604) 距目标 (985, 604) 偏移约 60px（短边 5.6%），可在画布原地微调。"
+            ]
+          }
+        ],
+        "matchedNodeIds": [
+          2
+        ],
+        "extraNodeIds": [],
+        "hitPickedNode": true,
+        "failureCodes": [],
+        "diagnostics": [
+          "偏移落点轻微漂移：实算落点 (925, 604) 距目标 (985, 604) 偏移约 60px（短边 5.6%），可在画布原地微调。"
+        ]
+      },
+      {
+        "candidateId": "tier3-wrong-position",
+        "title": "测试版 C：严重偏靶（>8% 短边）",
+        "status": "fail",
+        "allRulesPass": false,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+            ],
+            "status": "fail",
+            "hitCount": 1,
+            "hitNodeIds": [
+              2
+            ],
+            "extraNodeIds": [
+              2
+            ],
+            "hitPickedNode": false,
+            "failureCodes": [
+              "wrong_position"
+            ],
+            "diagnostics": [
+              "偏移落点偏差过大：实算落点 (540, 1150)，目标落点 (985, 604)，偏差 (Δx=-445px, Δy=+546px)，距离约 704px（超出短边 8% 阈值 86px）。"
+            ]
+          }
+        ],
+        "matchedNodeIds": [
+          2
+        ],
+        "extraNodeIds": [
+          2
+        ],
+        "hitPickedNode": false,
+        "failureCodes": [
+          "wrong_position"
+        ],
+        "diagnostics": [
+          "偏移落点偏差过大：实算落点 (540, 1150)，目标落点 (985, 604)，偏差 (Δx=-445px, Δy=+546px)，距离约 704px（超出短边 8% 阈值 86px）。",
+          "第 1 组第 1 条规则存在高危失败（wrong_position），整候选判为不通过。"
+        ]
+      },
+      {
+        "candidateId": "invalid-group-level-position",
+        "title": "测试版 D：误写规则组级 position",
+        "status": "fail",
+        "allRulesPass": false,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+            ],
+            "status": "fail",
+            "hitCount": 1,
+            "hitNodeIds": [
+              2
+            ],
+            "extraNodeIds": [
+              2
+            ],
+            "hitPickedNode": false,
+            "failureCodes": [
+              "invalid_position"
+            ],
+            "diagnostics": [
+              "规则组级 position 会被 GKD v1.13+ 静默丢弃，必须写到规则级 rules[].position 并显式设置 action: \"clickCenter\"。"
+            ]
+          }
+        ],
+        "matchedNodeIds": [
+          2
+        ],
+        "extraNodeIds": [
+          2
+        ],
+        "hitPickedNode": false,
+        "failureCodes": [
+          "invalid_position"
+        ],
+        "diagnostics": [
+          "规则组级 position 会被 GKD v1.13+ 静默丢弃，必须写到规则级 rules[].position 并显式设置 action: \"clickCenter\"。",
+          "第 1 组第 1 条规则存在高危失败（invalid_position），整候选判为不通过。"
+        ]
+      },
+      {
+        "candidateId": "invalid-click-node-conflict",
+        "title": "测试版 E：clickNode 与 position 冲突",
+        "status": "fail",
+        "allRulesPass": false,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+            ],
+            "status": "fail",
+            "hitCount": 1,
+            "hitNodeIds": [
+              2
+            ],
+            "extraNodeIds": [
+              2
+            ],
+            "hitPickedNode": false,
+            "failureCodes": [
+              "invalid_position"
+            ],
+            "diagnostics": [
+              "action \"clickNode\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position。"
+            ]
+          }
+        ],
+        "matchedNodeIds": [
+          2
+        ],
+        "extraNodeIds": [
+          2
+        ],
+        "hitPickedNode": false,
+        "failureCodes": [
+          "invalid_position"
+        ],
+        "diagnostics": [
+          "action \"clickNode\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position。",
+          "第 1 组第 1 条规则存在高危失败（invalid_position），整候选判为不通过。"
+        ]
+      },
+      {
+        "candidateId": "invalid-position-oob",
+        "title": "测试版 F：落点越出屏幕右边界",
+        "status": "fail",
+        "allRulesPass": false,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+            ],
+            "status": "fail",
+            "hitCount": 1,
+            "hitNodeIds": [
+              2
+            ],
+            "extraNodeIds": [
+              2
+            ],
+            "hitPickedNode": false,
+            "failureCodes": [
+              "position_out_of_bounds"
+            ],
+            "diagnostics": [
+              "点击偏移落点越界：(1180, 604) 超出屏幕 [0,1080] × [0,2400]。"
+            ]
+          }
+        ],
+        "matchedNodeIds": [
+          2
+        ],
+        "extraNodeIds": [
+          2
+        ],
+        "hitPickedNode": false,
+        "failureCodes": [
+          "position_out_of_bounds"
+        ],
+        "diagnostics": [
+          "点击偏移落点越界：(1180, 604) 超出屏幕 [0,1080] × [0,2400]。",
+          "第 1 组第 1 条规则存在高危失败（position_out_of_bounds），整候选判为不通过。"
+        ]
+      },
+      {
+        "candidateId": "cta-hit-at-offset-point",
+        "title": "测试版 G：落点命中危险下载按钮",
+        "status": "fail",
+        "allRulesPass": false,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+            ],
+            "status": "fail",
+            "hitCount": 1,
+            "hitNodeIds": [
+              2
+            ],
+            "extraNodeIds": [
+              2
+            ],
+            "hitPickedNode": false,
+            "failureCodes": [
+              "wrong_position"
+            ],
+            "diagnostics": [
+              "偏移落点偏差过大：实算落点 (540, 1450)，目标落点 (985, 604)，偏差 (Δx=-445px, Δy=+846px)，距离约 956px（超出短边 8% 阈值 86px）。",
+              "偏移风险：落点命中危险 CTA 或广告热区（偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。）"
+            ]
+          }
+        ],
+        "matchedNodeIds": [
+          2
+        ],
+        "extraNodeIds": [
+          2
+        ],
+        "hitPickedNode": false,
+        "failureCodes": [
+          "wrong_position"
+        ],
+        "diagnostics": [
+          "偏移落点偏差过大：实算落点 (540, 1450)，目标落点 (985, 604)，偏差 (Δx=-445px, Δy=+846px)，距离约 956px（超出短边 8% 阈值 86px）。",
+          "偏移风险：落点命中危险 CTA 或广告热区（偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。）",
+          "第 1 组第 1 条规则存在高危失败（wrong_position），整候选判为不通过。"
+        ]
+      },
+      {
+        "candidateId": "long-click-center-position",
+        "title": "测试版 H：长按偏移保留 longClickCenter",
+        "status": "pass",
+        "allRulesPass": true,
+        "rules": [
+          {
+            "groupIndex": 0,
+            "ruleIndex": 0,
+            "matches": [
+              "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+            ],
+            "status": "pass",
+            "hitCount": 1,
+            "hitNodeIds": [
+              2
+            ],
+            "extraNodeIds": [],
+            "hitPickedNode": true,
+            "failureCodes": [],
+            "diagnostics": []
+          }
+        ],
+        "matchedNodeIds": [
+          2
+        ],
+        "extraNodeIds": [],
+        "hitPickedNode": true,
+        "failureCodes": [],
+        "diagnostics": []
+      }
+    ],
+    "cases": [
+      {
+        "id": "tier1-stabler-anchor-clean-pass",
+        "reranked": {
+          "rankedCandidateIds": [
+            "tier1-stabler-card-anchor"
+          ],
+          "bestPassed": true,
+          "repairedCount": 0,
+          "verifications": [
+            {
+              "candidateId": "tier1-stabler-card-anchor",
+              "title": "测试版 A：改选弹窗卡片锚点精准偏移",
+              "status": "pass",
+              "allRulesPass": true,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                  ],
+                  "status": "pass",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    2
+                  ],
+                  "extraNodeIds": [],
+                  "hitPickedNode": true,
+                  "failureCodes": [],
+                  "diagnostics": []
+                }
+              ],
+              "matchedNodeIds": [
+                2
+              ],
+              "extraNodeIds": [],
+              "hitPickedNode": true,
+              "failureCodes": [],
+              "diagnostics": []
+            }
+          ]
+        },
+        "assessment": {
+          "needsRepair": false,
+          "reasons": []
+        }
+      },
+      {
+        "id": "tier2-soft-drift-no-repair",
+        "reranked": {
+          "rankedCandidateIds": [
+            "tier2-soft-drift"
+          ],
+          "bestPassed": true,
+          "repairedCount": 0,
+          "verifications": [
+            {
+              "candidateId": "tier2-soft-drift",
+              "title": "测试版 B：轻微漂移（4%~8% 短边）",
+              "status": "pass",
+              "allRulesPass": true,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                  ],
+                  "status": "pass",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    2
+                  ],
+                  "extraNodeIds": [],
+                  "hitPickedNode": true,
+                  "failureCodes": [],
+                  "diagnostics": [
+                    "偏移落点轻微漂移：实算落点 (925, 604) 距目标 (985, 604) 偏移约 60px（短边 5.6%），可在画布原地微调。"
+                  ]
+                }
+              ],
+              "matchedNodeIds": [
+                2
+              ],
+              "extraNodeIds": [],
+              "hitPickedNode": true,
+              "failureCodes": [],
+              "diagnostics": [
+                "偏移落点轻微漂移：实算落点 (925, 604) 距目标 (985, 604) 偏移约 60px（短边 5.6%），可在画布原地微调。"
+              ]
+            }
+          ]
+        },
+        "assessment": {
+          "needsRepair": false,
+          "reasons": []
+        }
+      },
+      {
+        "id": "tier1-outranks-tier2",
+        "reranked": {
+          "rankedCandidateIds": [
+            "tier1-stabler-card-anchor",
+            "tier2-soft-drift"
+          ],
+          "bestPassed": true,
+          "repairedCount": 0,
+          "verifications": [
+            {
+              "candidateId": "tier1-stabler-card-anchor",
+              "title": "测试版 A：改选弹窗卡片锚点精准偏移",
+              "status": "pass",
+              "allRulesPass": true,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                  ],
+                  "status": "pass",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    2
+                  ],
+                  "extraNodeIds": [],
+                  "hitPickedNode": true,
+                  "failureCodes": [],
+                  "diagnostics": []
+                }
+              ],
+              "matchedNodeIds": [
+                2
+              ],
+              "extraNodeIds": [],
+              "hitPickedNode": true,
+              "failureCodes": [],
+              "diagnostics": []
+            },
+            {
+              "candidateId": "tier2-soft-drift",
+              "title": "测试版 B：轻微漂移（4%~8% 短边）",
+              "status": "pass",
+              "allRulesPass": true,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                  ],
+                  "status": "pass",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    2
+                  ],
+                  "extraNodeIds": [],
+                  "hitPickedNode": true,
+                  "failureCodes": [],
+                  "diagnostics": [
+                    "偏移落点轻微漂移：实算落点 (925, 604) 距目标 (985, 604) 偏移约 60px（短边 5.6%），可在画布原地微调。"
+                  ]
+                }
+              ],
+              "matchedNodeIds": [
+                2
+              ],
+              "extraNodeIds": [],
+              "hitPickedNode": true,
+              "failureCodes": [],
+              "diagnostics": [
+                "偏移落点轻微漂移：实算落点 (925, 604) 距目标 (985, 604) 偏移约 60px（短边 5.6%），可在画布原地微调。"
+              ]
+            }
+          ]
+        },
+        "assessment": {
+          "needsRepair": false,
+          "reasons": []
+        }
+      },
+      {
+        "id": "tier3-wrong-position-triggers-repair",
+        "reranked": {
+          "rankedCandidateIds": [
+            "tier3-wrong-position"
+          ],
+          "bestPassed": false,
+          "repairedCount": 0,
+          "verifications": [
+            {
+              "candidateId": "tier3-wrong-position",
+              "title": "测试版 C：严重偏靶（>8% 短边）",
+              "status": "fail",
+              "allRulesPass": false,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                  ],
+                  "status": "fail",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    2
+                  ],
+                  "extraNodeIds": [
+                    2
+                  ],
+                  "hitPickedNode": false,
+                  "failureCodes": [
+                    "wrong_position"
+                  ],
+                  "diagnostics": [
+                    "偏移落点偏差过大：实算落点 (540, 1150)，目标落点 (985, 604)，偏差 (Δx=-445px, Δy=+546px)，距离约 704px（超出短边 8% 阈值 86px）。"
+                  ]
+                }
+              ],
+              "matchedNodeIds": [
+                2
+              ],
+              "extraNodeIds": [
+                2
+              ],
+              "hitPickedNode": false,
+              "failureCodes": [
+                "wrong_position"
+              ],
+              "diagnostics": [
+                "偏移落点偏差过大：实算落点 (540, 1150)，目标落点 (985, 604)，偏差 (Δx=-445px, Δy=+546px)，距离约 704px（超出短边 8% 阈值 86px）。",
+                "第 1 组第 1 条规则存在高危失败（wrong_position），整候选判为不通过。"
+              ]
+            }
+          ]
+        },
+        "assessment": {
+          "needsRepair": true,
+          "reasons": [
+            "候选点击偏移实算落点与用户期望目标偏差过大（超过短边 8%）",
+            "偏移落点偏差过大：实算落点 (540, 1150)，目标落点 (985, 604)，偏差 (Δx=-445px, Δy=+546px)，距离约 704px（超出短边 8% 阈值 86px）。"
+          ]
+        }
+      },
+      {
+        "id": "group-level-position-fails",
+        "reranked": {
+          "rankedCandidateIds": [
+            "invalid-group-level-position"
+          ],
+          "bestPassed": false,
+          "repairedCount": 0,
+          "verifications": [
+            {
+              "candidateId": "invalid-group-level-position",
+              "title": "测试版 D：误写规则组级 position",
+              "status": "fail",
+              "allRulesPass": false,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                  ],
+                  "status": "fail",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    2
+                  ],
+                  "extraNodeIds": [
+                    2
+                  ],
+                  "hitPickedNode": false,
+                  "failureCodes": [
+                    "invalid_position"
+                  ],
+                  "diagnostics": [
+                    "规则组级 position 会被 GKD v1.13+ 静默丢弃，必须写到规则级 rules[].position 并显式设置 action: \"clickCenter\"。"
+                  ]
+                }
+              ],
+              "matchedNodeIds": [
+                2
+              ],
+              "extraNodeIds": [
+                2
+              ],
+              "hitPickedNode": false,
+              "failureCodes": [
+                "invalid_position"
+              ],
+              "diagnostics": [
+                "规则组级 position 会被 GKD v1.13+ 静默丢弃，必须写到规则级 rules[].position 并显式设置 action: \"clickCenter\"。",
+                "第 1 组第 1 条规则存在高危失败（invalid_position），整候选判为不通过。"
+              ]
+            }
+          ]
+        },
+        "assessment": {
+          "needsRepair": true,
+          "reasons": [
+            "候选点击偏移 position 配置不合法（语法错误、组级 position、action 冲突或除零）",
+            "规则组级 position 会被 GKD v1.13+ 静默丢弃，必须写到规则级 rules[].position 并显式设置 action: \"clickCenter\"。"
+          ]
+        }
+      },
+      {
+        "id": "click-node-conflict-fails",
+        "reranked": {
+          "rankedCandidateIds": [
+            "invalid-click-node-conflict"
+          ],
+          "bestPassed": false,
+          "repairedCount": 0,
+          "verifications": [
+            {
+              "candidateId": "invalid-click-node-conflict",
+              "title": "测试版 E：clickNode 与 position 冲突",
+              "status": "fail",
+              "allRulesPass": false,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                  ],
+                  "status": "fail",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    2
+                  ],
+                  "extraNodeIds": [
+                    2
+                  ],
+                  "hitPickedNode": false,
+                  "failureCodes": [
+                    "invalid_position"
+                  ],
+                  "diagnostics": [
+                    "action \"clickNode\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position。"
+                  ]
+                }
+              ],
+              "matchedNodeIds": [
+                2
+              ],
+              "extraNodeIds": [
+                2
+              ],
+              "hitPickedNode": false,
+              "failureCodes": [
+                "invalid_position"
+              ],
+              "diagnostics": [
+                "action \"clickNode\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position。",
+                "第 1 组第 1 条规则存在高危失败（invalid_position），整候选判为不通过。"
+              ]
+            }
+          ]
+        },
+        "assessment": {
+          "needsRepair": true,
+          "reasons": [
+            "候选点击偏移 position 配置不合法（语法错误、组级 position、action 冲突或除零）",
+            "action \"clickNode\" 与点击偏移 position 冲突：请改用 \"clickCenter\"（或 \"longClickCenter\"）或移除 position。",
+            "实际点击目标 clickable=false 但未设置 action: \"clickCenter\""
+          ]
+        }
+      },
+      {
+        "id": "position-out-of-bounds-fails",
+        "reranked": {
+          "rankedCandidateIds": [
+            "invalid-position-oob"
+          ],
+          "bestPassed": false,
+          "repairedCount": 0,
+          "verifications": [
+            {
+              "candidateId": "invalid-position-oob",
+              "title": "测试版 F：落点越出屏幕右边界",
+              "status": "fail",
+              "allRulesPass": false,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                  ],
+                  "status": "fail",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    2
+                  ],
+                  "extraNodeIds": [
+                    2
+                  ],
+                  "hitPickedNode": false,
+                  "failureCodes": [
+                    "position_out_of_bounds"
+                  ],
+                  "diagnostics": [
+                    "点击偏移落点越界：(1180, 604) 超出屏幕 [0,1080] × [0,2400]。"
+                  ]
+                }
+              ],
+              "matchedNodeIds": [
+                2
+              ],
+              "extraNodeIds": [
+                2
+              ],
+              "hitPickedNode": false,
+              "failureCodes": [
+                "position_out_of_bounds"
+              ],
+              "diagnostics": [
+                "点击偏移落点越界：(1180, 604) 超出屏幕 [0,1080] × [0,2400]。",
+                "第 1 组第 1 条规则存在高危失败（position_out_of_bounds），整候选判为不通过。"
+              ]
+            }
+          ]
+        },
+        "assessment": {
+          "needsRepair": true,
+          "reasons": [
+            "候选点击偏移落点超出屏幕物理边界",
+            "点击偏移落点越界：(1180, 604) 超出屏幕 [0,1080] × [0,2400]。"
+          ]
+        }
+      },
+      {
+        "id": "offset-point-hits-dangerous-cta",
+        "reranked": {
+          "rankedCandidateIds": [
+            "cta-hit-at-offset-point"
+          ],
+          "bestPassed": true,
+          "repairedCount": 0,
+          "verifications": [
+            {
+              "candidateId": "cta-hit-at-offset-point",
+              "title": "测试版 G：落点命中危险下载按钮",
+              "status": "pass",
+              "allRulesPass": true,
+              "rules": [
+                {
+                  "groupIndex": 0,
+                  "ruleIndex": 0,
+                  "matches": [
+                    "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                  ],
+                  "status": "pass",
+                  "hitCount": 1,
+                  "hitNodeIds": [
+                    2
+                  ],
+                  "extraNodeIds": [],
+                  "hitPickedNode": true,
+                  "failureCodes": [],
+                  "diagnostics": [
+                    "偏移风险：落点命中危险 CTA 或广告热区（偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。）"
+                  ]
+                }
+              ],
+              "matchedNodeIds": [
+                2
+              ],
+              "extraNodeIds": [],
+              "hitPickedNode": true,
+              "failureCodes": [],
+              "diagnostics": [
+                "偏移风险：落点命中危险 CTA 或广告热区（偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。）"
+              ]
+            }
+          ]
+        },
+        "assessment": {
+          "needsRepair": true,
+          "reasons": [
+            "落点命中危险 CTA 或广告热区：偏移落点 (540, 1450) 命中疑似下载/领取/跳转或广告热区控件（立即下载），请微调落点避开广告内容区。"
+          ]
+        }
+      }
+    ],
+    "overrideRestoreResults": [
+      {
+        "id": "override-twice-and-restore",
+        "overriddenAction": "clickCenter",
+        "overriddenPosition": {
+          "x": "screenWidth * 0.912",
+          "y": "screenHeight * 0.2517"
+        },
+        "originalPosition": {
+          "top": "-height * 0.0571",
+          "right": "-width * 0.0563"
+        },
+        "overriddenHasSwipeArg": false,
+        "overriddenMatches": [
+          "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+        ],
+        "restoredAction": "clickCenter",
+        "restoredPosition": {
+          "top": "-height * 0.0571",
+          "right": "-width * 0.0563"
+        },
+        "restoredMatches": [
+          "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+        ]
+      },
+      {
+        "id": "override-long-click-preserves-action",
+        "overriddenAction": "longClickCenter",
+        "overriddenPosition": {
+          "top": "-height * 0.04",
+          "right": "-width * 0.03"
+        },
+        "originalPosition": {
+          "top": "-height * 0.0571",
+          "right": "-width * 0.0563"
+        },
+        "overriddenHasSwipeArg": false,
+        "overriddenMatches": [
+          "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+        ],
+        "restoredAction": "longClickCenter",
+        "restoredPosition": {
+          "top": "-height * 0.0571",
+          "right": "-width * 0.0563"
+        },
+        "restoredMatches": [
+          "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+        ]
+      }
+    ],
+    "fewShot": {
+      "anchorNodeId": 2,
+      "topK": 3,
+      "defaultHasPositionExample": false,
+      "defaultHits": [
+        {
+          "recordId": "12798590:133",
+          "selector": "@ViewGroup > [text=\"广告不相关\"]",
+          "kind": "hierarchy",
+          "score": 0.607142
+        },
+        {
+          "recordId": "13188722:135",
+          "selector": "[id=\"com.tencent.mobileqq:id/iyx\"]",
+          "kind": "attr_only",
+          "score": 0.48884
+        },
+        {
+          "recordId": "13249998:10",
+          "selector": "TextView[text^=\"打开通知\"] +2 [id=\"com.jd.jrapp:id/iv_close\"]",
+          "kind": "sibling",
+          "score": 0.484292
+        }
+      ],
+      "positionHits": [
+        {
+          "recordId": "pos-community:1",
+          "selector": "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]",
+          "kind": "click_position",
+          "score": 0.503179,
+          "action": "clickCenter",
+          "position": {
+            "right": "-width * 0.0563",
+            "top": "-height * 0.0571"
+          }
+        },
+        {
+          "recordId": "pos-community:3",
+          "selector": "@LinearLayout[visibleToUser=true] > [text=\"推荐活动\"]",
+          "kind": "click_position",
+          "score": 0.398182,
+          "action": "clickCenter",
+          "position": {
+            "right": "width * 0.06",
+            "top": "height * 0.5"
+          }
+        },
+        {
+          "recordId": "pos-community:2",
+          "selector": "@FrameLayout[vid=\"ad_splash_container\"][visibleToUser=true] > [text=\"广告\"]",
+          "kind": "click_position",
+          "score": 0.185764,
+          "action": "clickCenter",
+          "position": {
+            "right": "width * 0.088",
+            "top": "width * 0.148"
+          }
+        }
+      ]
+    }
+  }
+}

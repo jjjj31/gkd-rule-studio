@@ -3,6 +3,7 @@ package com.gkdrulebuilder.android.domain.ai
 import com.gkdrulebuilder.android.domain.core.NodePickResult
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
+import com.gkdrulebuilder.android.domain.rules.GkdPosition
 import com.gkdrulebuilder.android.domain.rules.isDynamicCountdownText
 import com.gkdrulebuilder.android.domain.swipe.round6
 import kotlinx.serialization.json.Json
@@ -15,6 +16,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 const val DEFAULT_FEW_SHOT_RESOURCE = "/gkd/distilledFewShot.json"
+const val CLICK_POSITION_FEW_SHOT_KIND = "click_position"
 
 val ANCHOR_WORDS: List<String> = listOf(
     "广告", "跳过", "关闭", "取消", "跳过广告", "跳过此广告", "关闭广告",
@@ -368,6 +370,8 @@ fun parseDistilledFewShotJson(jsonText: String): List<FewShotRecord> {
             )
         }
         val features = (obj["f"] as? JsonArray).orEmpty().mapNotNull { it.stringOrNull() }
+        val action = obj["act"].stringOrNull()
+        val position = (obj["p"] as? JsonObject)?.let(GkdPosition::fromJsonObject)
         FewShotRecord(
             id = id,
             appId = appId,
@@ -400,6 +404,8 @@ fun parseDistilledFewShotJson(jsonText: String): List<FewShotRecord> {
                 targetPath = targetClass,
             ),
             features = features,
+            action = action,
+            position = position,
         )
     }
 }
@@ -434,6 +440,7 @@ fun retrieveOnDeviceFewShot(
     pickResult: NodePickResult?,
     k: Int = 3,
     library: List<FewShotRecord>? = null,
+    includePosition: Boolean = false,
 ): List<FewShotHit> {
     if (pickResult == null || k <= 0) return emptyList()
     val targetNode = pickResult.pickedNode
@@ -534,15 +541,44 @@ fun retrieveOnDeviceFewShot(
 
     val queryTokens = tokens.sorted()
     val entries = library ?: defaultDistilledLibrary
-    val scored = entries
-        .filter { it.appId != snapshot.appId }
-        .map { record ->
-            FewShotHit(
-                record = record,
-                score = onDeviceSimilarity(queryTokens, record.features),
-            )
+    val regularScored = mutableListOf<FewShotHit>()
+    val positionScored = mutableListOf<FewShotHit>()
+    for (record in entries) {
+        val isPositionEntry = record.selectorShape.kind == CLICK_POSITION_FEW_SHOT_KIND
+        if (isPositionEntry && !includePosition) continue
+        if (record.appId == snapshot.appId) continue
+        val score = onDeviceSimilarity(queryTokens, record.features)
+        val hit = FewShotHit(record = record, score = score)
+        if (isPositionEntry) {
+            positionScored.add(hit)
+        } else {
+            regularScored.add(hit)
         }
-        .sortedWith(::compareFewShotHits)
+    }
+
+    val scored = regularScored.sortedWith(::compareFewShotHits)
+    if (includePosition) {
+        val sortedPosition = positionScored.sortedWith(::compareFewShotHits)
+        val picked = mutableListOf<FewShotHit>()
+        val seenSelectors = LinkedHashSet<String>()
+        for (hit in sortedPosition) {
+            if (picked.size >= k) break
+            if (hit.record.selector in seenSelectors) continue
+            seenSelectors.add(hit.record.selector)
+            picked.add(hit)
+        }
+        if (picked.size < k) {
+            for (hit in scored) {
+                if (picked.size >= k) break
+                if (hit.record.selector in seenSelectors) continue
+                seenSelectors.add(hit.record.selector)
+                picked.add(hit)
+            }
+        }
+        return picked.map { hit ->
+            FewShotHit(record = hit.record, score = round6(hit.score))
+        }
+    }
 
     if (scored.isEmpty()) return emptyList()
 

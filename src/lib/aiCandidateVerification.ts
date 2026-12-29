@@ -11,6 +11,12 @@ import type {
   RuleDraft,
 } from "../types/ruleDraft";
 import {
+  detectPositionAnchor,
+  evaluatePositionGuardrails,
+  resolvePositionDraft,
+  type PositionGuardrailReport,
+} from "./clickPosition";
+import {
   isDynamicActivityId,
   isDynamicCountdownText,
   isSkipLikeText,
@@ -32,7 +38,10 @@ export type AiVerificationFailureCode =
   | "unsatisfied_condition"
   | "multi_hit"
   | "wrong_target"
-  | "swipe_invalid";
+  | "swipe_invalid"
+  | "invalid_position"
+  | "position_out_of_bounds"
+  | "wrong_position";
 
 export interface AiVerifiedNode {
   id: number;
@@ -151,6 +160,308 @@ function candidateHasSwipeRule(candidate: AiRuleCandidate): boolean {
   );
 }
 
+/** 候选是否包含非滑动的点击偏移规则（规则级或组级 position）。 */
+function candidateHasPositionRuleLocal(candidate: AiRuleCandidate): boolean {
+  return candidate.app.groups.some((group) =>
+    group.rules.some(
+      (rule) =>
+        !isEffectiveSwipeRule(group, rule) &&
+        ((rule.position !== undefined && rule.position !== null) ||
+          (group.position !== undefined && group.position !== null)),
+    ),
+  );
+}
+
+function hasNullPositionKey(position: GkdPosition): boolean {
+  const record = position as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (record[key] === null) return true;
+  }
+  return false;
+}
+
+function stripNullPositionKeys(position: GkdPosition): GkdPosition {
+  const out: GkdPosition = {};
+  const keys: readonly (keyof GkdPosition)[] = [
+    "left",
+    "top",
+    "right",
+    "bottom",
+    "x",
+    "y",
+  ];
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i];
+    const value = position[key];
+    if (value !== undefined && value !== null) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+interface RulePositionDeviation {
+  tier: "exact" | "soft_drift" | "wrong_position";
+  evalX: number;
+  evalY: number;
+  targetX: number;
+  targetY: number;
+  dx: number;
+  dy: number;
+  distPx: number;
+  shortSide: number;
+  softDiagnostic?: string;
+  hardDiagnostic?: string;
+}
+
+interface RuleClickPositionAnalysis {
+  isPositionRule: boolean;
+  hasGroupPosition: boolean;
+  hasRulePosition: boolean;
+  hasValidRulePosition: boolean;
+  failureCodes: AiVerificationFailureCode[];
+  hardDiagnostics: string[];
+  softDiagnostics: string[];
+  report: PositionGuardrailReport | null;
+  targetDeviation: RulePositionDeviation | null;
+  positionTargetAccepted: boolean;
+}
+
+function formatSignedPx(delta: number): string {
+  return delta > 0 ? `+${delta}` : `${delta}`;
+}
+
+function analyzeRuleClickPosition(input: {
+  snapshot: ParsedGkdSnapshot;
+  group: AppRuleDraft["groups"][number];
+  rule: RuleDraft;
+  hitNodes: NormalizedSnapshotNode[];
+  options?: AiCandidateVerificationOptions;
+}): RuleClickPositionAnalysis {
+  const { snapshot, group, rule, hitNodes, options } = input;
+  if (isEffectiveSwipeRule(group, rule)) {
+    return {
+      isPositionRule: false,
+      hasGroupPosition: false,
+      hasRulePosition: false,
+      hasValidRulePosition: false,
+      failureCodes: [],
+      hardDiagnostics: [],
+      softDiagnostics: [],
+      report: null,
+      targetDeviation: null,
+      positionTargetAccepted: false,
+    };
+  }
+
+  const hasGroupPosition = group.position !== undefined && group.position !== null;
+  const hasRulePosition = rule.position !== undefined && rule.position !== null;
+  if (!hasGroupPosition && !hasRulePosition) {
+    return {
+      isPositionRule: false,
+      hasGroupPosition: false,
+      hasRulePosition: false,
+      hasValidRulePosition: false,
+      failureCodes: [],
+      hardDiagnostics: [],
+      softDiagnostics: [],
+      report: null,
+      targetDeviation: null,
+      positionTargetAccepted: false,
+    };
+  }
+
+  const failureCodes: AiVerificationFailureCode[] = [];
+  const hardDiagnostics: string[] = [];
+  const softDiagnostics: string[] = [];
+  const addCode = (code: AiVerificationFailureCode) => {
+    if (!failureCodes.includes(code)) failureCodes.push(code);
+  };
+
+  if (hasGroupPosition) {
+    addCode("invalid_position");
+    hardDiagnostics.push(
+      '规则组级 position 会被 GKD v1.13+ 静默丢弃，必须写到规则级 rules[].position 并显式设置 action: "clickCenter"。',
+    );
+  }
+
+  const ruleAction = rule.action;
+  const groupAction = group.action;
+  let hasActionConflict = false;
+  if (
+    ruleAction !== undefined &&
+    ruleAction !== "clickCenter" &&
+    ruleAction !== "longClickCenter"
+  ) {
+    hasActionConflict = true;
+    addCode("invalid_position");
+    hardDiagnostics.push(
+      `action "${ruleAction}" 与点击偏移 position 冲突：请改用 "clickCenter"（或 "longClickCenter"）或移除 position。`,
+    );
+  } else if (
+    ruleAction === undefined &&
+    groupAction !== undefined &&
+    groupAction !== "clickCenter" &&
+    groupAction !== "longClickCenter"
+  ) {
+    hasActionConflict = true;
+    addCode("invalid_position");
+    hardDiagnostics.push(
+      `规则组级 action "${groupAction}" 与点击偏移 position 冲突且组级 action 会被 GKD 静默忽略，请在规则级显式设置 action: "clickCenter"。`,
+    );
+  }
+
+  let report: PositionGuardrailReport | null = null;
+  let targetDeviation: RulePositionDeviation | null = null;
+
+  if (hasRulePosition && rule.position) {
+    if (hasNullPositionKey(rule.position)) {
+      addCode("invalid_position");
+      hardDiagnostics.push("position 严禁包含 null 键，未使用的键必须直接省略。");
+    }
+    const cleanPos = stripNullPositionKeys(rule.position);
+    const resolved = resolvePositionDraft({
+      enabled: true,
+      anchor: "custom",
+      position: cleanPos,
+    });
+    if (!resolved.ok) {
+      addCode("invalid_position");
+      const keys = Object.keys(resolved.errors).sort();
+      for (let i = 0; i < keys.length; i += 1) {
+        const key = keys[i];
+        hardDiagnostics.push(`position.${key} 非法：${resolved.errors[key]}`);
+      }
+    } else {
+      const anchorForEval = hitNodes[0] ?? null;
+      const posAnchor = detectPositionAnchor(resolved.position);
+      if (anchorForEval !== null || posAnchor === "screen") {
+        report = evaluatePositionGuardrails({
+          position: resolved.position,
+          snapshot,
+          anchorNode: anchorForEval,
+          rule,
+          group,
+        });
+        if (report.evaluation === null) {
+          addCode("invalid_position");
+          for (const err of report.hardErrors) {
+            if (hasActionConflict && err.includes("与点击偏移 position 冲突")) {
+              continue;
+            }
+            hardDiagnostics.push(`点击偏移静态校验失败：${err}`);
+          }
+        } else if (!report.evaluation.inBounds) {
+          addCode("position_out_of_bounds");
+          hardDiagnostics.push(
+            `点击偏移落点越界：(${Math.round(report.evaluation.x)}, ${Math.round(report.evaluation.y)}) 超出屏幕 [0,${snapshot.screenWidth}] × [0,${snapshot.screenHeight}]。`,
+          );
+        } else {
+          for (const warning of report.softWarnings) {
+            softDiagnostics.push(`偏移风险：${warning.label}（${warning.reason}）`);
+          }
+          const desired = options?.desiredOffsetPoint ?? null;
+          if (
+            desired &&
+            Number.isFinite(desired.x) &&
+            Number.isFinite(desired.y)
+          ) {
+            const shortSide = Math.max(
+              1,
+              Math.min(snapshot.screenWidth, snapshot.screenHeight),
+            );
+            const dx = report.evaluation.x - desired.x;
+            const dy = report.evaluation.y - desired.y;
+            const distPx = Math.hypot(dx, dy);
+            const tier1Max = shortSide * 0.04;
+            const tier2Max = shortSide * 0.08;
+            const evalXR = Math.round(report.evaluation.x);
+            const evalYR = Math.round(report.evaluation.y);
+            const targetXR = Math.round(desired.x);
+            const targetYR = Math.round(desired.y);
+            const distR = Math.round(distPx);
+            if (distPx <= tier1Max) {
+              targetDeviation = {
+                tier: "exact",
+                evalX: report.evaluation.x,
+                evalY: report.evaluation.y,
+                targetX: desired.x,
+                targetY: desired.y,
+                dx,
+                dy,
+                distPx,
+                shortSide,
+              };
+            } else if (distPx <= tier2Max) {
+              const pct = ((distPx / shortSide) * 100).toFixed(1);
+              const softDiagnostic = `偏移落点轻微漂移：实算落点 (${evalXR}, ${evalYR}) 距目标 (${targetXR}, ${targetYR}) 偏移约 ${distR}px（短边 ${pct}%），可在画布原地微调。`;
+              softDiagnostics.push(softDiagnostic);
+              targetDeviation = {
+                tier: "soft_drift",
+                evalX: report.evaluation.x,
+                evalY: report.evaluation.y,
+                targetX: desired.x,
+                targetY: desired.y,
+                dx,
+                dy,
+                distPx,
+                shortSide,
+                softDiagnostic,
+              };
+            } else {
+              const dxR = Math.round(dx);
+              const dyR = Math.round(dy);
+              const hardDiagnostic = `偏移落点偏差过大：实算落点 (${evalXR}, ${evalYR})，目标落点 (${targetXR}, ${targetYR})，偏差 (Δx=${formatSignedPx(dxR)}px, Δy=${formatSignedPx(dyR)}px)，距离约 ${distR}px（超出短边 8% 阈值 ${Math.round(tier2Max)}px）。`;
+              addCode("wrong_position");
+              hardDiagnostics.push(hardDiagnostic);
+              targetDeviation = {
+                tier: "wrong_position",
+                evalX: report.evaluation.x,
+                evalY: report.evaluation.y,
+                targetX: desired.x,
+                targetY: desired.y,
+                dx,
+                dy,
+                distPx,
+                shortSide,
+                hardDiagnostic,
+              };
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const hasValidRulePosition =
+    hasRulePosition &&
+    !hasGroupPosition &&
+    !failureCodes.includes("invalid_position") &&
+    !failureCodes.includes("position_out_of_bounds") &&
+    report !== null &&
+    report.evaluation !== null &&
+    report.evaluation.inBounds;
+
+  const positionTargetAccepted =
+    hasValidRulePosition &&
+    targetDeviation !== null &&
+    targetDeviation.tier !== "wrong_position" &&
+    hitNodes.length === 1;
+
+  return {
+    isPositionRule: true,
+    hasGroupPosition,
+    hasRulePosition,
+    hasValidRulePosition,
+    failureCodes,
+    hardDiagnostics,
+    softDiagnostics,
+    report,
+    targetDeviation,
+    positionTargetAccepted,
+  };
+}
+
 /**
  * 本地验证 AI 候选。命中判断只使用 selector 本身，不带 activity/version 范围；
  * 范围问题单独报告，避免 activity 不一致时把可命中的 selector 误判成 0 命中。
@@ -159,12 +470,13 @@ export function verifyAiCandidates(
   snapshot: ParsedGkdSnapshot,
   candidates: AiRuleCandidate[],
   pickedNode: NormalizedSnapshotNode | null,
+  options?: AiCandidateVerificationOptions,
 ): AiCandidateVerification[] {
   const expectedNode = pickedNode
     ? snapshot.nodeById.get(pickedNode.id) ?? null
     : null;
   return candidates.map((candidate) =>
-    verifyCandidate(snapshot, candidate, expectedNode),
+    verifyCandidate(snapshot, candidate, expectedNode, options),
   );
 }
 
@@ -172,6 +484,7 @@ function verifyCandidate(
   snapshot: ParsedGkdSnapshot,
   candidate: AiRuleCandidate,
   pickedNode: NormalizedSnapshotNode | null,
+  options?: AiCandidateVerificationOptions,
 ): AiCandidateVerification {
   const candidateCodes = new Set<AiVerificationFailureCode>();
   const candidateDiagnostics: string[] = [];
@@ -206,6 +519,7 @@ function verifyCandidate(
         pickedNode,
         targetIds,
         appIdMismatch: candidate.app.id !== snapshot.appId,
+        options,
       });
       rules.push(result);
       for (const code of result.failureCodes) candidateCodes.add(code);
@@ -226,15 +540,17 @@ function verifyCandidate(
     rules.flatMap((rule) => rule.hitNodeIds),
   );
   const hitPickedNode =
-    targetIds !== null && matchedNodeIds.some((id) => targetIds.has(id));
-  const extraNodeIds = targetIds === null
-    ? matchedNodeIds
-    : matchedNodeIds.filter((id) => !targetIds.has(id));
+    (targetIds !== null && matchedNodeIds.some((id) => targetIds.has(id))) ||
+    rules.some((rule) => rule.hitPickedNode);
+  const extraNodeIds = uniqueSorted(rules.flatMap((rule) => rule.extraNodeIds));
 
   const dangerousFailedRules = rules.filter(
     (rule) =>
       rule.failureCodes.includes("invalid_selector") ||
       rule.failureCodes.includes("wrong_target") ||
+      rule.failureCodes.includes("invalid_position") ||
+      rule.failureCodes.includes("position_out_of_bounds") ||
+      rule.failureCodes.includes("wrong_position") ||
       (rule.failureCodes.includes("multi_hit") && rule.extraNodeIds.length > 0),
   );
   if (dangerousFailedRules.length > 0) {
@@ -243,6 +559,9 @@ function verifyCandidate(
         (code) =>
           code === "invalid_selector" ||
           code === "wrong_target" ||
+          code === "invalid_position" ||
+          code === "position_out_of_bounds" ||
+          code === "wrong_position" ||
           code === "multi_hit",
       );
       candidateDiagnostics.push(
@@ -300,6 +619,7 @@ function verifyRule({
   pickedNode,
   targetIds,
   appIdMismatch,
+  options,
 }: {
   snapshot: ParsedGkdSnapshot;
   group: AppRuleDraft["groups"][number];
@@ -309,6 +629,7 @@ function verifyRule({
   pickedNode: NormalizedSnapshotNode | null;
   targetIds: Set<number> | null;
   appIdMismatch: boolean;
+  options?: AiCandidateVerificationOptions;
 }): AiRuleVerification {
   const failureCodes = new Set<AiVerificationFailureCode>();
   const diagnostics: string[] = [];
@@ -455,11 +776,38 @@ function verifyRule({
     }
   }
 
-  if (pickedNode && outsideTarget.length > 0) {
+  const positionAnalysis = analyzeRuleClickPosition({
+    snapshot,
+    group,
+    rule,
+    hitNodes,
+    options,
+  });
+  const usesDesiredOffsetPoint =
+    positionAnalysis.isPositionRule &&
+    Boolean(
+      options?.desiredOffsetPoint &&
+        Number.isFinite(options.desiredOffsetPoint.x) &&
+        Number.isFinite(options.desiredOffsetPoint.y),
+    );
+
+  if (pickedNode && outsideTarget.length > 0 && !usesDesiredOffsetPoint) {
     failureCodes.add("wrong_target");
     diagnostics.push(
       `selector 命中了 ${formatNodeList(outsideTarget)}，但用户选的是 ${formatNode(pickedNode)}。`,
     );
+  }
+
+  if (positionAnalysis.isPositionRule) {
+    for (const code of positionAnalysis.failureCodes) {
+      failureCodes.add(code);
+    }
+    for (const diag of positionAnalysis.hardDiagnostics) {
+      diagnostics.push(diag);
+    }
+    for (const diag of positionAnalysis.softDiagnostics) {
+      diagnostics.push(diag);
+    }
   }
 
   // 滑动规则专属静态验靶：缺 swipeArg / 混带 position / 轨迹求值失败或越界 → 硬失败；
@@ -499,8 +847,14 @@ function verifyRule({
     }
   }
 
+  const hasHardPositionFailure =
+    failureCodes.has("invalid_position") ||
+    failureCodes.has("position_out_of_bounds") ||
+    failureCodes.has("wrong_position");
   const status: AiRuleVerification["status"] =
-    failureCodes.has("invalid_selector") || failureCodes.has("swipe_invalid")
+    failureCodes.has("invalid_selector") ||
+    failureCodes.has("swipe_invalid") ||
+    hasHardPositionFailure
       ? "fail"
       : pickedNode === null
         ? "unknown"
@@ -510,6 +864,14 @@ function verifyRule({
             ? "unknown"
             : "fail";
 
+  const effectiveTargetIds =
+    positionAnalysis.positionTargetAccepted && !failureCodes.has("multi_hit")
+      ? new Set<number>([
+          ...(targetIds ? Array.from(targetIds) : []),
+          ...hitNodes.map((node) => node.id),
+        ])
+      : targetIds;
+
   return ruleResult({
     groupIndex,
     ruleIndex,
@@ -518,7 +880,7 @@ function verifyRule({
     status,
     hitNodes,
     pickedNode,
-    targetIds,
+    targetIds: effectiveTargetIds,
     failureCodes,
     diagnostics,
   });
@@ -1202,6 +1564,10 @@ export function repairAiCandidate(
 
 export interface AiCandidateVerificationOptions {
   allowActionDelay?: boolean;
+  /** 点击偏移模式下用户期望落点屏幕像素坐标（用于三档落点偏差验靶）。 */
+  desiredOffsetPoint?: { x: number; y: number } | null;
+  /** 是否处于点击偏移模式（用于静态失败修复提示与模式识别）。 */
+  isClickPositionMode?: boolean;
 }
 
 export interface RerankedAiCandidatesResult {
@@ -1230,7 +1596,12 @@ function scoreAndRankPreRepaired(
   bestPassed: boolean;
   bestScore: number;
 } {
-  const verifications = verifyAiCandidates(snapshot, candidates, pickedNode);
+  const verifications = verifyAiCandidates(
+    snapshot,
+    candidates,
+    pickedNode,
+    options,
+  );
   const verifByCandidateId = new Map<string, AiCandidateVerification>();
   verifications.forEach((v) => verifByCandidateId.set(v.candidateId, v));
 
@@ -1269,6 +1640,8 @@ function scoreAndRankPreRepaired(
           score = 30;
         } else if (v.failureCodes.includes("multi_hit")) {
           score = 25;
+        } else if (v.failureCodes.includes("wrong_position")) {
+          score = 20;
         } else if (v.failureCodes.includes("zero_hit")) {
           score = 10;
         } else {
@@ -1576,6 +1949,12 @@ export function assessAiAutoRepairNeed(
   if (!reranked.bestPassed) {
     if (topVerification.failureCodes.includes("zero_hit")) {
       reasons.push("候选在当前快照中 0 命中");
+    } else if (topVerification.failureCodes.includes("wrong_position")) {
+      reasons.push("候选点击偏移实算落点与用户期望目标偏差过大（超过短边 8%）");
+    } else if (topVerification.failureCodes.includes("position_out_of_bounds")) {
+      reasons.push("候选点击偏移落点超出屏幕物理边界");
+    } else if (topVerification.failureCodes.includes("invalid_position")) {
+      reasons.push("候选点击偏移 position 配置不合法（语法错误、组级 position、action 冲突或除零）");
     } else if (topVerification.failureCodes.includes("wrong_target")) {
       reasons.push("候选未命中用户选中的目标节点（错靶）");
     } else if (topVerification.failureCodes.includes("invalid_selector")) {
@@ -1605,11 +1984,29 @@ export function assessAiAutoRepairNeed(
   let flaggedSwipeNoArg = false;
   let flaggedSwipePosition = false;
   let flaggedSwipeHard = false;
+  let flaggedPositionHard = false;
 
   for (const entry of entries) {
     const action = getEffectiveAction(entry.group, entry.rule);
     const isNonClickAction = Boolean(action && NON_CLICK_ACTIONS.has(action));
     const isCenterClick = Boolean(action && CENTER_CLICK_ACTIONS.has(action));
+    const positionAnalysis = analyzeRuleClickPosition({
+      snapshot,
+      group: entry.group,
+      rule: entry.rule,
+      hitNodes: entry.hitNodes,
+      options,
+    });
+    const isValidPositionRule = positionAnalysis.hasValidRulePosition;
+
+    if (positionAnalysis.isPositionRule && !flaggedPositionHard) {
+      if (positionAnalysis.hardDiagnostics.length > 0) {
+        flaggedPositionHard = true;
+        for (const diag of positionAnalysis.hardDiagnostics) {
+          reasons.push(diag);
+        }
+      }
+    }
 
     if (isEffectiveSwipeRule(entry.group, entry.rule)) {
       const effectiveSwipeArg = getEffectiveSwipeArg(entry.group, entry.rule);
@@ -1648,6 +2045,7 @@ export function assessAiAutoRepairNeed(
       !flaggedUnclickable &&
       !isNonClickAction &&
       !isCenterClick &&
+      !isValidPositionRule &&
       entry.primaryHitNode &&
       !entry.primaryHitNode.attr.clickable
     ) {
@@ -1658,19 +2056,26 @@ export function assessAiAutoRepairNeed(
     if (
       !flaggedOverlay &&
       !isNonClickAction &&
+      !isValidPositionRule &&
       entry.hitNodes.some((node) => isOverlayOrHotAreaNode(snapshot, node))
     ) {
       flaggedOverlay = true;
       reasons.push("命中目标面积过大（>35%）或包含广告遮罩/热区关键词（shade/mask/hotArea/click_area 等），极易误触广告跳转");
     }
 
-    if (
-      !flaggedDangerousCta &&
-      !isNonClickAction &&
-      entry.hitNodes.some((node) => isDangerousCtaNode(node))
-    ) {
-      flaggedDangerousCta = true;
-      reasons.push("命中目标包含下载/安装/打开/查看详情/跳转/购买等正向危险 CTA 文案，禁止作为点击目标");
+    if (!flaggedDangerousCta && !isNonClickAction) {
+      if (isValidPositionRule) {
+        const ctaWarning = positionAnalysis.report?.softWarnings.find(
+          (w) => w.code === "dangerous-cta-at-point",
+        );
+        if (ctaWarning) {
+          flaggedDangerousCta = true;
+          reasons.push(`${ctaWarning.label}：${ctaWarning.reason}`);
+        }
+      } else if (entry.hitNodes.some((node) => isDangerousCtaNode(node))) {
+        flaggedDangerousCta = true;
+        reasons.push("命中目标包含下载/安装/打开/查看详情/跳转/购买等正向危险 CTA 文案，禁止作为点击目标");
+      }
     }
 
     if (!flaggedCountdown && hasDynamicCountdownLiteral(entry.allMatches)) {
@@ -1743,6 +2148,7 @@ export function buildAiStaticFailurePrompt(
       matches: string[];
       action?: string;
       swipeArg?: GkdSwipeArg;
+      position?: GkdPosition;
     } | null;
     audience?: "external" | "builtin";
     options?: AiCandidateVerificationOptions;
@@ -1758,10 +2164,14 @@ export function buildAiStaticFailurePrompt(
     machineHint = null,
     audience = "external",
   } = input;
-  const allowActionDelay = Boolean(
-    options?.allowActionDelay ?? input.options?.allowActionDelay,
-  );
+  const effectiveOptions = options ?? input.options;
+  const allowActionDelay = Boolean(effectiveOptions?.allowActionDelay);
+  const desiredOffsetPoint = effectiveOptions?.desiredOffsetPoint ?? null;
   const involvesSwipe = candidates.some((candidate) => candidateHasSwipeRule(candidate));
+  const involvesPosition =
+    Boolean(effectiveOptions?.isClickPositionMode) ||
+    Boolean(desiredOffsetPoint) ||
+    candidates.some((candidate) => candidateHasPositionRuleLocal(candidate));
   const lines: string[] = [
     "你上一轮生成的 GKD 规则测试版未能通过本地静态快照验证或稳定性体检，具体失败诊断如下：",
     "",
@@ -1815,6 +2225,18 @@ export function buildAiStaticFailurePrompt(
             `- ${rulePrefix}语法纠偏: 你用连续空格串联了两个 [text=...]/[desc=...]（在 GKD 里空格表示祖先后代关系，平行同框节点必 0 命中！）。请拆成 matches 多段数组，如 ["[text=\\"文案A\\"]", "@ImageView[width<120 && height<120]"]，或使用 <<n / +。`,
           );
         }
+      } else if (codes.includes("wrong_position")) {
+        lines.push(
+          `- ${rulePrefix}诊断: 点击偏移落点偏差过大（${rv?.diagnostics.join("；") || "落点偏离用户目标"}）。`,
+        );
+      } else if (codes.includes("position_out_of_bounds")) {
+        lines.push(
+          `- ${rulePrefix}诊断: 点击偏移落点超出屏幕物理边界（${rv?.diagnostics.join("；") || "坐标越界"}）。`,
+        );
+      } else if (codes.includes("invalid_position")) {
+        lines.push(
+          `- ${rulePrefix}诊断: 点击偏移 position 配置非法（${rv?.diagnostics.join("；") || "表达式语法错误、组级 position 或 action 冲突"}）。`,
+        );
       } else if (codes.includes("wrong_target")) {
         lines.push(
           `- ${rulePrefix}诊断: 匹配到了错误节点（${rv?.diagnostics.join("；") || "错靶"}），未命中用户选中的目标区域。`,
@@ -1874,21 +2296,52 @@ export function buildAiStaticFailurePrompt(
         getEffectiveAction(entry.group, entry.rule) &&
           NON_CLICK_ACTIONS.has(getEffectiveAction(entry.group, entry.rule) as string),
       );
-      if (
-        !isNonClickAction &&
-        entry.hitNodes.some((node) => isDangerousCtaNode(node))
-      ) {
-        lines.push(
-          `- ${rulePrefix}危险 CTA 禁忌: 命中节点包含下载/安装/打开/查看详情/跳转/购买等正向 CTA，严禁点击！`,
+      const positionAnalysis = analyzeRuleClickPosition({
+        snapshot,
+        group: entry.group,
+        rule: entry.rule,
+        hitNodes: entry.hitNodes,
+        options: effectiveOptions,
+      });
+      if (positionAnalysis.isPositionRule) {
+        const effPosition = getEffectivePosition(entry.group, entry.rule);
+        const ctaWarning = positionAnalysis.report?.softWarnings.find(
+          (w) => w.code === "dangerous-cta-at-point",
         );
-      }
-      if (
-        !isNonClickAction &&
-        entry.hitNodes.some((node) => isOverlayOrHotAreaNode(snapshot, node))
-      ) {
+        if (ctaWarning) {
+          lines.push(`- ${rulePrefix}落点危险 CTA 禁忌: ${ctaWarning.reason}`);
+        }
+        if (positionAnalysis.targetDeviation) {
+          const td = positionAnalysis.targetDeviation;
+          const dxR = Math.round(td.dx);
+          const dyR = Math.round(td.dy);
+          lines.push(
+            `- ${rulePrefix}点击偏移偏差详情: 实算落点 (${Math.round(td.evalX)}, ${Math.round(td.evalY)})，目标落点 (${Math.round(td.targetX)}, ${Math.round(td.targetY)})，偏差 (Δx=${formatSignedPx(dxR)}px, Δy=${formatSignedPx(dyR)}px)；请据此修订规则级 position 或改选同弹窗内更稳锚点后重算相对 position。`,
+          );
+        }
         lines.push(
-          `- ${rulePrefix}遮罩/热区禁忌: 命中节点面积占比 >35% 或含 shade/mask/hotArea/click_area 等热区词，严禁点击外层遮罩/热区！`,
+          `- ${rulePrefix}点击偏移修复指导（GKD v1.13+）: ${positionAnalysis.hardDiagnostics.join("；") || '在规则级显式设置 action: "clickCenter" 与 9 变量相对 position（严禁写到规则组级、严禁 null 键），锚点无需 clickable=true，严禁强行 @ 抬升外层容器或退化为点击容器中心，并带 [visibleToUser=true]。'}`,
         );
+        if (effPosition) {
+          lines.push(`- ${rulePrefix}参考当前 position: ${JSON.stringify(effPosition)}`);
+        }
+      } else {
+        if (
+          !isNonClickAction &&
+          entry.hitNodes.some((node) => isDangerousCtaNode(node))
+        ) {
+          lines.push(
+            `- ${rulePrefix}危险 CTA 禁忌: 命中节点包含下载/安装/打开/查看详情/跳转/购买等正向 CTA，严禁点击！`,
+          );
+        }
+        if (
+          !isNonClickAction &&
+          entry.hitNodes.some((node) => isOverlayOrHotAreaNode(snapshot, node))
+        ) {
+          lines.push(
+            `- ${rulePrefix}遮罩/热区禁忌: 命中节点面积占比 >35% 或含 shade/mask/hotArea/click_area 等热区词，严禁点击外层遮罩/热区！`,
+          );
+        }
       }
       if (isEffectiveSwipeRule(entry.group, entry.rule)) {
         const effSwipeArg = getEffectiveSwipeArg(entry.group, entry.rule);
@@ -1931,6 +2384,9 @@ export function buildAiStaticFailurePrompt(
       pickedNode.attr.desc ? `- 真实描述: [desc=${JSON.stringify(pickedNode.attr.desc)}]` : "",
       pickedNode.attr.vid ? `- 真实 vid: [vid="${pickedNode.attr.vid}"]` : "- vid: 无",
       pickedNode.attr.id ? `- 真实 id: [id="${pickedNode.attr.id}"]` : "- id: 无",
+      desiredOffsetPoint
+        ? `- 用户期望偏移落点像素: (${Math.round(desiredOffsetPoint.x)}, ${Math.round(desiredOffsetPoint.y)})（允许改选同弹窗内更稳的锚点节点并重算相对 position）`
+        : "",
       contextAnchors.length > 0
         ? `- 同屏可用于防误触的业务文案锚点: ${contextAnchors.map((t) => JSON.stringify(t)).join("、")}`
         : "",
@@ -1941,19 +2397,25 @@ export function buildAiStaticFailurePrompt(
   if (machineHint && machineHint.matches.length > 0) {
     lines.push(
       "可运行的本地结构化参考基线（已通过本快照命中校验，可在此基础上补充多分支或兄弟防误触，不要退化为坐标定位）：",
-      `- matches: ${JSON.stringify(machineHint.matches)}${machineHint.action ? ` | action: ${machineHint.action}` : ""}${machineHint.swipeArg ? ` | swipeArg: ${JSON.stringify(machineHint.swipeArg)}` : ""}`,
+      `- matches: ${JSON.stringify(machineHint.matches)}${machineHint.action ? ` | action: ${machineHint.action}` : ""}${machineHint.swipeArg ? ` | swipeArg: ${JSON.stringify(machineHint.swipeArg)}` : ""}${machineHint.position ? ` | position: ${JSON.stringify(machineHint.position)}` : ""}`,
       "",
     );
   }
 
   const swipeRepairInstruction =
     "2. 滑动规则必须显式 action: \"swipe\" 且不混带 position，提供 swipeArg.start/end（横纵轴各至少一项、无 null 键）与正整数 duration；坐标只能用 left/top/right/bottom/width/height/screenWidth/screenHeight/random 的四则表达式，禁止 ^、函数、隐式乘法与写死像素常量，并带 [visibleToUser=true] 防狂滑。";
+  const positionRepairInstruction =
+    '2. 点击偏移规则必须在规则级显式写 action: "clickCenter"（严禁写到规则组级，严禁与 click/clickNode/swipeArg 混用），提供规则级 position（横轴 left/right/x 与纵轴 top/bottom/y 各至少一项、严禁 null 键）；表达式仅允许 9 变量纯四则运算，禁止 ^、函数与写死绝对像素；锚点无需 clickable=true，严禁强行用 @ 抬升外层容器或退化为点击容器中心，务必带 [visibleToUser=true] 并确保实算落点精准命中目标像素。';
   const clickRepairInstruction =
     "2. 若目标文本节点的 clickable=false，必须在可点击父容器前加 @，例如 @[clickable=true] > [text=\"...\"]；若无安全 clickable=true 祖先则必须设置 action: \"clickCenter\"。";
   lines.push(
     "请根据上述具体诊断重新生成 2-3 个符合 JSON5 规范的候选规则：",
     "1. 严格使用快照中真实存在的属性，严禁编造 vid；树中只有 id= 的必须写 [id=\"...\"]。",
-    involvesSwipe ? swipeRepairInstruction : clickRepairInstruction,
+    involvesSwipe
+      ? swipeRepairInstruction
+      : involvesPosition
+        ? positionRepairInstruction
+        : clickRepairInstruction,
     "3. 禁止使用 left=/top=/right=/bottom= 坐标、动态倒计时数字、动态 activityIds 或点击正向 CTA；多文案锚点请写成 matches 多段数组（前段写上下文锚点、最后一段写点击目标），不要用连续空格串联。",
     audience === "builtin"
       ? "4. 只返回一个单一 JSON5 对象：{ candidates: [...] }，不要输出 Markdown 解释或测试反馈格式。"
@@ -2030,7 +2492,12 @@ export async function runAiAutoRepairLoop(
     snapshot: ParsedGkdSnapshot;
     pickedNode: NormalizedSnapshotNode | null;
     initialCandidates: AiRuleCandidate[];
-    machineHint?: { matches: string[]; action?: string; swipeArg?: GkdSwipeArg } | null;
+    machineHint?: {
+      matches: string[];
+      action?: string;
+      swipeArg?: GkdSwipeArg;
+      position?: GkdPosition;
+    } | null;
     maxRepairRounds?: number;
     requestRepairCandidates: (failurePrompt: string) => Promise<AiRuleCandidate[]>;
     options?: AiCandidateVerificationOptions;
@@ -2223,11 +2690,21 @@ function executionReadinessAdjustment(
   let rulesWithSelectors = 0;
   let rulesWithAnchor = 0;
   const appliedSwipeWarnings = new Set<string>();
+  const appliedPositionWarnings = new Set<string>();
+  let softDriftPenalized = false;
 
   for (const entry of entries) {
     const action = getEffectiveAction(entry.group, entry.rule);
     const isNonClickAction = Boolean(action && NON_CLICK_ACTIONS.has(action));
     const isCenterClick = Boolean(action && CENTER_CLICK_ACTIONS.has(action));
+    const positionAnalysis = analyzeRuleClickPosition({
+      snapshot,
+      group: entry.group,
+      rule: entry.rule,
+      hitNodes: entry.hitNodes,
+      options,
+    });
+    const isValidPositionRule = positionAnalysis.hasValidRulePosition;
 
     // 滑动轨迹软风险（写死像素、落边缘手势区、距离过短、极端时长、缺 visibleToUser、冷却过短等）合入评分调整。
     if (isEffectiveSwipeRule(entry.group, entry.rule)) {
@@ -2248,11 +2725,29 @@ function executionReadinessAdjustment(
       }
     }
 
-    // 1. 实际点击目标（hitNodes[0]）clickable=false 检查，豁免 clickCenter/longClickCenter/back/swipe/none
+    // 有效点击偏移规则：按 T02 口径合入 position 软警示（含落点危险 CTA 检测 -40 与裸全屏 -24）及 Tier 2 轻漂移排序微调；
+    // 豁免锚点不可点 (-30) 与有特征卡片大容器 (-40/-45) 误罚。
+    if (isValidPositionRule && positionAnalysis.report) {
+      for (const warning of positionAnalysis.report.softWarnings) {
+        if (appliedPositionWarnings.has(warning.code)) continue;
+        appliedPositionWarnings.add(warning.code);
+        delta += warning.penalty;
+      }
+      if (
+        !softDriftPenalized &&
+        positionAnalysis.targetDeviation?.tier === "soft_drift"
+      ) {
+        delta -= 5;
+        softDriftPenalized = true;
+      }
+    }
+
+    // 1. 实际点击目标（hitNodes[0]）clickable=false 检查，豁免 clickCenter/longClickCenter/back/swipe/none 与有效点击偏移规则
     if (
       !unclickablePenalized &&
       !isNonClickAction &&
       !isCenterClick &&
+      !isValidPositionRule &&
       entry.primaryHitNode &&
       !entry.primaryHitNode.attr.clickable
     ) {
@@ -2260,20 +2755,22 @@ function executionReadinessAdjustment(
       unclickablePenalized = true;
     }
 
-    // 2. 命中大面积遮罩（>35%）或广告热区关键词
+    // 2. 命中大面积遮罩（>35%）或广告热区关键词（有效点击偏移规则已由 position 护栏检查裸全屏与落点热区）
     if (
       !overlayPenalized &&
       !isNonClickAction &&
+      !isValidPositionRule &&
       entry.hitNodes.some((node) => isOverlayOrHotAreaNode(snapshot, node))
     ) {
       delta -= 40;
       overlayPenalized = true;
     }
 
-    // 3. 命中危险正向 CTA 词（下载/安装/打开/查看详情/了解更多/跳转/购买）
+    // 3. 命中危险正向 CTA 词（有效点击偏移规则改为检查落点 (evalX, evalY) 处控件，由 position 护栏扣分）
     if (
       !ctaPenalized &&
       !isNonClickAction &&
+      !isValidPositionRule &&
       entry.hitNodes.some((node) => isDangerousCtaNode(node))
     ) {
       delta -= 45;

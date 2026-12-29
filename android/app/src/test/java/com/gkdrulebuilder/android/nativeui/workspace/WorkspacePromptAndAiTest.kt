@@ -30,7 +30,16 @@ import com.gkdrulebuilder.android.domain.core.normalizeSnapshot
 import com.gkdrulebuilder.android.domain.core.pickExistingNode
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
 import com.gkdrulebuilder.android.domain.rules.AppRuleGroupDraft
+import com.gkdrulebuilder.android.domain.rules.ClickPositionAnchor
+import com.gkdrulebuilder.android.domain.rules.ClickPositionDraftConfig
+import com.gkdrulebuilder.android.domain.rules.GkdPosition
+import com.gkdrulebuilder.android.domain.rules.PositionPixelPoint
 import com.gkdrulebuilder.android.domain.rules.RuleDraft
+import com.gkdrulebuilder.android.domain.rules.validateAppRuleDraft
+import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
+import com.gkdrulebuilder.android.domain.ai.AiCandidateVerificationOptions
+import com.gkdrulebuilder.android.domain.ai.overrideAiCandidatePosition
+import com.gkdrulebuilder.android.domain.ai.restoreAiCandidatePosition
 import com.gkdrulebuilder.android.nativeui.WorkspaceMode
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -799,6 +808,242 @@ class WorkspacePromptAndAiTest {
         assertTrue(reloaded.config.thinkingUnsupported)
         assertEquals("主力模型", reloaded.profileName)
         assertTrue(reloaded.isConfigured)
+    }
+
+    @Test
+    fun clickPositionPromptInjectsContractReferencePixelAfterAppInfoAndDisablesAtWarning() {
+        val parsedExample = parseAiCandidates(AI_POSITION_RULE_EXAMPLE)
+        assertTrue(parsedExample.size >= 2)
+        for (cand in parsedExample) {
+            val validation = validateAppRuleDraft(cand.app, strict = true, validateSelectors = true)
+            assertTrue("AI_POSITION_RULE_EXAMPLE 应通过 strict 校验: ${validation.issues}", validation.valid)
+        }
+
+        assertEquals(AI_RULE_OUTPUT_CONTRACT, getAiRuleOutputContract())
+        assertFalse(getAiRuleOutputContract(includeSwipe = true).contains("点击偏移规则硬约束"))
+        assertTrue(getAiRuleOutputContract(includePosition = true).contains(AI_POSITION_RULE_CONTRACT))
+        assertFalse(getAiRuleOutputContract(includePosition = true).contains(AI_SWIPE_RULE_CONTRACT))
+        assertTrue(getAiRuleOutputExample(includePosition = true).contains(AI_POSITION_RULE_EXAMPLE))
+
+        val snapshot = normalizeSnapshot(
+            RawGkdSnapshot(
+                id = 601L,
+                appId = "com.demo.modal",
+                activityId = "com.demo.modal.TaskCenterActivity",
+                appInfo = SnapshotAppInfo(id = "com.demo.modal", name = "Demo Modal"),
+                screenWidth = 1080,
+                screenHeight = 2400,
+                isLandscape = false,
+                nodes = listOf(
+                    promptTestNode(0, -1, "android.widget.FrameLayout", 0, 0, 1080, 2400, childCount = 1, depth = 0),
+                    promptTestNode(1, 0, "android.view.ViewGroup", 0, 0, 1080, 2400, childCount = 1, depth = 1, clickable = true),
+                    promptTestNode(2, 1, "android.view.ViewGroup", 140, 660, 940, 1640, childCount = 1, depth = 2, clickable = false),
+                    promptTestNode(3, 2, "android.widget.TextView", 240, 760, 840, 840, depth = 3, text = "限时邀1位好友立得", textQf = true),
+                ),
+            ),
+            "modal-test",
+        )
+        val anchor = snapshot.nodeById.getValue(2)
+        val pick = pickExistingNode(snapshot, anchor)
+        val posSettings = DEFAULT_CLICK_SCENE_PRESET.build(snapshot).copy(
+            positionDraft = ClickPositionDraftConfig(
+                enabled = true,
+                anchor = ClickPositionAnchor.NODE,
+                position = GkdPosition(
+                    right = GkdCoordValue.Text("-width * 0.0563"),
+                    top = GkdCoordValue.Text("-height * 0.0571"),
+                ),
+            ),
+        )
+
+        val prompt = buildSingleHelpPrompt(
+            snapshot = snapshot,
+            pickResult = pick,
+            ruleSettings = posSettings,
+        )
+        assertTrue(prompt.contains(AI_POSITION_RULE_CONTRACT))
+        assertFalse(prompt.contains(AI_SWIPE_RULE_CONTRACT))
+        assertTrue(prompt.contains("用户当前点击偏移参考"))
+        assertTrue(prompt.contains("(985, 604)"))
+        assertTrue(prompt.contains("-width * 0.0563"))
+        assertTrue(prompt.contains("允许改选同弹窗内更稳的锚点节点"))
+        assertTrue(prompt.indexOf("用户当前点击偏移参考") > prompt.indexOf("应用信息："))
+        assertFalse(prompt.contains("【关键警示】"))
+        assertFalse(prompt.contains("必须使用 @ 抬升语法"))
+        assertTrue(prompt.contains("相似点击偏移案例"))
+        assertTrue(prompt.contains("action: \"clickCenter\""))
+
+        val sysPrompt = buildWorkspaceAiSystemPrompt(includePosition = true)
+        assertTrue(sysPrompt.contains(AI_POSITION_RULE_CONTRACT))
+        assertFalse(sysPrompt.contains(AI_SWIPE_RULE_CONTRACT))
+
+        val normalPrompt = buildSingleHelpPrompt(
+            snapshot = snapshot,
+            pickResult = pick,
+            ruleSettings = DEFAULT_CLICK_SCENE_PRESET.build(snapshot),
+        )
+        assertFalse(normalPrompt.contains(AI_POSITION_RULE_CONTRACT))
+        assertFalse(normalPrompt.contains("用户当前点击偏移参考"))
+
+        val flowStep = createFlowWorkspaceSteps(listOf(snapshot)).first().copy(
+            snapshot = snapshot,
+            pickResult = pick,
+            ruleSettings = posSettings,
+            title = "弹窗偏移关闭",
+        )
+        val flowPrompt = buildFlowHelpPrompt(
+            flowName = "偏移流程",
+            flowDesc = "",
+            steps = listOf(flowStep),
+        )
+        assertTrue(flowPrompt.contains(AI_POSITION_RULE_CONTRACT))
+        assertTrue(flowPrompt.contains("用户当前点击偏移参考"))
+        assertTrue(flowPrompt.contains("(985, 604)"))
+        assertFalse(flowPrompt.contains("必须用 @ 语法提升点击目标"))
+    }
+
+    @Test
+    fun clickPositionStaticFailureAndRootCauseSplitFeedbackAlignWithTs() {
+        val snapshot = normalizeSnapshot(
+            RawGkdSnapshot(
+                id = 602L,
+                appId = "com.demo.modal",
+                activityId = "com.demo.modal.TaskCenterActivity",
+                appInfo = SnapshotAppInfo(id = "com.demo.modal", name = "Demo Modal"),
+                screenWidth = 1080,
+                screenHeight = 2400,
+                isLandscape = false,
+                nodes = listOf(
+                    promptTestNode(0, -1, "android.widget.FrameLayout", 0, 0, 1080, 2400, childCount = 1, depth = 0),
+                    promptTestNode(1, 0, "android.view.ViewGroup", 0, 0, 1080, 2400, childCount = 1, depth = 1, clickable = true),
+                    promptTestNode(2, 1, "android.view.ViewGroup", 140, 660, 940, 1640, childCount = 1, depth = 2, clickable = false),
+                    promptTestNode(3, 2, "android.widget.TextView", 240, 760, 840, 840, depth = 3, text = "限时邀1位好友立得", textQf = true),
+                ),
+            ),
+            "modal-feedback-test",
+        )
+        val picked = snapshot.nodeById.getValue(1)
+        val pos = GkdPosition(
+            left = GkdCoordValue.Text("width * 0.5"),
+            top = GkdCoordValue.Text("height * 0.5"),
+        )
+        val offTargetCandidate = AiRuleCandidate(
+            id = "pos-off",
+            title = "测试版 A",
+            summary = "偏移测试",
+            risk = "低",
+            app = AppRuleDraft(
+                id = "com.demo.modal",
+                name = "Demo Modal",
+                groups = listOf(
+                    AppRuleGroupDraft(
+                        key = 0,
+                        name = "弹窗广告",
+                        actionCd = 1200,
+                        rules = listOf(
+                            RuleDraft(
+                                key = 0,
+                                matches = listOf("@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"),
+                                action = "clickCenter",
+                                position = pos,
+                                actionDelay = 250,
+                                matchRoot = true,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val opts = AiCandidateVerificationOptions(
+            desiredOffsetPoint = PositionPixelPoint(985.0, 604.0),
+            isClickPositionMode = true,
+        )
+        val verifs = verifyAiCandidates(snapshot, listOf(offTargetCandidate), picked, opts)
+        assertEquals(AiVerificationStatus.FAIL, verifs.first().status)
+        assertTrue(AiVerificationFailureCode.WRONG_POSITION in verifs.first().failureCodes)
+        val failurePrompt = buildExternalStaticFailurePrompt(
+            candidates = listOf(offTargetCandidate),
+            verifications = verifs,
+            snapshot = snapshot,
+            pickedNode = picked,
+            options = opts,
+        )
+        assertTrue(failurePrompt.contains("(540, 1150)"))
+        assertTrue(failurePrompt.contains("(985, 604)"))
+        assertTrue(failurePrompt.contains("-445"))
+        assertTrue(failurePrompt.contains("+546"))
+        assertFalse(failurePrompt.contains("必须在可点击父容器前加 @"))
+
+        // 反馈选项与分根因策略
+        val optionsForPos = feedbackOptionsForCandidate(offTargetCandidate)
+        assertEquals(
+            listOf(
+                "position-no-trigger",
+                "position-false-trigger",
+                "position-off-target",
+                "position-no-effect",
+                "other",
+            ),
+            optionsForPos.map { it.value },
+        )
+        val offOption = optionsForPos.first { it.value == "position-off-target" }
+        val offPrompt = buildExternalFeedbackPrompt(
+            listOf(WorkspaceFeedbackItem(candidate = offTargetCandidate, option = offOption, note = "红点偏左")),
+        )
+        assertTrue(offPrompt.contains("keep-anchor-selector"))
+        assertTrue(offPrompt.contains("允许保留已验证命中的原锚点 matches"))
+        assertTrue(offPrompt.contains("action=clickCenter"))
+        assertTrue(offPrompt.contains("actionDelay=250"))
+        assertTrue(offPrompt.contains("actionCd=1200"))
+        assertTrue(offPrompt.contains("matchRoot=true"))
+        assertTrue(offPrompt.contains("轨迹提示"))
+
+        val falseTriggerOption = optionsForPos.first { it.value == "position-false-trigger" }
+        val falseTriggerPrompt = buildExternalFeedbackPrompt(
+            listOf(WorkspaceFeedbackItem(candidate = offTargetCandidate, option = falseTriggerOption, note = "首页误点")),
+        )
+        assertTrue(falseTriggerPrompt.contains("replace-selector"))
+        assertTrue(falseTriggerPrompt.contains("严禁重复前面轮次已被证实失败的 selector"))
+        assertFalse(falseTriggerPrompt.contains("允许保留已验证命中的原锚点 matches"))
+        assertTrue(falseTriggerPrompt.contains("轨迹提示"))
+
+        val historyText = formatFeedbackHistoryForPrompt(
+            listOf(
+                WorkspaceAiFeedbackHistoryRound(
+                    generation = 1,
+                    items = listOf(
+                        WorkspaceAiFeedbackHistoryItem(
+                            candidateId = "pos-off",
+                            title = "测试版 A",
+                            result = "position-no-effect",
+                            note = "动画未结束",
+                            selectors = listOf("@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"),
+                            action = "clickCenter",
+                            position = pos,
+                            actionDelay = 250,
+                            actionCd = 1200,
+                            matchRoot = true,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertTrue(historyText.contains("action=clickCenter"))
+        assertTrue(historyText.contains("actionDelay=250"))
+        assertTrue(historyText.contains("actionCd=1200"))
+        assertTrue(historyText.contains("matchRoot=true"))
+        assertTrue(historyText.contains("允许保留已验证命中的原锚点 matches"))
+
+        // override / restore 烟雾验证
+        val nextPos = GkdPosition(
+            right = GkdCoordValue.Text("-width * 0.0563"),
+            top = GkdCoordValue.Text("-height * 0.0571"),
+        )
+        val overridden = overrideAiCandidatePosition(offTargetCandidate, nextPos)
+        assertEquals(pos, overridden.originalPosition)
+        assertEquals(nextPos, overridden.app.groups[0].rules[0].position)
+        val restored = restoreAiCandidatePosition(overridden)
+        assertEquals(pos, restored.app.groups[0].rules[0].position)
     }
 }
 

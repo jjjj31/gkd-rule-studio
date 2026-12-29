@@ -7,7 +7,11 @@ import com.gkdrulebuilder.android.domain.ai.AiRuleVerification
 import com.gkdrulebuilder.android.domain.ai.AiVerificationFailureCode
 import com.gkdrulebuilder.android.domain.ai.AiVerificationStatus
 import com.gkdrulebuilder.android.domain.ai.AiVerifiedNode
+import com.gkdrulebuilder.android.domain.ai.CandidatePositionSummary
 import com.gkdrulebuilder.android.domain.ai.FewShotHit
+import com.gkdrulebuilder.android.domain.ai.analyzeRuleClickPosition
+import com.gkdrulebuilder.android.domain.ai.candidateHasPositionRule
+import com.gkdrulebuilder.android.domain.ai.collectCandidatePositionSummaries
 import com.gkdrulebuilder.android.domain.ai.retrieveOnDeviceFewShot
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
@@ -18,7 +22,7 @@ import com.gkdrulebuilder.android.domain.core.findSafeClickableAncestorWithDiagn
 import com.gkdrulebuilder.android.domain.core.getUnsafeClickableTargetReason
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
 import com.gkdrulebuilder.android.domain.rules.AppRuleGroupDraft
-import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
+import com.gkdrulebuilder.android.domain.rules.ClickPositionAnchor
 import com.gkdrulebuilder.android.domain.rules.GkdPosition
 import com.gkdrulebuilder.android.domain.rules.GkdSwipeArg
 import com.gkdrulebuilder.android.domain.rules.RiskWords
@@ -26,14 +30,22 @@ import com.gkdrulebuilder.android.domain.rules.RULE_SETTINGS_PRESETS
 import com.gkdrulebuilder.android.domain.rules.RuleDraft
 import com.gkdrulebuilder.android.domain.rules.RuleSettings
 import com.gkdrulebuilder.android.domain.rules.StringOrList
+import com.gkdrulebuilder.android.domain.rules.detectPositionAnchor
+import com.gkdrulebuilder.android.domain.rules.formatPositionSummary
+import com.gkdrulebuilder.android.domain.rules.isClickPositionEnabled
 import com.gkdrulebuilder.android.domain.rules.isDynamicActivityId
 import com.gkdrulebuilder.android.domain.rules.isDynamicCountdownText
 import com.gkdrulebuilder.android.domain.rules.isSkipLikeText
+import com.gkdrulebuilder.android.domain.rules.resolvePositionDraft
 import com.gkdrulebuilder.android.domain.rules.toJsonObject
+import com.gkdrulebuilder.android.domain.swipe.GkdCoordValue
 import com.gkdrulebuilder.android.domain.swipe.SwipeCoordinateAnchor
 import com.gkdrulebuilder.android.domain.swipe.SwipeScreenSize
+import com.gkdrulebuilder.android.domain.swipe.SwipeTriggerBounds
+import com.gkdrulebuilder.android.domain.swipe.buildCoordinateEnv
 import com.gkdrulebuilder.android.domain.swipe.collectAppDraftSwipeHardErrors
 import com.gkdrulebuilder.android.domain.swipe.detectSwipeAnchor
+import com.gkdrulebuilder.android.domain.swipe.evaluateGkdPosition
 import com.gkdrulebuilder.android.domain.swipe.formatSwipeSummary
 import com.gkdrulebuilder.android.domain.swipe.resolveSwipeDraftToArg
 import kotlinx.serialization.json.JsonArray
@@ -178,6 +190,97 @@ const val AI_SWIPE_RULE_EXAMPLE = """{
   }],
 }"""
 
+const val AI_POSITION_RULE_CONTRACT = """GKD v1.13+ 点击偏移规则硬约束（违反任何一条都会导致规则静默失效或编译失败，视为无效输出）：
+- 必须在规则级（rules[i]）显式写 action: "clickCenter"（存量长按保持 "longClickCenter"），严禁省略 action 或写成 click/clickNode/longClick/longClickNode/back/none/swipe（否则在可点击锚点上会静默忽略 position 或直接失效）。
+- 严禁把 action 或 position 写到规则组级（groups[i]）：GKD v1.13.2 会静默丢弃规则组级 action/position/swipeArg，必须全部落到规则级 rules[i]。
+- 必须提供规则级 position 对象：横轴（left/right/x）与纵轴（top/bottom/y）各至少填 1 个；严禁输出任何 null 键（未使用的键直接省略）；与 swipeArg 严格互斥，严禁同时携带 position 与 swipeArg。
+- 坐标表达式仅允许 GKD v1.13+ 的 9 个变量（left/top/right/bottom/width/height/screenWidth/screenHeight/random）+ 四则运算 + - * / % + 圆括号 + 单前缀 +/-。
+- 严禁使用幂运算 ^ / **、任何函数（min/max/clamp/round 等）、.5 / 2. 这类残缺小数、隐式乘法（如 2width），以及写死的绝对像素常量（注意：选择器内仍禁止 [left=...]/[top=...] 像素过滤，偏移坐标写在规则级 position 中用相对比例表达）。
+- 跨分辨率写法：拉伸型竖向容器（高占比 >= 65% 或高宽比 >= 1.4）贴顶/贴底边缘点击（含外沿）纵轴乘 width（如 width * k）抗全面屏比例拉伸；弹窗卡片、横条、按钮或容器垂直中段纵轴乘 height（如 height * k）；点击锚点边界外的悬浮关闭按钮时允许近边负系数（如 right: '-width * 0.0563', top: '-height * 0.0571'），只要最终落点在屏幕物理边界内即合法。
+- 选择器必须带 [visibleToUser=true] 防离屏或底层残留节点盲点；锚点节点只用于识别弹窗特征并作为坐标参考系，不需要 clickable=true，严禁为了可点击强行用 @ 抬升到改变边界的外层容器。
+- 允许改选同弹窗内更稳的锚点节点（如弹窗卡片容器或内部稳定业务文案节点替代裸全屏 ViewGroup），并按新锚点边界重算相对 position，只要实算落点精准命中用户期望落点像素 (px, py) 附近即可。"""
+
+const val AI_POSITION_RULE_EXAMPLE = """{
+  candidates: [{
+    id: 'candidate-position-a',
+    title: '测试版 A：弹窗卡片右上角微外偏移关闭',
+    summary: '以弹窗卡片为锚点，用规则级 clickCenter 与微外偏移精准点击右上角自绘关闭钮',
+    risk: '若弹窗卡片文案变动可能无法触发',
+    app: {
+      id: 'com.example.app',
+      name: '示例应用',
+      groups: [{
+        key: 0,
+        name: '弹窗广告',
+        matchTime: 10000,
+        actionMaximum: 1,
+        actionCd: 1200,
+        resetMatch: 'activity',
+        rules: [{
+          key: 0,
+          matches: ['@ViewGroup[visibleToUser=true] > [text="限时邀1位好友立得"]'],
+          activityIds: ['com.example.app.TaskActivity'],
+          action: 'clickCenter',
+          position: {
+            right: '-width * 0.0563',
+            top: '-height * 0.0571',
+          },
+        }],
+      }],
+    },
+  }, {
+    id: 'candidate-position-b',
+    title: '测试版 B：拉伸竖向容器贴顶 width * k 偏移关闭',
+    summary: '锚定拉伸广告容器并按纵轴 width * k 定位顶部关闭按钮，适配不同长宽比全面屏',
+    risk: '若顶部状态栏高度差异较大可能需在画布微调',
+    app: {
+      id: 'com.example.app',
+      name: '示例应用',
+      groups: [{
+        key: 0,
+        name: '全屏广告',
+        matchTime: 10000,
+        actionMaximum: 1,
+        actionCd: 1200,
+        resetMatch: 'activity',
+        rules: [{
+          key: 0,
+          matches: ['@FrameLayout[vid="ad_splash_container"][visibleToUser=true] > [text="广告"]'],
+          activityIds: ['com.example.app.AdActivity'],
+          action: 'clickCenter',
+          position: {
+            right: 'width * 0.088',
+            top: 'width * 0.148',
+          },
+        }],
+      }],
+    },
+  }],
+}"""
+
+const val POSITION_TRAIL_HINT =
+    "真机核对提示：建议开启 GKD「轨迹提示」，测试一次即可直接看到真机点击红点是否落在关闭按钮上。"
+
+fun getAiRuleOutputContract(
+    includeSwipe: Boolean = false,
+    includePosition: Boolean = false,
+): String {
+    val parts = mutableListOf(AI_RULE_OUTPUT_CONTRACT)
+    if (includeSwipe) parts += AI_SWIPE_RULE_CONTRACT
+    if (includePosition) parts += AI_POSITION_RULE_CONTRACT
+    return parts.joinToString("\n\n")
+}
+
+fun getAiRuleOutputExample(
+    includeSwipe: Boolean = false,
+    includePosition: Boolean = false,
+): String {
+    val parts = mutableListOf(AI_RULE_OUTPUT_EXAMPLE)
+    if (includeSwipe) parts += AI_SWIPE_RULE_EXAMPLE
+    if (includePosition) parts += AI_POSITION_RULE_EXAMPLE
+    return parts.joinToString("\n\n")
+}
+
 private const val FULLSCREEN_MASK_AREA_THRESHOLD = 0.85
 
 private val HOT_AREA_OR_MASK_RE =
@@ -279,6 +382,25 @@ private val SWIPE_FEW_SHOT_LINES = listOf(
     "- 广告卡片按节点右滑关闭：matches: [\"[text=\\\"广告\\\"][visibleToUser=true]\"]；action: \"swipe\"；swipeArg: { start: { left: \"width * 0.18\", top: \"height * 0.5\" }, end: { left: \"width * 0.82\", top: \"height * 0.5\" }, duration: 200 }；actionDelay: 300；actionCd: 1200。",
 )
 
+private val POSITION_RULE_HARD_RULES = listOf(
+    "点击偏移规则硬规则（GKD v1.13+）：",
+    "- 必须在规则级显式写 action: \"clickCenter\"（长按保持 \"longClickCenter\"），严禁把 action/position 写到规则组级，严禁与 swipeArg 或 click/clickNode/longClick/longClickNode/back/none/swipe 混用。",
+    "- 规则级 position 横轴（left/right/x）与纵轴（top/bottom/y）各至少填 1 个，严禁任何 null 键；表达式仅允许 left/top/right/bottom/width/height/screenWidth/screenHeight/random 这 9 个变量 + 四则运算 + 圆括号 + 单前缀。",
+    "- 严禁使用 ^ / **、任何函数（min/max/clamp/round）、.5 / 2. 残缺小数、隐式乘法与写死的绝对像素常量；选择器内仍严禁写 [left=...]/[top=...] 像素过滤。",
+    "- 拉伸竖向容器贴顶/底边缘偏移（含节点外沿）纵轴乘 width（如 width * k）抗全面屏比例拉伸；弹窗卡片、横条或垂直中段纵轴乘 height（如 height * k）；允许负系数点击锚点边界外。",
+    "- 锚点节点只用于识别弹窗特征并作为偏移坐标参考系，不需要 clickable=true；严禁为了可点击强行用 @ 抬升到外层容器，选择器必须带 [visibleToUser=true] 防盲点。",
+    "- 允许改选同弹窗内更稳的锚点节点（如弹窗卡片或稳定业务文案节点）并重算相对 position，只要实算落点精准命中用户期望落点像素 (px, py) 附近且不落到正向危险 CTA 即可。",
+)
+
+private val POSITION_RULE_SELF_CHECK = listOf(
+    "输出前自检（在内部完成，不要输出自检过程）：",
+    "1. 每条点击偏移规则是否只在规则级显式写了 action: \"clickCenter\" 与 position，且规则组级无 action/position、无 swipeArg？",
+    "2. position 是否横纵轴齐全、没有 null 键、仅用 9 变量纯四则表达式、没有 ^/函数/写死绝对像素？",
+    "3. 锚点选择器是否带 [visibleToUser=true] 且具备稳定业务特征（无编造 vid/id、无硬编码倒计时或动态 activityId）？",
+    "4. 按命中锚点边界实算出的落点像素是否精准落在用户期望落点 (px, py) 附近且在屏幕物理边界内、未命中下载/安装等正向 CTA？",
+    "5. 只输出一个 json5 代码块，candidates 2-4 个。",
+)
+
 private data class ClickableTargetAnalysis(
     val visualStackNodes: List<NormalizedSnapshotNode>,
     val safeClickableTarget: NormalizedSnapshotNode?,
@@ -306,24 +428,35 @@ fun buildSingleHelpPrompt(
     scenario: WorkspaceScenarioInfo? = null,
 ): String {
     val isSwipeMode = ruleSettings.action == ACTION_MODE_SWIPE
-    val outputFormatLines = buildOutputFormatLines(isSwipeMode = isSwipeMode, flowMode = false)
-    val importantPrincipleLines = if (isSwipeMode) {
-        listOf(
+    val isPositionMode = isClickPositionEnabled(ruleSettings)
+    val outputFormatLines = buildOutputFormatLines(
+        isSwipeMode = isSwipeMode,
+        isPositionMode = isPositionMode,
+        flowMode = false,
+    )
+    val importantPrincipleLines = when {
+        isSwipeMode -> listOf(
             "重要原则：",
             "- 本次生成滑动规则：触发节点只用于识别何时触发，不需要 clickable=true；请按 GKD v1.13+ 契约输出 action: \"swipe\" 与 swipeArg，不要把滑动改写成 clickCenter，也不要为了可点击强行用 @ 抬升外层容器。",
             "- 优先沿用用户已设定的滑动方向与坐标基准；若结合截图发现起点落入边缘手势区，或有更稳的起终点/防连滑参数，可在候选中一并优化。",
         )
-    } else {
-        listOf(
+
+        isPositionMode -> listOf(
+            "重要原则：",
+            "- 本次生成点击偏移规则：锚点节点仅用于识别弹窗特征并作为坐标参考系，不需要 clickable=true；必须在规则级显式输出 action: \"clickCenter\" 与相对 position，严禁写到规则组级，严禁为了可点击强行用 @ 抬升破坏锚点边界。",
+            "- 明确允许改选同弹窗内更稳的锚点节点（例如用弹窗卡片容器或内部稳定业务文案节点替代裸全屏 ViewGroup）并重算相对 position，只要实算落点精准命中用户期望落点像素 (px, py) 附近且避开正向危险 CTA 即可。",
+        )
+
+        else -> listOf(
             "重要原则：",
             "- pickedNode 是用户选中的目标区域，不是可以随意跳过的参考。第一条候选必须命中 pickedNode 本身，或与它矩形重合的视觉摞/它的安全 clickable 父容器；只有材料明确显示遮罩层、WebView 遮挡或真实按钮层时，才允许改点父子层或使用 clickCenter。禁止用同屏标题、兄弟 CTA、无关关闭图标代替目标。",
             "- 不要因为单次 exact text 命中就忽略倒计时、WebView 遮挡、广告热区和 action 执行策略。",
         )
     }
-    val actionDiagnosisRequirement = if (isSwipeMode) {
-        "- 有触发但没滑走或反复狂滑时，优先调整 swipeArg（起终点/方向/时长）与 [visibleToUser=true]/actionCd/actionDelay；触发 selector 命中时可保留，不要只改 selector。"
-    } else {
-        "- 有触发记录但没关时，优先诊断 actionDelay、clickCenter、actionMaximum、actionCd、forcedTime、matchRoot，不要只改 selector。"
+    val actionDiagnosisRequirement = when {
+        isSwipeMode -> "- 有触发但没滑走或反复狂滑时，优先调整 swipeArg（起终点/方向/时长）与 [visibleToUser=true]/actionCd/actionDelay；触发 selector 命中时可保留，不要只改 selector。"
+        isPositionMode -> "- 触发了但点偏或没点掉时，允许保留已验证命中的锚点 selector，优先调整规则级 position、actionDelay、actionCd、matchRoot，不要盲目丢弃正确锚点。"
+        else -> "- 有触发记录但没关时，优先诊断 actionDelay、clickCenter、actionMaximum、actionCd、forcedTime、matchRoot，不要只改 selector。"
     }
 
     val lines = mutableListOf<String>()
@@ -340,33 +473,50 @@ fun buildSingleHelpPrompt(
     lines += "- 说明 selector 为什么稳定，以及还需要人工确认的风险。"
     lines += "- 输出可放入订阅仓库的 JSON5 规则片段，并保留必要的省电参数。"
     lines += ""
-    if (isSwipeMode) {
-        lines += SWIPE_RULE_HARD_RULES
-    } else {
-        lines += GKD_RULE_DIAGNOSIS_STEPS
-        lines += ""
-        lines += GKD_RULE_HARD_RULES
-        lines += ""
-        lines += GKD_RULE_CONTRAST_EXAMPLES
+    when {
+        isSwipeMode -> lines += SWIPE_RULE_HARD_RULES
+        isPositionMode -> lines += POSITION_RULE_HARD_RULES
+        else -> {
+            lines += GKD_RULE_DIAGNOSIS_STEPS
+            lines += ""
+            lines += GKD_RULE_HARD_RULES
+            lines += ""
+            lines += GKD_RULE_CONTRAST_EXAMPLES
+        }
     }
     lines += ""
     lines += outputFormatLines
-    if (isSwipeMode) {
-        lines += ""
-        lines += AI_RULE_OUTPUT_CONTRACT
-        lines += ""
-        lines += AI_SWIPE_RULE_CONTRACT
-        lines += ""
-        lines += "标准滑动 JSON5 示例（只学习滑动字段结构，不要照抄 appId/selector）："
-        lines += AI_SWIPE_RULE_EXAMPLE
-        lines += ""
-    } else {
-        lines += ""
-        lines += AI_RULE_OUTPUT_CONTRACT
-        lines += ""
-        lines += "完整 JSON5 示例（只学习字段结构，不要照抄 appId/selector）："
-        lines += AI_RULE_OUTPUT_EXAMPLE
-        lines += ""
+    when {
+        isSwipeMode -> {
+            lines += ""
+            lines += AI_RULE_OUTPUT_CONTRACT
+            lines += ""
+            lines += AI_SWIPE_RULE_CONTRACT
+            lines += ""
+            lines += "标准滑动 JSON5 示例（只学习滑动字段结构，不要照抄 appId/selector）："
+            lines += AI_SWIPE_RULE_EXAMPLE
+            lines += ""
+        }
+
+        isPositionMode -> {
+            lines += ""
+            lines += AI_RULE_OUTPUT_CONTRACT
+            lines += ""
+            lines += AI_POSITION_RULE_CONTRACT
+            lines += ""
+            lines += "标准点击偏移 JSON5 示例（只学习偏移字段结构，不要照抄 appId/selector）："
+            lines += AI_POSITION_RULE_EXAMPLE
+            lines += ""
+        }
+
+        else -> {
+            lines += ""
+            lines += AI_RULE_OUTPUT_CONTRACT
+            lines += ""
+            lines += "完整 JSON5 示例（只学习字段结构，不要照抄 appId/selector）："
+            lines += AI_RULE_OUTPUT_EXAMPLE
+            lines += ""
+        }
     }
 
     lines += "应用信息："
@@ -388,7 +538,7 @@ fun buildSingleHelpPrompt(
     }
 
     lines += "期望运行参数："
-    lines += formatRuleSettingsLines(ruleSettings, snapshot)
+    lines += formatRuleSettingsLines(ruleSettings, snapshot, pickResult?.pickedNode)
     lines += ""
 
     val conflictNodesForTree = mutableListOf<NormalizedSnapshotNode>()
@@ -426,6 +576,8 @@ fun buildSingleHelpPrompt(
         }
         if (isSwipeMode) {
             lines += "【滑动规则】当前为滑动规则，触发节点 (#${pickedNode.id}) 仅用于识别何时触发，不需要 clickable=true，请勿强行用 @ 抬升或改为 clickCenter，并务必带 [visibleToUser=true]。"
+        } else if (isPositionMode) {
+            lines += "【点击偏移规则】当前为点击偏移规则，锚点节点 (#${pickedNode.id}) 仅用于识别弹窗特征并作为偏移坐标参考系，不需要 clickable=true；请勿强行用 @ 抬升到外层可点击容器（以免破坏坐标基准），请在规则级显式设置 action: \"clickCenter\" 与相对 position，并务必带 [visibleToUser=true]。若当前锚点缺少稳定特征，允许改选同弹窗内更稳的锚点节点并按期望落点像素重算 position。"
         } else if (!pickedNode.attr.clickable) {
             if (clickAnalysis.safeClickableTarget != null) {
                 val safe = clickAnalysis.safeClickableTarget
@@ -530,10 +682,19 @@ fun buildSingleHelpPrompt(
         lines += ""
     } else if (fewShotHits == null && pickResult != null) {
         val clickFewShots = runCatching {
-            retrieveOnDeviceFewShot(snapshot, pickResult, k = 2)
+            retrieveOnDeviceFewShot(
+                snapshot = snapshot,
+                pickResult = pickResult,
+                k = 2,
+                includePosition = isPositionMode,
+            )
         }.getOrDefault(emptyList())
         if (clickFewShots.isNotEmpty()) {
-            lines += "相似历史案例（来自其它应用的官方标准答案，只学习属性选择、层级/兄弟/联合写法；案例里的 appId、vid、id、text、selector 都不能直接用于当前快照）："
+            lines += if (isPositionMode) {
+                "相似点击偏移案例（来自社区实测范例，只学习锚点选择与相对 position 比例写法；案例里的 appId、vid、id、text、selector 与具体系数都不能直接照抄）："
+            } else {
+                "相似历史案例（来自其它应用的官方标准答案，只学习属性选择、层级/兄弟/联合写法；案例里的 appId、vid、id、text、selector 都不能直接用于当前快照）："
+            }
             lines += formatFewShotExamples(clickFewShots)
             lines += ""
         }
@@ -547,7 +708,11 @@ fun buildSingleHelpPrompt(
         fullscreenMasks = fullscreenMasksForTree,
     )
     lines += ""
-    lines += if (isSwipeMode) SWIPE_RULE_SELF_CHECK else GKD_RULE_SELF_CHECK
+    lines += when {
+        isSwipeMode -> SWIPE_RULE_SELF_CHECK
+        isPositionMode -> POSITION_RULE_SELF_CHECK
+        else -> GKD_RULE_SELF_CHECK
+    }
     return lines.joinToString("\n")
 }
 
@@ -560,6 +725,14 @@ fun buildFlowHelpPrompt(
     val appIds = steps.mapNotNull { it.snapshot?.appId }.distinct()
     val hasSwipeStep = steps.any { it.ruleSettings.action == ACTION_MODE_SWIPE }
     val allSwipe = steps.isNotEmpty() && steps.all { it.ruleSettings.action == ACTION_MODE_SWIPE }
+    val hasPositionStep = steps.any {
+        it.ruleSettings.action != ACTION_MODE_SWIPE &&
+            (isClickPositionEnabled(it.ruleSettings) || it.selectedCandidate?.rule?.position != null)
+    }
+    val allPosition = steps.isNotEmpty() && steps.all {
+        it.ruleSettings.action != ACTION_MODE_SWIPE &&
+            (isClickPositionEnabled(it.ruleSettings) || it.selectedCandidate?.rule?.position != null)
+    }
     val lines = mutableListOf<String>()
     lines += "你是 GKD 规则专家。请根据下面的多快照流程信息生成完整的多步骤 GKD 规则。"
     lines += "这是一份求助 prompt：用户已经在本地选好了多个快照、步骤顺序和目标节点，你需要把这些信息合成为可用规则。"
@@ -571,24 +744,48 @@ fun buildFlowHelpPrompt(
     lines += "- 步骤备注和延迟说明只作为判断上下文，不要生成 GKD 不支持的字段。"
     lines += "- 避免点击下载、安装、打开、查看详情、广告热区等危险 CTA。"
     lines += "- 特别注意流氓广告/广告 SDK：资源名含 shade/mask/hotArea/click_area/ad_click/splash_click 的节点通常是遮罩或广告热区，即使同时含 skip/close 也不要当成首选点击目标；优先找真实跳过按钮/布局，例如 *_skip_ll、*_skip_btn、tv_ad_skip。"
-    if (allSwipe) {
-        lines += "- 本流程包含滑动步骤：触发节点只用于识别何时触发，不需要 clickable=true；请按 GKD v1.13+ 契约输出 action: \"swipe\" 与 swipeArg，不要把滑动改写成 clickCenter，也不要为了可点击强行用 @ 抬升外层容器。"
-    } else {
-        lines += "- pickedNode 是用户选中的目标区域，不是可以随意跳过的参考；第一条候选必须命中每步 pickedNode 本身、与它矩形重合的视觉摞或安全 clickable 父容器（禁止跳到同屏标题、兄弟 CTA 或无关关闭图标）。同时注意用户点击只是手指常点的大概区域，同一可视区域可能有多个节点（视觉摞、父子层、遮罩层与真实按钮层），在同一目标区域内不要把当前 pickedNode 当成唯一正确目标，必须结合每一步的节点树、bounds、clickable、id/vid/text、父子关系判断安全可点击层（无安全可点击父容器时改用 action: \"clickCenter\"）。"
+    when {
+        allSwipe -> {
+            lines += "- 本流程包含滑动步骤：触发节点只用于识别何时触发，不需要 clickable=true；请按 GKD v1.13+ 契约输出 action: \"swipe\" 与 swipeArg，不要把滑动改写成 clickCenter，也不要为了可点击强行用 @ 抬升外层容器。"
+        }
+
+        allPosition -> {
+            lines += "- 本流程包含点击偏移步骤：锚点节点仅用于识别弹窗特征并作为偏移坐标参考系，不需要 clickable=true；必须在规则级显式输出 action: \"clickCenter\" 与相对 position（严禁写到规则组级，严禁强行用 @ 抬升破坏坐标基准），并允许改选同弹窗内更稳的锚点节点重算相对 position。"
+        }
+
+        else -> {
+            lines += "- pickedNode 是用户选中的目标区域，不是可以随意跳过的参考；第一条候选必须命中每步 pickedNode 本身、与它矩形重合的视觉摞或安全 clickable 父容器（禁止跳到同屏标题、兄弟 CTA 或无关关闭图标）。同时注意用户点击只是手指常点的大概区域，同一可视区域可能有多个节点（视觉摞、父子层、遮罩层与真实按钮层），在同一目标区域内不要把当前 pickedNode 当成唯一正确目标，必须结合每一步的节点树、bounds、clickable、id/vid/text、父子关系判断安全可点击层（无安全可点击父容器时改用 action: \"clickCenter\"）。"
+            if (hasPositionStep) {
+                lines += "- 对标记为点击偏移的步骤：锚点节点不需要 clickable=true，必须在规则级显式输出 action: \"clickCenter\" 与相对 position（严禁写到规则组级、严禁强行 @ 抬升），允许改选同弹窗内更稳的锚点节点并重算相对 position。"
+            }
+        }
     }
     lines += "- fastQuery: true 严苛约束：仅当规则中每条 selector 最右侧匹配单元都包含精确 id/vid 或非正则 text，且 id/vid/text 必须位于最右侧节点首个独立 [...] 中，不与其它属性用 && 混写（如 [vid=\"x\"][clickable=true] 支持，但 [clickable=true][vid=\"x\"] 和 [vid=\"x\" && clickable=true] 均不支持 fastQuery），且目标不在 WebView 内时才开启；纯 desc、无字图标、纯类名/宽高结构、或最右侧节点无 id/vid/text 必须省略 fastQuery 或设为 false。"
     lines += "- 严禁默认添加 actionDelay；测试版 A/B 默认立即点击，仅在倒计时刚出现不可点、过渡动画未就绪或已触发未关闭时，才在测试版 C 按需测试 actionDelay。"
     lines += "- 禁止编造 vid/id 或把 id 改写成 vid；禁止写死 left/top/right/bottom 固定像素坐标；禁止把带动态数字/匿名后缀的 activityId 写死进 activityIds；多分支用 anyMatches，不要写顶层逗号。"
     lines += ""
-    lines += buildOutputFormatLines(isSwipeMode = hasSwipeStep, flowMode = true)
-    if (hasSwipeStep) {
+    lines += buildOutputFormatLines(
+        isSwipeMode = hasSwipeStep,
+        isPositionMode = hasPositionStep,
+        flowMode = true,
+    )
+    if (hasSwipeStep || hasPositionStep) {
         lines += ""
         lines += AI_RULE_OUTPUT_CONTRACT
-        lines += ""
-        lines += AI_SWIPE_RULE_CONTRACT
-        lines += ""
-        lines += "标准滑动 JSON5 示例（只学习滑动字段结构，不要照抄 appId/selector）："
-        lines += AI_SWIPE_RULE_EXAMPLE
+        if (hasSwipeStep) {
+            lines += ""
+            lines += AI_SWIPE_RULE_CONTRACT
+            lines += ""
+            lines += "标准滑动 JSON5 示例（只学习滑动字段结构，不要照抄 appId/selector）："
+            lines += AI_SWIPE_RULE_EXAMPLE
+        }
+        if (hasPositionStep) {
+            lines += ""
+            lines += AI_POSITION_RULE_CONTRACT
+            lines += ""
+            lines += "标准点击偏移 JSON5 示例（只学习偏移字段结构，不要照抄 appId/selector）："
+            lines += AI_POSITION_RULE_EXAMPLE
+        }
         lines += ""
     } else {
         lines += ""
@@ -610,7 +807,7 @@ fun buildFlowHelpPrompt(
         lines += ""
     }
 
-    if (!allSwipe) {
+    if (!allSwipe && !allPosition) {
         lines += GKD_RULE_SELF_CHECK
     }
     return lines.joinToString("\n")
@@ -624,7 +821,11 @@ fun buildExternalStaticFailurePrompt(
     options: AiCandidateVerificationOptions = AiCandidateVerificationOptions(),
 ): String {
     val allowActionDelay = options.allowActionDelay
+    val desiredOffsetPoint = options.desiredOffsetPoint
     val involvesSwipe = candidates.any(::candidateHasSwipeRule)
+    val involvesPosition = options.isClickPositionMode ||
+        desiredOffsetPoint != null ||
+        candidates.any(::candidateHasPositionRule)
     val lines = mutableListOf<String>()
     lines += "你上一轮生成的 GKD 规则测试版未能通过本地静态快照验证或稳定性体检，具体失败诊断如下："
     lines += ""
@@ -663,6 +864,18 @@ fun buildExternalStaticFailurePrompt(
                     if (hasChainedSpaceText) {
                         lines += "- ${rulePrefix}语法纠偏: 你用连续空格串联了两个 [text=...]/[desc=...]（在 GKD 里空格表示祖先后代关系，平行同框节点必 0 命中！）。请拆成 matches 多段数组，如 [\"[text=\\\"文案A\\\"]\", \"@ImageView[width<120 && height<120]\"]，或使用 <<n / +。"
                     }
+                }
+
+                AiVerificationFailureCode.WRONG_POSITION in codes -> {
+                    lines += "- ${rulePrefix}诊断: 点击偏移落点偏差过大（${diagnosticsText.ifBlank { "落点偏离用户目标" }}）。"
+                }
+
+                AiVerificationFailureCode.POSITION_OUT_OF_BOUNDS in codes -> {
+                    lines += "- ${rulePrefix}诊断: 点击偏移落点超出屏幕物理边界（${diagnosticsText.ifBlank { "坐标越界" }}）。"
+                }
+
+                AiVerificationFailureCode.INVALID_POSITION in codes -> {
+                    lines += "- ${rulePrefix}诊断: 点击偏移 position 配置非法（${diagnosticsText.ifBlank { "表达式语法错误、组级 position 或 action 冲突" }}）。"
                 }
 
                 AiVerificationFailureCode.WRONG_TARGET in codes -> {
@@ -724,7 +937,41 @@ fun buildExternalStaticFailurePrompt(
                 lines += "- ${rulePrefix}动态 Activity 禁忌: activityIds 含动态数字/匿名后缀（${scopes.joinToString(", ")}），请删去动态 activityIds。"
             }
             val effectiveAction = entry.rule.action ?: entry.group.action
-            if (
+            val ruleHasPosition = !isSwipeRule(entry.group, entry.rule) &&
+                (entry.rule.position != null || entry.group.position != null)
+            if (ruleHasPosition && snapshot != null) {
+                val hitSnapshotNodes = rv?.hitNodes.orEmpty().mapNotNull { snapshot.nodeById[it.id] }
+                val positionAnalysis = analyzeRuleClickPosition(
+                    snapshot = snapshot,
+                    group = entry.group,
+                    rule = entry.rule,
+                    hitNodes = hitSnapshotNodes,
+                    options = options,
+                )
+                val ctaWarning = positionAnalysis.report?.softWarnings?.firstOrNull {
+                    it.code == "dangerous-cta-at-point"
+                }
+                if (ctaWarning != null) {
+                    lines += "- ${rulePrefix}落点危险 CTA 禁忌: ${ctaWarning.reason}"
+                }
+                val td = positionAnalysis.targetDeviation
+                if (td != null) {
+                    val dxR = Math.round(td.dx)
+                    val dyR = Math.round(td.dy)
+                    val dxStr = if (dxR > 0L) "+$dxR" else "$dxR"
+                    val dyStr = if (dyR > 0L) "+$dyR" else "$dyR"
+                    lines += "- ${rulePrefix}点击偏移偏差详情: 实算落点 (${Math.round(td.evalX)}, ${Math.round(td.evalY)})，目标落点 (${Math.round(td.targetX)}, ${Math.round(td.targetY)})，偏差 (Δx=${dxStr}px, Δy=${dyStr}px)；请据此修订规则级 position 或改选同弹窗内更稳锚点后重算相对 position。"
+                }
+                lines += "- ${rulePrefix}点击偏移修复指导（GKD v1.13+）: ${
+                    positionAnalysis.hardDiagnostics.joinToString("；").ifBlank {
+                        "在规则级显式设置 action: \"clickCenter\" 与 9 变量相对 position（严禁写到规则组级、严禁 null 键），锚点无需 clickable=true，严禁强行 @ 抬升外层容器或退化为点击容器中心，并带 [visibleToUser=true]。"
+                    }
+                }"
+                val effPos = entry.rule.position ?: entry.group.position
+                if (effPos != null) {
+                    lines += "- ${rulePrefix}参考当前 position: ${rulePositionToJsonText(effPos)}"
+                }
+            } else if (
                 effectiveAction !in setOf("back", "swipe", "none") &&
                 rv != null &&
                 snapshot != null
@@ -783,6 +1030,9 @@ fun buildExternalStaticFailurePrompt(
         } else {
             "- id: 无"
         }
+        if (desiredOffsetPoint != null) {
+            lines += "- 用户期望偏移落点像素: (${Math.round(desiredOffsetPoint.x)}, ${Math.round(desiredOffsetPoint.y)})（允许改选同弹窗内更稳的锚点节点并重算相对 position）"
+        }
         if (snapshot != null) {
             val anchors = collectContextualAnchorLiterals(snapshot, pickedNode)
             if (anchors.isNotEmpty()) {
@@ -794,11 +1044,17 @@ fun buildExternalStaticFailurePrompt(
 
     val swipeRepairInstruction =
         "2. 滑动规则必须显式 action: \"swipe\" 且不混带 position，提供 swipeArg.start/end（横纵轴各至少一项、无 null 键）与正整数 duration；坐标只能用 left/top/right/bottom/width/height/screenWidth/screenHeight/random 的四则表达式，禁止 ^、函数、隐式乘法与写死像素常量，并带 [visibleToUser=true] 防狂滑。"
+    val positionRepairInstruction =
+        "2. 点击偏移规则必须在规则级显式写 action: \"clickCenter\"（严禁写到规则组级，严禁与 click/clickNode/swipeArg 混用），提供规则级 position（横轴 left/right/x 与纵轴 top/bottom/y 各至少一项、严禁 null 键）；表达式仅允许 9 变量纯四则运算，禁止 ^、函数与写死绝对像素；锚点无需 clickable=true，严禁强行用 @ 抬升外层容器或退化为点击容器中心，务必带 [visibleToUser=true] 并确保实算落点精准命中目标像素。"
     val clickRepairInstruction =
         "2. 若目标文本节点的 clickable=false，必须在可点击父容器前加 @，例如 @[clickable=true] > [text=\"...\"]；若无安全 clickable=true 祖先则必须设置 action: \"clickCenter\"。"
     lines += "请根据上述具体诊断重新生成 2-3 个符合 JSON5 规范的候选规则："
     lines += "1. 严格使用快照中真实存在的属性，严禁编造 vid；树中只有 id= 的必须写 [id=\"...\"]。"
-    lines += if (involvesSwipe) swipeRepairInstruction else clickRepairInstruction
+    lines += when {
+        involvesSwipe -> swipeRepairInstruction
+        involvesPosition -> positionRepairInstruction
+        else -> clickRepairInstruction
+    }
     lines += "3. 禁止使用 left=/top=/right=/bottom= 坐标、动态倒计时数字、动态 activityIds 或点击正向 CTA；多文案锚点请写成 matches 多段数组（前段写上下文锚点、最后一段写点击目标），不要用连续空格串联。"
     lines += "4. 所有测试版必须放在唯一一个 ```json5 代码块中，块内格式为 { candidates: [...] }，不要输出节点树复述或无关长解释。"
     return lines.joinToString("\n")
@@ -959,11 +1215,159 @@ val WORKSPACE_SWIPE_FEEDBACK_OPTIONS: List<WorkspaceFeedbackOption> = listOf(
     ),
 )
 
+val WORKSPACE_POSITION_FEEDBACK_OPTIONS: List<WorkspaceFeedbackOption> = listOf(
+    WorkspaceFeedbackOption(
+        value = "position-no-trigger",
+        label = "未触发（规则没匹配到锚点）",
+        category = "position-no-trigger",
+        keepSelector = false,
+        selectorPolicy = "replace-selector",
+        reasons = listOf("真机实测规则未匹配到锚点节点"),
+        repairHint = "锚点选择器未命中目标弹窗，必须更换 matches（避开动态属性），必要时改选同弹窗内更稳的锚点并重算 position。",
+    ),
+    WorkspaceFeedbackOption(
+        value = "position-false-trigger",
+        label = "误触发了正常页面（锚点太宽泛）",
+        category = "position-false-trigger",
+        keepSelector = false,
+        selectorPolicy = "replace-selector",
+        reasons = listOf("锚点选择器过于宽泛导致误触正常页面"),
+        repairHint = "必须更换并收窄 matches（补弹窗业务文案、activityIds 与 [visibleToUser=true]），严禁重用原选择器。",
+    ),
+    WorkspaceFeedbackOption(
+        value = "position-off-target",
+        label = "触发了但点偏了（落点没对准目标）",
+        category = "position-off-target",
+        keepSelector = true,
+        selectorPolicy = "keep-anchor-selector",
+        reasons = listOf("锚点已触发但偏移落点未对准目标关闭位置"),
+        repairHint = "锚点已验证命中，允许保留原锚点 matches；建议开启 GKD「轨迹提示」核对真机红点，集中修订规则级 position 并保持 action: \"clickCenter\"。",
+    ),
+    WorkspaceFeedbackOption(
+        value = "position-no-effect",
+        label = "触发了但没点掉（疑似动画未稳/穿透连点或点击被遮挡）",
+        category = "position-no-effect",
+        keepSelector = true,
+        selectorPolicy = "keep-anchor-selector",
+        reasons = listOf("规则已触发但目标未被点掉，疑似动画未稳/穿透连点或点击被遮挡"),
+        repairHint = "锚点已验证命中，允许保留原锚点 matches；建议开启 GKD「轨迹提示」核对真机红点，重点调整 actionDelay / actionCd / matchRoot 或微调 position，保持 action: \"clickCenter\"。",
+    ),
+    WorkspaceFeedbackOption(
+        value = "other",
+        label = "其他",
+        category = "other",
+        repairHint = "结合用户备注修正并重新验证。",
+    ),
+)
+
+fun isPositionTriggerOrAnchorFeedback(category: String): Boolean =
+    category == "position-no-trigger" || category == "position-false-trigger"
+
+fun isPositionCoordOrTimingFeedback(category: String): Boolean =
+    category == "position-off-target" || category == "position-no-effect"
+
+private fun isSwipeGestureOrLoopFeedback(category: String): Boolean =
+    category == "swipe-no-effect" ||
+        category == "swipe-too-short" ||
+        category == "swipe-too-long" ||
+        category == "swipe-wrong-direction" ||
+        category == "swipe-loop"
+
+private fun isTriggerOrMistouchFeedback(category: String): Boolean =
+    category == "not-triggered" ||
+        category == "mistouch" ||
+        category == "swipe-mistouch" ||
+        isPositionTriggerOrAnchorFeedback(category)
+
+data class WorkspaceAiFeedbackHistoryItem(
+    val candidateId: String,
+    val title: String,
+    val result: String,
+    val note: String = "",
+    val selectors: List<String> = emptyList(),
+    val action: String? = null,
+    val swipeArg: GkdSwipeArg? = null,
+    val position: GkdPosition? = null,
+    val actionDelay: Int? = null,
+    val actionCd: Int? = null,
+    val matchRoot: Boolean? = null,
+)
+
+data class WorkspaceAiFeedbackHistoryRound(
+    val generation: Int? = null,
+    val note: String = "",
+    val items: List<WorkspaceAiFeedbackHistoryItem> = emptyList(),
+)
+
+fun formatFeedbackHistoryForPrompt(
+    feedbackHistory: List<WorkspaceAiFeedbackHistoryRound>,
+): String {
+    if (feedbackHistory.isEmpty()) return ""
+    val anyGestureOrLoop = feedbackHistory.any { round ->
+        round.items.any { isSwipeGestureOrLoopFeedback(it.result) }
+    }
+    val anyPositionCoordOrTiming = feedbackHistory.any { round ->
+        round.items.any { isPositionCoordOrTimingFeedback(it.result) }
+    }
+    val lines = feedbackHistory.mapIndexed { index, round ->
+        val roundNum = round.generation ?: (index + 1)
+        if (round.items.isNotEmpty()) {
+            val details = round.items.joinToString("\n") { item ->
+                val selectors = if (item.selectors.isNotEmpty()) {
+                    "（已失败 selector: ${item.selectors.joinToString(" && ")}）"
+                } else {
+                    ""
+                }
+                val noteText = item.note.trim().takeIf { it.isNotEmpty() }
+                    ?.let { "，备注：$it" }
+                    .orEmpty()
+                val paramParts = buildList {
+                    item.action?.let { add("action=$it") }
+                    item.swipeArg?.let { add("swipeArg=${ruleSwipeArgToJsonText(it)}") }
+                    item.position?.let { add("position=${rulePositionToJsonText(it)}") }
+                    item.actionDelay?.let { add("actionDelay=$it") }
+                    item.actionCd?.let { add("actionCd=$it") }
+                    item.matchRoot?.let { add("matchRoot=$it") }
+                }
+                val paramDetail = if (paramParts.isNotEmpty()) {
+                    "｜${paramParts.joinToString(" ")}"
+                } else {
+                    ""
+                }
+                val selectorPolicy = when {
+                    isTriggerOrMistouchFeedback(item.result) ->
+                        "（触发/锚点类：必须更换已失败的 selector）"
+                    isPositionCoordOrTimingFeedback(item.result) ->
+                        "（坐标/时机类：允许保留已验证命中的原锚点 matches，重点调 position / actionDelay / actionCd / matchRoot）"
+                    isSwipeGestureOrLoopFeedback(item.result) ->
+                        "（手势/防连滑类：允许保留已验证命中的 matches，重点调 swipeArg / 可见性 / 冷却）"
+                    else -> ""
+                }
+                "  - ${item.title}: ${item.result}$paramDetail$selectors$noteText$selectorPolicy"
+            }
+            "第 $roundNum 轮历史反馈：\n$details"
+        } else {
+            "第 $roundNum 轮历史反馈：${round.note}"
+        }
+    }
+    val headerLine = when {
+        anyGestureOrLoop && anyPositionCoordOrTiming ->
+            "历史轮次失败记录（触发/误触类失败须更换 selector；滑动手势/防连滑类允许保留 matches 调 swipeArg/冷却；点击偏移坐标/时机类允许保留已验证命中的原锚点 matches，重点调 position / actionDelay / actionCd / matchRoot）："
+        anyPositionCoordOrTiming ->
+            "历史轮次失败记录（触发/锚点类失败须更换 selector；点击偏移坐标/时机类失败允许保留已验证命中的原锚点 matches，重点调整规则级 position / actionDelay / actionCd / matchRoot）："
+        anyGestureOrLoop ->
+            "历史轮次失败记录（触发/误触类失败须更换 selector；滑动手势或防连滑类失败允许保留已验证命中的 matches，重点调整 swipeArg、[visibleToUser=true]、actionCd/actionDelay）："
+        else ->
+            "历史轮次失败记录（严禁重复以下已被真机测试证实失败的 selector 或方案）："
+    }
+    return (listOf(headerLine) + lines).joinToString("\n")
+}
+
 fun feedbackOptionsForCandidate(candidate: AiRuleCandidate): List<WorkspaceFeedbackOption> =
-    if (candidateHasSwipeRule(candidate)) {
-        WORKSPACE_SWIPE_FEEDBACK_OPTIONS
-    } else {
-        WORKSPACE_CLICK_FEEDBACK_OPTIONS
+    when {
+        candidateHasSwipeRule(candidate) -> WORKSPACE_SWIPE_FEEDBACK_OPTIONS
+        candidateHasPositionRule(candidate) -> WORKSPACE_POSITION_FEEDBACK_OPTIONS
+        else -> WORKSPACE_CLICK_FEEDBACK_OPTIONS
     }
 
 fun buildExternalFeedbackPrompt(
@@ -971,7 +1375,15 @@ fun buildExternalFeedbackPrompt(
     feedbackHistory: List<String> = emptyList(),
 ): String {
     val flowMode = feedbackItems.any { it.flowMode }
-    val allowKeepSelector = feedbackItems.any { it.option.keepSelector }
+    val allowKeepSwipeSelector = feedbackItems.any {
+        isSwipeGestureOrLoopFeedback(it.option.category) ||
+            (it.option.keepSelector && it.option.selectorPolicy == "keep-trigger-selector" && !isPositionCoordOrTimingFeedback(it.option.category))
+    }
+    val allowKeepPositionAnchor = feedbackItems.any {
+        isPositionCoordOrTimingFeedback(it.option.category) ||
+            it.option.selectorPolicy == "keep-anchor-selector"
+    }
+    var hasPositionContext = false
     val lines = mutableListOf<String>()
     lines += if (flowMode) {
         "以上流程测试版的测试结果如下（每步是否触发、停在哪、是否误触见备注）："
@@ -986,6 +1398,14 @@ fun buildExternalFeedbackPrompt(
             .joinToString(" && ")
             .ifEmpty { "-" }
         val swipeSummaries = collectCandidateSwipeSummaries(candidate)
+        val positionSummaries = collectCandidatePositionSummaries(candidate)
+        if (
+            positionSummaries.isNotEmpty() ||
+            isPositionCoordOrTimingFeedback(option.category) ||
+            isPositionTriggerOrAnchorFeedback(option.category)
+        ) {
+            hasPositionContext = true
+        }
         val structured = buildJsonObject {
             put("result", option.category)
             put("label", option.label)
@@ -1013,6 +1433,24 @@ fun buildExternalFeedbackPrompt(
                     }
                 },
             )
+            if (positionSummaries.isNotEmpty()) {
+                put(
+                    "position",
+                    buildJsonArray {
+                        positionSummaries.forEach { summary: CandidatePositionSummary ->
+                            add(
+                                buildJsonObject {
+                                    put("action", summary.action)
+                                    put("position", rulePositionToJson(summary.position))
+                                    put("actionDelay", summary.actionDelay?.let(::JsonPrimitive) ?: JsonNull)
+                                    put("actionCd", summary.actionCd?.let(::JsonPrimitive) ?: JsonNull)
+                                    put("matchRoot", summary.matchRoot?.let(::JsonPrimitive) ?: JsonNull)
+                                },
+                            )
+                        }
+                    },
+                )
+            }
             put("selectorPolicy", option.selectorPolicy)
         }
         lines += "- ${candidate.title}：${option.label}（选择器：$selectorSummary）"
@@ -1020,6 +1458,12 @@ fun buildExternalFeedbackPrompt(
             lines += "滑动手势参数：" + swipeSummaries.joinToString("；") { summary ->
                 "action=${summary.action} swipeArg=${summary.swipeArgJson} " +
                     "actionCd=${summary.actionCd ?: "-"} actionDelay=${summary.actionDelay ?: "-"}"
+            }
+        }
+        if (positionSummaries.isNotEmpty()) {
+            lines += "点击偏移参数：" + positionSummaries.joinToString("；") { summary ->
+                "action=${summary.action} position=${rulePositionToJsonText(summary.position)} " +
+                    "actionDelay=${summary.actionDelay ?: "-"} actionCd=${summary.actionCd ?: "-"} matchRoot=${summary.matchRoot ?: "-"}"
             }
         }
         lines += "testing feedback (structured):"
@@ -1032,10 +1476,21 @@ fun buildExternalFeedbackPrompt(
     }
     lines += ""
     lines += "证据规则：user-observation 只代表用户观察而非已确认根因；静态验证结果单独列出；修正版必须重新验证测试。"
-    lines += if (allowKeepSelector) {
-        "请基于本对话上面已经给出的测试版规则修正，只返回修正后的 JSON5 代码块，所有修正版必须放在唯一一个 ```json5 代码块中，作为一个 candidates 数组统一输出。格式：{ candidates: [...] }。该条反馈属于滑动手势或防连滑调参问题，允许保留已验证命中的 matches 触发选择器，请重点调整 swipeArg（起终点/方向/时长）或 [visibleToUser=true]/actionCd/actionDelay；但触发/误触类反馈仍必须更换已失败 selector，不要复述节点树或原始 prompt。"
-    } else {
-        "请基于本对话上面已经给出的测试版规则修正，只返回修正后的 JSON5 代码块，所有修正版必须放在唯一一个 ```json5 代码块中，作为一个 candidates 数组统一输出。格式：{ candidates: [...] }。本轮候选严禁重复前面轮次已被证实失败的 selector，不要复述节点树或原始 prompt。"
+    if (hasPositionContext) {
+        lines += POSITION_TRAIL_HINT
+    }
+    lines += when {
+        allowKeepSwipeSelector && allowKeepPositionAnchor ->
+            "请基于本对话上面已经给出的测试版规则修正，只返回修正后的 JSON5 代码块，所有修正版必须放在唯一一个 ```json5 代码块中，作为一个 candidates 数组统一输出。格式：{ candidates: [...] }。滑动手势/防连滑类反馈允许保留已验证命中的触发 matches 并调 swipeArg/冷却；点击偏移坐标/时机类反馈允许保留已验证命中的原锚点 matches，重点修订规则级 position 或 actionDelay/actionCd/matchRoot；触发/误触类反馈仍必须更换已失败 selector，不要复述节点树或原始 prompt。"
+
+        allowKeepPositionAnchor ->
+            "请基于本对话上面已经给出的测试版规则修正，只返回修正后的 JSON5 代码块，所有修正版必须放在唯一一个 ```json5 代码块中，作为一个 candidates 数组统一输出。格式：{ candidates: [...] }。该条反馈属于点击偏移坐标或时机调参问题，明确允许保留已验证命中的原锚点 matches，请重点修订规则级 position（保持 action: \"clickCenter\"）或 actionDelay/actionCd/matchRoot；但触发/锚点类反馈仍必须更换已失败 selector，不要复述节点树或原始 prompt。"
+
+        allowKeepSwipeSelector ->
+            "请基于本对话上面已经给出的测试版规则修正，只返回修正后的 JSON5 代码块，所有修正版必须放在唯一一个 ```json5 代码块中，作为一个 candidates 数组统一输出。格式：{ candidates: [...] }。该条反馈属于滑动手势或防连滑调参问题，允许保留已验证命中的 matches 触发选择器，请重点调整 swipeArg（起终点/方向/时长）或 [visibleToUser=true]/actionCd/actionDelay；但触发/误触类反馈仍必须更换已失败 selector，不要复述节点树或原始 prompt。"
+
+        else ->
+            "请基于本对话上面已经给出的测试版规则修正，只返回修正后的 JSON5 代码块，所有修正版必须放在唯一一个 ```json5 代码块中，作为一个 candidates 数组统一输出。格式：{ candidates: [...] }。本轮候选严禁重复前面轮次已被证实失败的 selector，不要复述节点树或原始 prompt。"
     }
     return lines.joinToString("\n")
 }
@@ -1127,9 +1582,11 @@ fun workspaceScenarioInfo(presetId: String): WorkspaceScenarioInfo? {
 
 private fun buildOutputFormatLines(
     isSwipeMode: Boolean,
+    isPositionMode: Boolean = false,
     flowMode: Boolean,
 ): List<String> {
     val swipeLine = "5. 测试版默认 3 个：A=保守方案（高置信稳定触发节点 selector + 标准 swipeArg 轨迹与合理防连滑参数），B=同框节点/父节点触发层验证或切换更稳的坐标基准/轨迹起终点，C=调整 actionDelay/actionCd/actionMaximum 等防连滑与触发时机参数；不要把滑动退化为 clickCenter，也不要为了凑数输出 4 个。"
+    val positionLine = "5. 测试版默认 3 个：A=保守方案（高置信稳定锚点 selector + 规则级 action: \"clickCenter\" 与精准相对 position），B=改选同弹窗内更稳的卡片容器或文本锚点并重算相对 position（保持实算落点精准命中目标像素），C=调整 actionDelay/actionCd/matchRoot 等防穿透与动画就绪参数；不要为了凑数输出 4 个。"
     val clickLine = "5. 测试版默认 3 个：A=保守方案(高置信稳定 selector，不设 actionDelay 立即点击)，B=同框节点/父节点/真实按钮层验证（同样不设 actionDelay），C=调整 actionDelay/actionCd/actionMaximum 等执行参数（若当前已有明确跳过文案/容器，不要全套都加 actionDelay）；只有材料明确显示需要广告容器兜底时才加 D，不要为了凑数输出 4 个。"
     val flowLine = "5. 测试版应覆盖：A=保守方案(高置信稳定 selector，不设 actionDelay 立即点击)，B=同框节点/安全父节点/真实按钮层验证（同样不设 actionDelay），C=按需调整 actionDelay/actionCd/actionMaximum 与 preKeys 组合；如有 WebView/遮罩证据才加 D=广告容器兜底。"
     return listOf(
@@ -1146,7 +1603,12 @@ private fun buildOutputFormatLines(
         } else {
             "4. summary 用 1 句话（≤60 字）说明验证思路和可能失败点；risk 用 1 句话（≤60 字）说明误触风险。"
         },
-        if (flowMode) flowLine else if (isSwipeMode) swipeLine else clickLine,
+        when {
+            flowMode -> flowLine
+            isSwipeMode -> swipeLine
+            isPositionMode -> positionLine
+            else -> clickLine
+        },
         "6. 如果内容接近长度限制，优先保证 JSON 完整闭合；不要重复节点树或规则解释。",
         "7. 代码块之后附上“测试反馈格式”，要求用户反馈${if (flowMode) "测试版编号、每一步是否触发、是否进入下一步、是否误触、失败在哪个 Activity" else "测试版编号、是否触发、是否关闭、是否误触、失败页面"}等信息。",
         "8. 不要输出节点树复述、不要输出无关长解释。不要加多个代码块——只允许一个 ```json5 块。",
@@ -1156,6 +1618,7 @@ private fun buildOutputFormatLines(
 private fun formatRuleSettingsLines(
     ruleSettings: RuleSettings,
     snapshot: NormalizedSnapshot? = null,
+    anchorNode: NormalizedSnapshotNode? = null,
 ): List<String> {
     val lines = mutableListOf(
         "- groupName: ${ruleSettings.groupName.ifBlank { "-" }}",
@@ -1189,6 +1652,53 @@ private fun formatRuleSettingsLines(
             lines += "  - end: ${swipeArg.end?.let(::swipePositionToJsonText) ?: "{}"}"
             lines += "  - duration: ${swipeArg.duration}ms"
         }
+    } else if (isClickPositionEnabled(ruleSettings)) {
+        val resolved = resolvePositionDraft(ruleSettings.positionDraft)
+        if (resolved.ok && resolved.position != null) {
+            val position = resolved.position
+            val anchor = detectPositionAnchor(position)
+            val anchorLabel = when (anchor) {
+                ClickPositionAnchor.SCREEN -> "按屏幕比例"
+                ClickPositionAnchor.NODE -> "按节点偏移"
+                ClickPositionAnchor.CUSTOM -> "自定义表达式"
+            }
+            val summary = formatPositionSummary(position, snapshot, anchorNode)
+            var evaluatedPixelLine: String? = null
+            var targetPixelText = "(px, py)"
+            if (snapshot != null) {
+                val env = buildCoordinateEnv(
+                    screenSize = SwipeScreenSize(snapshot.screenWidth, snapshot.screenHeight),
+                    triggerNode = anchorNode?.let {
+                        SwipeTriggerBounds(
+                            left = it.attr.left,
+                            top = it.attr.top,
+                            right = it.attr.right,
+                            bottom = it.attr.bottom,
+                            width = it.attr.width,
+                            height = it.attr.height,
+                        )
+                    },
+                ).copy(random = 0.5)
+                val evalRes = evaluateGkdPosition(position, env)
+                if (evalRes.ok && evalRes.x != null && evalRes.y != null) {
+                    val px = Math.round(evalRes.x)
+                    val py = Math.round(evalRes.y)
+                    targetPixelText = "($px, $py)"
+                    evaluatedPixelLine = "  - 用户期望偏移落点像素: ($px, $py)"
+                }
+            }
+            lines += "- 用户当前点击偏移参考（允许改选同弹窗内更稳的锚点节点并重算相对 position，只要实算落点精准命中用户期望落点像素附近即可）："
+            if (anchorNode != null) {
+                lines += "  - 当前锚点节点: #${anchorNode.id} ${shortName(anchorNode.attr.name)} bounds=[${anchorNode.attr.left},${anchorNode.attr.top},${anchorNode.attr.right},${anchorNode.attr.bottom}] (${anchorNode.attr.width}x${anchorNode.attr.height})"
+            }
+            lines += "  - 坐标基准: $anchorLabel"
+            lines += "  - 偏移摘要: $summary"
+            if (evaluatedPixelLine != null) {
+                lines += evaluatedPixelLine
+            }
+            lines += "  - 参考 position: ${rulePositionToJsonText(position)}"
+            lines += "  - 换锚点说明: 若当前锚点为裸全屏/无特征大容器，允许改选同弹窗内更稳的卡片容器或文本节点作为锚点并重算相对 position，只要实算落点精准命中 $targetPixelText 附近即可。"
+        }
     }
     return lines
 }
@@ -1201,6 +1711,8 @@ private fun formatStepForPrompt(
     val pickResult = step.pickResult
     val stepTitle = step.title.trim().ifEmpty { "步骤 ${index + 1}" }
     val stepSwipe = step.ruleSettings.action == ACTION_MODE_SWIPE
+    val stepPosition = !stepSwipe &&
+        (isClickPositionEnabled(step.ruleSettings) || step.selectedCandidate?.rule?.position != null)
     val scenario = workspaceScenarioInfo(step.scenarioId)
     val lines = mutableListOf<String>()
     lines += "步骤 ${index + 1}：${stepTitle}"
@@ -1225,7 +1737,7 @@ private fun formatStepForPrompt(
         lines += "- 场景: ${scenario.label}${scenario.description?.let { "（$it）" }.orEmpty()}"
     }
     lines += "- 场景参数："
-    lines += formatRuleSettingsLines(step.ruleSettings, snapshot).map { "  $it" }
+    lines += formatRuleSettingsLines(step.ruleSettings, snapshot, pickResult?.pickedNode).map { "  $it" }
 
     if (snapshot != null && pickResult != null) {
         val pickedNode = pickResult.pickedNode
@@ -1235,6 +1747,8 @@ private fun formatStepForPrompt(
         val visualStackNodes = clickAnalysis.visualStackNodes
         if (stepSwipe) {
             lines += "  【滑动规则】本步为滑动步骤，触发节点 #${pickedNode.id} 仅用于识别触发时机，不需要 clickable=true；请勿强行用 @ 抬升或改为 clickCenter，并务必带 [visibleToUser=true]。"
+        } else if (stepPosition) {
+            lines += "  【点击偏移规则】本步为点击偏移步骤，锚点节点 #${pickedNode.id} 仅用于识别弹窗特征并作为偏移坐标参考系，不需要 clickable=true；请勿强行用 @ 抬升破坏坐标基准，请在规则级显式设置 action: \"clickCenter\" 与相对 position，并务必带 [visibleToUser=true]。允许改选同弹窗内更稳的锚点节点并按期望落点像素重算 position。"
         } else if (!pickedNode.attr.clickable) {
             if (clickAnalysis.safeClickableTarget != null) {
                 val safe = clickAnalysis.safeClickableTarget
@@ -1886,6 +2400,9 @@ private fun formatFewShotExamples(examples: List<FewShotHit>): List<String> {
             lines += "  上下文：${siblings.joinToString("；")}"
         }
         lines += "  答案：${record.selector}"
+        if (record.position != null) {
+            lines += "  动作：action: ${quoteJsonString(record.action ?: "clickCenter")}, position: ${rulePositionToJsonText(record.position)}"
+        }
     }
     return lines
 }

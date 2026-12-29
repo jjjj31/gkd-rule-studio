@@ -1,7 +1,9 @@
 package com.gkdrulebuilder.android.domain.ai
 
 import com.gkdrulebuilder.android.domain.rules.AppRuleDraft
+import com.gkdrulebuilder.android.domain.rules.GkdPosition
 import com.gkdrulebuilder.android.domain.rules.GkdSwipeArg
+import com.gkdrulebuilder.android.domain.rules.PositionPixelPoint
 
 const val DEFAULT_AI_BASE_URL = "https://api.openai.com/v1"
 const val DEFAULT_AI_MODEL = "gpt-4.1-mini"
@@ -73,6 +75,15 @@ data class AiRuleCandidate(
     val risk: String,
     val app: AppRuleDraft,
     val originalSwipeArg: GkdSwipeArg? = null,
+    val originalPosition: GkdPosition? = null,
+)
+
+data class CandidatePositionSummary(
+    val action: String,
+    val position: GkdPosition,
+    val actionDelay: Int? = null,
+    val actionCd: Int? = null,
+    val matchRoot: Boolean? = null,
 )
 
 enum class AiVerificationStatus(val wire: String) {
@@ -93,6 +104,9 @@ enum class AiVerificationFailureCode(val wire: String) {
     MULTI_HIT("multi_hit"),
     WRONG_TARGET("wrong_target"),
     SWIPE_INVALID("swipe_invalid"),
+    INVALID_POSITION("invalid_position"),
+    POSITION_OUT_OF_BOUNDS("position_out_of_bounds"),
+    WRONG_POSITION("wrong_position"),
 }
 
 data class AiVerifiedNode(
@@ -148,6 +162,8 @@ data class AiRepairResult(
 
 data class AiCandidateVerificationOptions(
     val allowActionDelay: Boolean = false,
+    val desiredOffsetPoint: PositionPixelPoint? = null,
+    val isClickPositionMode: Boolean = false,
 )
 
 data class RerankedAiCandidatesResult(
@@ -211,6 +227,8 @@ data class FewShotRecord(
     val target: FewShotTarget,
     val context: FewShotContext,
     val features: List<String>,
+    val action: String? = null,
+    val position: GkdPosition? = null,
 )
 
 data class FewShotQuery(

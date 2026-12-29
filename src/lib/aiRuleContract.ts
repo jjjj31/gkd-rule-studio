@@ -139,26 +139,113 @@ export const AI_SWIPE_RULE_EXAMPLE = `{
 }`;
 
 /**
- * 按模式返回输出契约：点击模式保持原契约不变（零多余 token）；
- * 滑动模式在基础字段契约后追加滑动专属契约。
+ * GKD v1.13+ 点击偏移规则专属输出契约（仅在点击偏移模式注入，普通点击与滑动模式完全不携带，保证零污染）。
+ * 与 AI_RULE_OUTPUT_CONTRACT 叠加使用：字段类型硬约束仍以 AI_RULE_OUTPUT_CONTRACT 为准。
+ */
+export const AI_POSITION_RULE_CONTRACT = [
+  "GKD v1.13+ 点击偏移规则硬约束（违反任何一条都会导致规则静默失效或编译失败，视为无效输出）：",
+  '- 必须在规则级（rules[i]）显式写 action: "clickCenter"（存量长按保持 "longClickCenter"），严禁省略 action 或写成 click/clickNode/longClick/longClickNode/back/none/swipe（否则在可点击锚点上会静默忽略 position 或直接失效）。',
+  "- 严禁把 action 或 position 写到规则组级（groups[i]）：GKD v1.13.2 会静默丢弃规则组级 action/position/swipeArg，必须全部落到规则级 rules[i]。",
+  "- 必须提供规则级 position 对象：横轴（left/right/x）与纵轴（top/bottom/y）各至少填 1 个；严禁输出任何 null 键（未使用的键直接省略）；与 swipeArg 严格互斥，严禁同时携带 position 与 swipeArg。",
+  "- 坐标表达式仅允许 GKD v1.13+ 的 9 个变量（left/top/right/bottom/width/height/screenWidth/screenHeight/random）+ 四则运算 + - * / % + 圆括号 + 单前缀 +/-。",
+  "- 严禁使用幂运算 ^ / **、任何函数（min/max/clamp/round 等）、.5 / 2. 这类残缺小数、隐式乘法（如 2width），以及写死的绝对像素常量（注意：选择器内仍禁止 [left=...]/[top=...] 像素过滤，偏移坐标写在规则级 position 中用相对比例表达）。",
+  "- 跨分辨率写法：拉伸型竖向容器（高占比 >= 65% 或高宽比 >= 1.4）贴顶/贴底边缘点击（含外沿）纵轴乘 width（如 width * k）抗全面屏比例拉伸；弹窗卡片、横条、按钮或容器垂直中段纵轴乘 height（如 height * k）；点击锚点边界外的悬浮关闭按钮时允许近边负系数（如 right: '-width * 0.0563', top: '-height * 0.0571'），只要最终落点在屏幕物理边界内即合法。",
+  "- 选择器必须带 [visibleToUser=true] 防离屏或底层残留节点盲点；锚点节点只用于识别弹窗特征并作为坐标参考系，不需要 clickable=true，严禁为了可点击强行用 @ 抬升到改变边界的外层容器。",
+  "- 允许改选同弹窗内更稳的锚点节点（如弹窗卡片容器或内部稳定业务文案节点替代裸全屏 ViewGroup），并按新锚点边界重算相对 position，只要实算落点精准命中用户期望落点像素 (px, py) 附近即可。",
+].join("\n");
+
+/**
+ * 两个符合 validateAppRuleDraft(..., { strict: true, validateSelectors: true }) 的标准点击偏移候选示例：
+ * 一个「弹窗卡片右上角微外偏移 ×」，一个「拉伸竖向容器贴顶边缘 width * k 偏移」。
+ */
+export const AI_POSITION_RULE_EXAMPLE = `{
+  candidates: [{
+    id: 'candidate-position-a',
+    title: '测试版 A：弹窗卡片右上角微外偏移关闭',
+    summary: '以弹窗卡片为锚点，用规则级 clickCenter 与微外偏移精准点击右上角自绘关闭钮',
+    risk: '若弹窗卡片文案变动可能无法触发',
+    app: {
+      id: 'com.example.app',
+      name: '示例应用',
+      groups: [{
+        key: 0,
+        name: '弹窗广告',
+        matchTime: 10000,
+        actionMaximum: 1,
+        actionCd: 1200,
+        resetMatch: 'activity',
+        rules: [{
+          key: 0,
+          matches: ['@ViewGroup[visibleToUser=true] > [text="限时邀1位好友立得"]'],
+          activityIds: ['com.example.app.TaskActivity'],
+          action: 'clickCenter',
+          position: {
+            right: '-width * 0.0563',
+            top: '-height * 0.0571',
+          },
+        }],
+      }],
+    },
+  }, {
+    id: 'candidate-position-b',
+    title: '测试版 B：拉伸竖向容器贴顶 width * k 偏移关闭',
+    summary: '锚定拉伸广告容器并按纵轴 width * k 定位顶部关闭按钮，适配不同长宽比全面屏',
+    risk: '若顶部状态栏高度差异较大可能需在画布微调',
+    app: {
+      id: 'com.example.app',
+      name: '示例应用',
+      groups: [{
+        key: 0,
+        name: '全屏广告',
+        matchTime: 10000,
+        actionMaximum: 1,
+        actionCd: 1200,
+        resetMatch: 'activity',
+        rules: [{
+          key: 0,
+          matches: ['@FrameLayout[vid="ad_splash_container"][visibleToUser=true] > [text="广告"]'],
+          activityIds: ['com.example.app.AdActivity'],
+          action: 'clickCenter',
+          position: {
+            right: 'width * 0.088',
+            top: 'width * 0.148',
+          },
+        }],
+      }],
+    },
+  }],
+}`;
+
+/**
+ * 按模式返回输出契约：普通点击模式保持原契约不变（零多余 token）；
+ * 滑动/点击偏移模式分别按需在基础字段契约后追加对应专属契约。
  */
 export function getAiRuleOutputContract(
-  options?: { includeSwipe?: boolean },
+  options?: { includeSwipe?: boolean; includePosition?: boolean },
 ): string {
+  const parts: string[] = [AI_RULE_OUTPUT_CONTRACT];
   if (options?.includeSwipe === true) {
-    return `${AI_RULE_OUTPUT_CONTRACT}\n\n${AI_SWIPE_RULE_CONTRACT}`;
+    parts.push(AI_SWIPE_RULE_CONTRACT);
   }
-  return AI_RULE_OUTPUT_CONTRACT;
+  if (options?.includePosition === true) {
+    parts.push(AI_POSITION_RULE_CONTRACT);
+  }
+  return parts.join("\n\n");
 }
 
 /**
- * 按模式返回示例：点击模式保持原示例不变；滑动模式追加两条标准滑动候选示例。
+ * 按模式返回示例：普通点击模式保持原示例不变；
+ * 滑动/点击偏移模式分别按需追加标准候选示例。
  */
 export function getAiRuleOutputExample(
-  options?: { includeSwipe?: boolean },
+  options?: { includeSwipe?: boolean; includePosition?: boolean },
 ): string {
+  const parts: string[] = [AI_RULE_OUTPUT_EXAMPLE];
   if (options?.includeSwipe === true) {
-    return `${AI_RULE_OUTPUT_EXAMPLE}\n\n${AI_SWIPE_RULE_EXAMPLE}`;
+    parts.push(AI_SWIPE_RULE_EXAMPLE);
   }
-  return AI_RULE_OUTPUT_EXAMPLE;
+  if (options?.includePosition === true) {
+    parts.push(AI_POSITION_RULE_EXAMPLE);
+  }
+  return parts.join("\n\n");
 }

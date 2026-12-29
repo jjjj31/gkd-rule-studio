@@ -1,0 +1,521 @@
+{
+  "schemaVersion": 1,
+  "operation": "click-position-ai-verify",
+  "snapshot": {
+    "id": 808,
+    "appId": "com.demo.modal",
+    "activityId": "com.demo.modal.TaskCenterActivity",
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "isLandscape": false,
+    "appInfo": {
+      "id": "com.demo.modal",
+      "name": "Demo Modal"
+    },
+    "nodes": [
+      {
+        "id": 0,
+        "pid": -1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.widget.FrameLayout",
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 1,
+          "index": 0,
+          "depth": 0
+        }
+      },
+      {
+        "id": 1,
+        "pid": 0,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.view.ViewGroup",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 0,
+          "top": 0,
+          "right": 1080,
+          "bottom": 2400,
+          "width": 1080,
+          "height": 2400,
+          "childCount": 2,
+          "index": 0,
+          "depth": 1
+        }
+      },
+      {
+        "id": 2,
+        "pid": 1,
+        "idQf": false,
+        "textQf": false,
+        "attr": {
+          "name": "android.view.ViewGroup",
+          "clickable": false,
+          "visibleToUser": true,
+          "left": 140,
+          "top": 660,
+          "right": 940,
+          "bottom": 1640,
+          "width": 800,
+          "height": 980,
+          "childCount": 2,
+          "index": 0,
+          "depth": 2
+        }
+      },
+      {
+        "id": 3,
+        "pid": 2,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "限时邀1位好友立得",
+          "clickable": false,
+          "visibleToUser": true,
+          "left": 240,
+          "top": 760,
+          "right": 840,
+          "bottom": 840,
+          "width": 600,
+          "height": 80,
+          "childCount": 0,
+          "index": 0,
+          "depth": 3
+        }
+      },
+      {
+        "id": 4,
+        "pid": 2,
+        "idQf": false,
+        "textQf": true,
+        "attr": {
+          "name": "android.widget.TextView",
+          "text": "立即下载",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 240,
+          "top": 1380,
+          "right": 840,
+          "bottom": 1520,
+          "width": 600,
+          "height": 140,
+          "childCount": 0,
+          "index": 1,
+          "depth": 3
+        }
+      },
+      {
+        "id": 5,
+        "pid": 1,
+        "idQf": true,
+        "textQf": false,
+        "attr": {
+          "name": "android.view.View",
+          "id": "com.demo.modal:id/ad_click_area",
+          "vid": "ad_click_area",
+          "clickable": true,
+          "visibleToUser": true,
+          "left": 200,
+          "top": 1900,
+          "right": 880,
+          "bottom": 2120,
+          "width": 680,
+          "height": 220,
+          "childCount": 0,
+          "index": 1,
+          "depth": 2
+        }
+      }
+    ]
+  },
+  "pickedNodeId": 1,
+  "desiredOffsetPoint": {
+    "x": 985,
+    "y": 604
+  },
+  "candidates": [
+    {
+      "id": "tier1-stabler-card-anchor",
+      "title": "测试版 A：改选弹窗卡片锚点精准偏移",
+      "summary": "以弹窗卡片替代裸全屏容器并精准偏移到右上角关闭叉",
+      "risk": "若弹窗标题变动则不触发",
+      "app": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗广告",
+            "matchTime": 10000,
+            "actionMaximum": 1,
+            "actionCd": 1200,
+            "resetMatch": "activity",
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                ],
+                "activityIds": [
+                  "com.demo.modal.TaskCenterActivity"
+                ],
+                "action": "clickCenter",
+                "position": {
+                  "right": "-width * 0.0563",
+                  "top": "-height * 0.0571"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "tier2-soft-drift",
+      "title": "测试版 B：轻微漂移（4%~8% 短边）",
+      "summary": "落点偏左约 60px，在 4%~8% 容忍区间内",
+      "risk": "建议画布原地微调",
+      "app": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗广告",
+            "matchTime": 10000,
+            "actionMaximum": 1,
+            "actionCd": 1200,
+            "resetMatch": "activity",
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                ],
+                "activityIds": [
+                  "com.demo.modal.TaskCenterActivity"
+                ],
+                "action": "clickCenter",
+                "position": {
+                  "right": "width * 0.0188",
+                  "top": "-height * 0.0571"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "tier3-wrong-position",
+      "title": "测试版 C：严重偏靶（>8% 短边）",
+      "summary": "落点落在卡片中心，大幅偏离关闭叉",
+      "risk": "点偏触发自动返修",
+      "app": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗广告",
+            "matchTime": 10000,
+            "actionMaximum": 1,
+            "actionCd": 1200,
+            "resetMatch": "activity",
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                ],
+                "activityIds": [
+                  "com.demo.modal.TaskCenterActivity"
+                ],
+                "action": "clickCenter",
+                "position": {
+                  "left": "width * 0.5",
+                  "top": "height * 0.5"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-group-level-position",
+      "title": "测试版 D：误写规则组级 position",
+      "summary": "组级 position 会被 GKD v1.13.2 静默丢弃",
+      "risk": "静默失效",
+      "app": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗广告",
+            "matchTime": 10000,
+            "actionMaximum": 1,
+            "actionCd": 1200,
+            "resetMatch": "activity",
+            "position": {
+              "right": "-width * 0.0563",
+              "top": "-height * 0.0571"
+            },
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                ],
+                "activityIds": [
+                  "com.demo.modal.TaskCenterActivity"
+                ],
+                "action": "clickCenter"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-click-node-conflict",
+      "title": "测试版 E：clickNode 与 position 冲突",
+      "summary": "clickNode 会静默忽略 position",
+      "risk": "静默失效",
+      "app": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗广告",
+            "matchTime": 10000,
+            "actionMaximum": 1,
+            "actionCd": 1200,
+            "resetMatch": "activity",
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                ],
+                "activityIds": [
+                  "com.demo.modal.TaskCenterActivity"
+                ],
+                "action": "clickNode",
+                "position": {
+                  "right": "-width * 0.0563",
+                  "top": "-height * 0.0571"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-position-oob",
+      "title": "测试版 F：落点越出屏幕右边界",
+      "summary": "右外偏移过大导致落点超过 screenWidth",
+      "risk": "屏幕越界",
+      "app": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗广告",
+            "matchTime": 10000,
+            "actionMaximum": 1,
+            "actionCd": 1200,
+            "resetMatch": "activity",
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                ],
+                "activityIds": [
+                  "com.demo.modal.TaskCenterActivity"
+                ],
+                "action": "clickCenter",
+                "position": {
+                  "right": "-width * 0.3",
+                  "top": "-height * 0.0571"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "cta-hit-at-offset-point",
+      "title": "测试版 G：落点命中危险下载按钮",
+      "summary": "落点落在立即下载按钮上",
+      "risk": "误触下载 CTA",
+      "app": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗广告",
+            "matchTime": 10000,
+            "actionMaximum": 1,
+            "actionCd": 1200,
+            "resetMatch": "activity",
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                ],
+                "activityIds": [
+                  "com.demo.modal.TaskCenterActivity"
+                ],
+                "action": "clickCenter",
+                "position": {
+                  "left": "width * 0.5",
+                  "bottom": "height * 0.1939"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "long-click-center-position",
+      "title": "测试版 H：长按偏移保留 longClickCenter",
+      "summary": "存量长按偏移规则覆写后保持 longClickCenter",
+      "risk": "风险低",
+      "app": {
+        "id": "com.demo.modal",
+        "name": "Demo Modal",
+        "groups": [
+          {
+            "key": 0,
+            "name": "弹窗广告",
+            "matchTime": 10000,
+            "actionMaximum": 1,
+            "actionCd": 1200,
+            "resetMatch": "activity",
+            "rules": [
+              {
+                "key": 0,
+                "matches": [
+                  "@ViewGroup[visibleToUser=true] > [text=\"限时邀1位好友立得\"]"
+                ],
+                "activityIds": [
+                  "com.demo.modal.TaskCenterActivity"
+                ],
+                "action": "longClickCenter",
+                "position": {
+                  "right": "-width * 0.0563",
+                  "top": "-height * 0.0571"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "assessmentCases": [
+    {
+      "id": "tier1-stabler-anchor-clean-pass",
+      "candidateIds": [
+        "tier1-stabler-card-anchor"
+      ]
+    },
+    {
+      "id": "tier2-soft-drift-no-repair",
+      "candidateIds": [
+        "tier2-soft-drift"
+      ]
+    },
+    {
+      "id": "tier1-outranks-tier2",
+      "candidateIds": [
+        "tier2-soft-drift",
+        "tier1-stabler-card-anchor"
+      ]
+    },
+    {
+      "id": "tier3-wrong-position-triggers-repair",
+      "candidateIds": [
+        "tier3-wrong-position"
+      ]
+    },
+    {
+      "id": "group-level-position-fails",
+      "candidateIds": [
+        "invalid-group-level-position"
+      ]
+    },
+    {
+      "id": "click-node-conflict-fails",
+      "candidateIds": [
+        "invalid-click-node-conflict"
+      ]
+    },
+    {
+      "id": "position-out-of-bounds-fails",
+      "candidateIds": [
+        "invalid-position-oob"
+      ]
+    },
+    {
+      "id": "offset-point-hits-dangerous-cta",
+      "desiredOffsetPoint": {
+        "x": 540,
+        "y": 1450
+      },
+      "candidateIds": [
+        "cta-hit-at-offset-point"
+      ]
+    }
+  ],
+  "overrideRestoreCases": [
+    {
+      "id": "override-twice-and-restore",
+      "candidateId": "tier1-stabler-card-anchor",
+      "overrides": [
+        {
+          "right": "-width * 0.04",
+          "top": "-height * 0.05"
+        },
+        {
+          "x": "screenWidth * 0.912",
+          "y": "screenHeight * 0.2517"
+        }
+      ]
+    },
+    {
+      "id": "override-long-click-preserves-action",
+      "candidateId": "long-click-center-position",
+      "overrides": [
+        {
+          "right": "-width * 0.03",
+          "top": "-height * 0.04"
+        }
+      ]
+    }
+  ],
+  "fewShotCase": {
+    "anchorNodeId": 2,
+    "topK": 3
+  }
+}
