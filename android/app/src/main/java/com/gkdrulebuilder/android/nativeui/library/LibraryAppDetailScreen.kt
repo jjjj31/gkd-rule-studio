@@ -268,9 +268,9 @@ private fun LibrarySourceSectionHeader(source: LibrarySource) {
         modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = source.subscription.name,
@@ -278,7 +278,8 @@ private fun LibrarySourceSectionHeader(source: LibrarySource) {
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = tokens.fontFamily,
-                modifier = Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "v${source.subscription.version} · 刷新于 ${formatLibraryTime(source.refreshedAt)}",

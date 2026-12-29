@@ -1,7 +1,6 @@
 package com.gkdrulebuilder.android.nativeui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -485,52 +484,63 @@ private fun SnapshotSelectionBar(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GkdPrimaryButton(
-                    text = if (singleSelected) "打开工作区（单步）" else "打开工作区（$selectedCount 步）",
-                    onClick = onOpenWorkspace,
-                    icon = GkdLucideIcons.ListChecks,
-                    compact = true,
-                )
-                if (singleSelected) {
-                    GkdTonalButton(
-                        text = "重命名",
-                        onClick = onRename,
-                        icon = GkdLucideIcons.Pencil,
-                        compact = true,
-                    )
-                    GkdTonalButton(
-                        text = "打码",
-                        onClick = onRedact,
-                        icon = GkdLucideIcons.ScanLine,
-                        compact = true,
-                    )
-                }
-            }
+            GkdPrimaryButton(
+                text = if (singleSelected) "打开工作区（单步）" else "打开工作区（$selectedCount 步）",
+                onClick = onOpenWorkspace,
+                icon = GkdLucideIcons.ListChecks,
+                compact = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                GkdDangerButton(
-                    text = "删除",
-                    onClick = onDelete,
-                    icon = GkdLucideIcons.Trash2,
-                    compact = true,
-                )
-                Spacer(Modifier.weight(1f))
-                GkdTonalButton(
-                    text = "取消",
-                    onClick = onClear,
-                    icon = GkdLucideIcons.X,
-                    compact = true,
-                )
+                if (singleSelected) {
+                    GkdTonalButton(
+                        text = "重命名",
+                        onClick = onRename,
+                        compact = true,
+                        horizontalPadding = 6.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GkdTonalButton(
+                        text = "打码",
+                        onClick = onRedact,
+                        compact = true,
+                        horizontalPadding = 6.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GkdDangerButton(
+                        text = "删除",
+                        onClick = onDelete,
+                        compact = true,
+                        horizontalPadding = 6.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GkdTonalButton(
+                        text = "取消",
+                        onClick = onClear,
+                        compact = true,
+                        horizontalPadding = 6.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    GkdDangerButton(
+                        text = "删除",
+                        onClick = onDelete,
+                        icon = GkdLucideIcons.Trash2,
+                        compact = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GkdTonalButton(
+                        text = "取消",
+                        onClick = onClear,
+                        icon = GkdLucideIcons.X,
+                        compact = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }

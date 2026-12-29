@@ -214,7 +214,7 @@ fun SettingsScreen(
                             textAlign = TextAlign.End,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 168.dp),
+                            modifier = Modifier.widthIn(max = 136.dp),
                         )
                     },
                 )

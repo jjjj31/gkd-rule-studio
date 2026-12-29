@@ -174,80 +174,95 @@ fun GkdTopAppBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 54.dp)
-                .padding(horizontal = 14.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            GkdBrandMark()
-            Text(
-                text = title,
-                color = tokens.text,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = tokens.fontFamily,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
                 modifier = Modifier.weight(1f),
-            )
-            val pillBg = if (connected) tokens.successSoft else tokens.surface2
-            val pillFg = if (connected) tokens.success else tokens.muted
-            val pillShape = tokens.chipShape
-            Surface(
-                shape = pillShape,
-                color = pillBg,
-                border = if (tokens.isCyberpunk) {
-                    BorderStroke(1.dp, pillFg.copy(alpha = 0.45f))
-                } else {
-                    null
-                },
-                modifier = Modifier
-                    .clip(pillShape)
-                    .clickable(onClick = onStatusClick),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(pillFg),
-                    )
-                    Icon(
-                        imageVector = if (connected) GkdLucideIcons.Wifi else GkdLucideIcons.WifiOff,
-                        contentDescription = null,
-                        tint = pillFg,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                        text = statusText,
-                        color = pillFg,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.fontFamily,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                GkdBrandMark(size = 30.dp)
+                Text(
+                    text = title,
+                    color = tokens.text,
+                    fontSize = 15.5.sp,
+                    letterSpacing = (-0.25).sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = tokens.fontFamily,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
             }
 
-            Box(contentAlignment = Alignment.TopEnd) {
-                GkdCircleIconButton(
-                    icon = GkdLucideIcons.Megaphone,
-                    contentDescription = "软件公告",
-                    onClick = onAnnouncementClick,
-                    size = 36.dp,
-                )
-                if (hasUnreadAnnouncement) {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 4.dp, end = 4.dp)
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(tokens.danger),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                val pillBg = if (connected) tokens.successSoft else tokens.surface2
+                val pillFg = if (connected) tokens.success else tokens.muted
+                val pillShape = tokens.chipShape
+                Surface(
+                    shape = pillShape,
+                    color = pillBg,
+                    border = if (tokens.isCyberpunk) {
+                        BorderStroke(1.dp, pillFg.copy(alpha = 0.45f))
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .widthIn(max = 114.dp)
+                        .clip(pillShape)
+                        .clickable(onClick = onStatusClick),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(pillFg),
+                        )
+                        Icon(
+                            imageVector = if (connected) GkdLucideIcons.Wifi else GkdLucideIcons.WifiOff,
+                            contentDescription = null,
+                            tint = pillFg,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = statusText,
+                            color = pillFg,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = tokens.fontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Box(contentAlignment = Alignment.TopEnd) {
+                    GkdCircleIconButton(
+                        icon = GkdLucideIcons.Megaphone,
+                        contentDescription = "软件公告",
+                        onClick = onAnnouncementClick,
+                        size = 34.dp,
+                        iconSize = 16.dp,
                     )
+                    if (hasUnreadAnnouncement) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 4.dp, end = 4.dp)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(tokens.danger),
+                        )
+                    }
                 }
             }
         }
@@ -575,6 +590,7 @@ fun GkdTonalButton(
     enabled: Boolean = true,
     compact: Boolean = false,
     emphasized: Boolean = false,
+    horizontalPadding: Dp? = null,
 ) {
     val tokens = GkdTheme.tokens
     val shape = tokens.buttonShape
@@ -601,7 +617,7 @@ fun GkdTonalButton(
     ) {
         Row(
             modifier = Modifier.padding(
-                horizontal = if (compact) 12.dp else 16.dp,
+                horizontal = horizontalPadding ?: if (compact) 12.dp else 16.dp,
                 vertical = if (compact) 6.dp else 10.dp,
             ),
             horizontalArrangement = Arrangement.Center,
@@ -639,6 +655,7 @@ fun GkdDangerButton(
     enabled: Boolean = true,
     compact: Boolean = false,
     solid: Boolean = false,
+    horizontalPadding: Dp? = null,
 ) {
     val tokens = GkdTheme.tokens
     val shape = tokens.buttonShape
@@ -664,7 +681,7 @@ fun GkdDangerButton(
     ) {
         Row(
             modifier = Modifier.padding(
-                horizontal = if (compact) 12.dp else 16.dp,
+                horizontal = horizontalPadding ?: if (compact) 12.dp else 16.dp,
                 vertical = if (compact) 6.dp else 10.dp,
             ),
             horizontalArrangement = Arrangement.Center,
@@ -686,6 +703,7 @@ fun GkdDangerButton(
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = tokens.fontFamily,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

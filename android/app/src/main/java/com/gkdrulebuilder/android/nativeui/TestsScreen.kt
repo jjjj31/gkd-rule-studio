@@ -512,13 +512,12 @@ fun TestsScreen(
         verticalArrangement = Arrangement.spacedBy(tokens.cardGap),
     ) {
         item {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
@@ -533,22 +532,28 @@ fun TestsScreen(
                             if (isSyncing) " · 正在同步到 GKD…" else "",
                         color = tokens.muted,
                         fontSize = 12.sp,
+                        lineHeight = 17.sp,
                         fontFamily = tokens.fontFamily,
                     )
                 }
                 if (state.items.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         GkdTonalButton(
                             text = "全部结束",
                             onClick = { controller.endAllInlineTests() },
                             enabled = sections.active.isNotEmpty(),
                             compact = true,
+                            modifier = Modifier.weight(1f),
                         )
                         GkdTonalButton(
                             text = "清空已完成",
                             onClick = { controller.clearFinishedInlineTests() },
                             enabled = sections.finished.isNotEmpty(),
                             compact = true,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }

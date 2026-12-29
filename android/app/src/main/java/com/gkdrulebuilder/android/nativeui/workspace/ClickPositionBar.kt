@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -141,51 +142,56 @@ fun ClickPositionBar(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // 第 1 行：锚点摘要 + 加特征 + 关闭偏移
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // 第 1 行：锚点名独占整行，保证 360dp 窄屏完整展示不截断
+            Text(
+                text = when {
+                    addFeatureArmed -> "添加补充特征：拖动蓝环放大镜选特征节点"
+                    repickAnchorArmed -> "改锚点：拖动蓝环放大镜重选稳定容器/文字（落点已锁）"
+                    else -> "锚点：$anchorLabel"
+                },
+                color = when {
+                    repickAnchorArmed || addFeatureArmed -> tokens.primary
+                    else -> tokens.text
+                },
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = tokens.fontFamily,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = when {
-                        addFeatureArmed -> "添加补充特征：拖动蓝环放大镜选特征节点"
-                        repickAnchorArmed -> "改锚点：拖动蓝环放大镜重选稳定容器/文字（落点已锁）"
-                        else -> "锚点：$anchorLabel"
-                    },
-                    color = when {
-                        repickAnchorArmed || addFeatureArmed -> tokens.primary
-                        else -> tokens.text
-                    },
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = tokens.fontFamily,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (allowAddFeature) {
-                    FeatureAddToggle(
-                        armed = addFeatureArmed,
-                        enabled = addFeatureArmed || extraFeatures.size < MAX_EXTRA_FEATURE_NODES,
-                        onClick = onToggleAddFeature,
-                    )
-                }
-                if (showDisableButton) {
-                    if (isDisableActionDestructive) {
-                        GkdDangerButton(
-                            text = disableLabel,
-                            onClick = onDisableOffset,
-                            compact = true,
+            )
+
+            // 操作行：+ 加特征 与 关闭偏移 / 恢复 AI 原坐标
+            if (allowAddFeature || showDisableButton) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (allowAddFeature) {
+                        FeatureAddToggle(
+                            armed = addFeatureArmed,
+                            enabled = addFeatureArmed || extraFeatures.size < MAX_EXTRA_FEATURE_NODES,
+                            onClick = onToggleAddFeature,
                         )
-                    } else {
-                        GkdTonalButton(
-                            text = disableLabel,
-                            onClick = onDisableOffset,
-                            compact = true,
-                            emphasized = true,
-                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (showDisableButton) {
+                        if (isDisableActionDestructive) {
+                            GkdDangerButton(
+                                text = disableLabel,
+                                onClick = onDisableOffset,
+                                compact = true,
+                            )
+                        } else {
+                            GkdTonalButton(
+                                text = disableLabel,
+                                onClick = onDisableOffset,
+                                compact = true,
+                                emphasized = true,
+                            )
+                        }
                     }
                 }
             }
@@ -196,39 +202,55 @@ fun ClickPositionBar(
                 onRemoveExtraFeature = onRemoveExtraFeature,
             )
 
-            // 第 2 行：人话坐标摘要 + 按节点 | 按屏幕
+            // 第 2 块：人话坐标摘要独占一行 + 下方实时像素 (x, y) 与 按节点 | 按屏幕
             Surface(
                 shape = tokens.controlShape,
                 color = tokens.surface2,
                 border = BorderStroke(1.dp, tokens.border),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = summary,
-                        color = tokens.text2,
-                        fontSize = 11.5.sp,
+                        color = tokens.text,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = tokens.fontFamily,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    GkdSegmentedControl(
-                        options = listOf(
-                            GkdSegmentOption(ClickPositionAnchor.NODE, "按节点"),
-                            GkdSegmentOption(ClickPositionAnchor.SCREEN, "按屏幕"),
-                        ),
-                        selected = draft.anchor,
-                        onSelect = onSwitchAnchor,
-                        compact = true,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = pixelLabel,
+                            color = if (evaluation == null || !evaluation.inBounds) tokens.danger else tokens.text2,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        GkdSegmentedControl(
+                            options = listOf(
+                                GkdSegmentOption(ClickPositionAnchor.NODE, "按节点"),
+                                GkdSegmentOption(ClickPositionAnchor.SCREEN, "按屏幕"),
+                            ),
+                            selected = draft.anchor,
+                            onSelect = onSwitchAnchor,
+                            compact = true,
+                        )
+                    }
                 }
             }
 
@@ -261,10 +283,10 @@ fun ClickPositionBar(
                 }
             }
 
-            // 第 3 行：±2px 微调键 + 实时 (x, y) 读数 + 高级表达式折叠开关
+            // 第 3 行：±2px 微调键 + 高级表达式折叠开关
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -273,16 +295,6 @@ fun ClickPositionBar(
                     NudgeKeyButton(label = "↓", onClick = { onNudge(0, 2) })
                     NudgeKeyButton(label = "→", onClick = { onNudge(2, 0) })
                 }
-                Text(
-                    text = pixelLabel,
-                    color = if (evaluation == null || !evaluation.inBounds) tokens.danger else tokens.muted,
-                    fontSize = 11.5.sp,
-                    fontWeight = if (evaluation == null || !evaluation.inBounds) FontWeight.SemiBold else FontWeight.Medium,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
                 GkdTonalButton(
                     text = if (advancedExpanded) "收起表达式 ▲" else "高级表达式 ▼",
                     onClick = { advancedExpanded = !advancedExpanded },

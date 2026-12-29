@@ -384,4 +384,59 @@ class CanvasCoordinateMathTest {
         assertEquals(1080.0, clampedHigh.x, 0.001)
         assertEquals(2400.0, clampedHigh.y, 0.001)
     }
+
+    @Test
+    fun canvasStageHeightClampsToWebViewParityRange() {
+        // 典型 880dp 逻辑屏高 -> 58% ≈ 510.4dp
+        assertFloatEquals(880f * 0.58f, computeCanvasStageHeightDp(880f))
+        // 矮屏/分屏 -> 强保底 390dp
+        assertFloatEquals(MIN_CANVAS_STAGE_HEIGHT_DP, computeCanvasStageHeightDp(600f))
+        assertFloatEquals(MIN_CANVAS_STAGE_HEIGHT_DP, computeCanvasStageHeightDp(0f))
+        assertFloatEquals(MIN_CANVAS_STAGE_HEIGHT_DP, computeCanvasStageHeightDp(Float.NaN))
+        // 超高屏/平板 -> 上限钳制 640dp
+        assertFloatEquals(MAX_CANVAS_STAGE_HEIGHT_DP, computeCanvasStageHeightDp(1400f))
+    }
+
+    @Test
+    fun offsetModeHidesTopHintAndBottomLeftLegendToPreventOverlap() {
+        // 偏移模式下收起左下角图例与顶部大黑提示框
+        assertEquals(false, shouldShowStageLegend(isOffsetOverlay = true))
+        assertEquals(true, shouldShowStageLegend(isOffsetOverlay = false))
+
+        assertEquals(
+            false,
+            shouldShowCanvasTopHint(
+                isClickPositionMode = true,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.ADJUST_OFFSET,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldShowCanvasTopHint(
+                isClickPositionMode = true,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.REPICK_ANCHOR,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldShowCanvasTopHint(
+                isClickPositionMode = true,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.NORMAL,
+            ),
+        )
+        assertEquals(
+            true,
+            shouldShowCanvasTopHint(
+                isClickPositionMode = false,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.NORMAL,
+            ),
+        )
+        assertEquals(
+            true,
+            shouldShowCanvasTopHint(
+                isClickPositionMode = false,
+                pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.ADD_FEATURE,
+            ),
+        )
+    }
 }

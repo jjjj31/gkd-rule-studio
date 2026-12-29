@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -67,7 +68,6 @@ import com.gkdrulebuilder.android.domain.rules.stringifyRuleDraft
 import com.gkdrulebuilder.android.nativeui.CanvasPickIntent
 import com.gkdrulebuilder.android.nativeui.StudioAppController
 import com.gkdrulebuilder.android.nativeui.StudioMessageTone
-import com.gkdrulebuilder.android.nativeui.StudioOverlay
 import com.gkdrulebuilder.android.nativeui.WorkspaceMode
 import com.gkdrulebuilder.android.nativeui.hasActivePickSubmode
 import com.gkdrulebuilder.android.nativeui.design.GkdBottomSheetShell
@@ -117,7 +117,6 @@ fun WorkspaceScreen(
     val activeSnapshotId = state.activeSnapshotId
     val activeSummary = controller.snapshots.firstOrNull { it.id == activeSnapshotId }
     val appTitle = resolveWorkspaceAppTitle(readySnapshot, activeSummary, activeSnapshotId)
-    val subtitle = resolveWorkspaceSubtitle(readySnapshot, activeSummary, activeSnapshotId)
     val activeSnapshotLabel = activeSnapshotId?.let { id ->
         controller.snapshotNames[id]?.takeIf { it.isNotBlank() } ?: "快照 #$id"
     } ?: "未选择快照"
@@ -196,119 +195,112 @@ fun WorkspaceScreen(
                             WorkspaceTab.AI,
                         )
                     }
-                    Column(
+                    val pageScrollState = rememberScrollState()
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
                     ) {
-                        GkdCard(
+                        val canvasStageHeight = computeCanvasStageHeightDp(maxHeight.value).dp
+                        Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            padding = PaddingValues(10.dp),
+                                .fillMaxSize()
+                                .verticalScroll(pageScrollState)
+                                .padding(bottom = 24.dp),
                         ) {
-                            WorkspaceMetaRow(
-                                appTitle = appTitle,
-                                mode = state.mode,
-                                activeTestingCount = controller.activeTestingCount,
-                                onBack = { workspaceController.exitWorkspace() },
-                                onSelectMode = { workspaceController.setWorkspaceMode(it) },
-                                onOpenTests = { workspaceController.openTestsTab() },
-                                onOpenAppearance = {
-                                    controller.pushOverlay(StudioOverlay.AppearanceSheet)
-                                },
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            WorkspaceActionModeRow(
-                                actionMode = state.actionMode,
-                                caption = subtitle,
-                                onSelectActionMode = { workspaceController.switchActionMode(it) },
-                            )
-                            if (state.mode == WorkspaceMode.FLOW) {
-                                Spacer(Modifier.height(8.dp))
-                                FlowStepRail(
-                                    steps = state.steps,
-                                    activeStepId = state.activeStepId,
-                                    isLoading = state.isPreparingFlow,
-                                    canAddStep = state.readyBundle != null && !state.isPreparingFlow,
-                                    onSelectStep = { workspaceController.selectFlowStep(it) },
-                                    onAddStep = { workspaceController.addFlowStep() },
-                                    onRemoveStep = { workspaceController.removeFlowStep(it) },
-                                    onMoveStepUp = { workspaceController.moveFlowStep(it, -1) },
-                                    onMoveStepDown = { workspaceController.moveFlowStep(it, 1) },
-                                    modifier = Modifier.fillMaxWidth(),
+                            GkdCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                padding = PaddingValues(10.dp),
+                            ) {
+                                WorkspaceHeader(
+                                    appTitle = appTitle,
+                                    mode = state.mode,
+                                    actionMode = state.actionMode,
+                                    activeTestingCount = controller.activeTestingCount,
+                                    onBack = { workspaceController.exitWorkspace() },
+                                    onSelectMode = { workspaceController.setWorkspaceMode(it) },
+                                    onOpenTests = { workspaceController.openTestsTab() },
+                                    onSelectActionMode = { workspaceController.switchActionMode(it) },
                                 )
-                            } else if (state.hasMultipleSnapshots) {
-                                Spacer(Modifier.height(8.dp))
-                                SnapshotSwitcher(
-                                    index = state.activeIndex,
-                                    total = snapshotIds.size,
-                                    snapshotLabel = activeSnapshotLabel,
-                                    onPrevious = { workspaceController.previousSnapshot() },
-                                    onNext = { workspaceController.nextSnapshot() },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            if (state.showLargeContainerOffsetBanner) {
-                                val aim = state.lastAimedPoint ?: state.pickResult?.point
-                                if (aim != null) {
-                                    Spacer(Modifier.height(6.dp))
-                                    LargeContainerOffsetBanner(
-                                        aimX = aim.x,
-                                        aimY = aim.y,
-                                        onEnableOffset = {
-                                            workspaceController.enableClickPositionFromLastAim()
-                                        },
-                                        onDismiss = {
-                                            workspaceController.dismissLargeContainerOffsetBanner()
-                                        },
+                                if (state.mode == WorkspaceMode.FLOW) {
+                                    Spacer(Modifier.height(8.dp))
+                                    FlowStepRail(
+                                        steps = state.steps,
+                                        activeStepId = state.activeStepId,
+                                        isLoading = state.isPreparingFlow,
+                                        canAddStep = state.readyBundle != null && !state.isPreparingFlow,
+                                        onSelectStep = { workspaceController.selectFlowStep(it) },
+                                        onAddStep = { workspaceController.addFlowStep() },
+                                        onRemoveStep = { workspaceController.removeFlowStep(it) },
+                                        onMoveStepUp = { workspaceController.moveFlowStep(it, -1) },
+                                        onMoveStepDown = { workspaceController.moveFlowStep(it, 1) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else if (state.hasMultipleSnapshots) {
+                                    Spacer(Modifier.height(8.dp))
+                                    SnapshotSwitcher(
+                                        index = state.activeIndex,
+                                        total = snapshotIds.size,
+                                        snapshotLabel = activeSnapshotLabel,
+                                        onPrevious = { workspaceController.previousSnapshot() },
+                                        onNext = { workspaceController.nextSnapshot() },
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            ScreenshotMagnifierCanvas(
-                                snapshot = bundle.snapshot,
-                                screenshotBytes = bundle.screenshotBytes,
-                                pickResult = state.pickResult,
-                                hitNodes = state.hitNodes,
-                                supportNodes = state.supportNodes,
-                                onPointSelected = { point -> workspaceController.selectPoint(point) },
-                                extraFeatureNodes = state.extraFeatureNodes,
-                                swipeDraft = swipeOverlayDraft,
-                                magnifierEnabled = magnifierEnabled,
-                                onSwipePixelsChanged = { points, commit ->
-                                    workspaceController.updateSwipeFromPixels(points, commit)
-                                },
-                                clickPositionOverlay = state.canvasClickPositionOverlay,
-                                isClickPositionMode = isClickPositionActive,
-                                pickIntent = if (aiPositionPreview != null) {
-                                    CanvasPickIntent.ADJUST_OFFSET
-                                } else {
-                                    state.pickIntent
-                                },
-                                onOffsetPointChanged = { point, commit ->
-                                    workspaceController.updateClickPositionFromCanvas(point, commit)
-                                },
-                                onOffsetDragCancelled = {
-                                    workspaceController.cancelAiPositionDragPreview()
-                                },
-                                onSelectCanvasIntent = if (state.isClickPositionEnabled && aiPositionPreview == null) {
-                                    { intent -> workspaceController.setClickPositionCanvasIntent(intent) }
-                                } else {
-                                    null
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                            )
-                            if (isSwipeMode) {
+                                if (state.showLargeContainerOffsetBanner) {
+                                    val aim = state.lastAimedPoint ?: state.pickResult?.point
+                                    if (aim != null) {
+                                        Spacer(Modifier.height(6.dp))
+                                        LargeContainerOffsetBanner(
+                                            aimX = aim.x,
+                                            aimY = aim.y,
+                                            onEnableOffset = {
+                                                workspaceController.enableClickPositionFromLastAim()
+                                            },
+                                            onDismiss = {
+                                                workspaceController.dismissLargeContainerOffsetBanner()
+                                            },
+                                        )
+                                    }
+                                }
                                 Spacer(Modifier.height(8.dp))
-                                Box(
+                                ScreenshotMagnifierCanvas(
+                                    snapshot = bundle.snapshot,
+                                    screenshotBytes = bundle.screenshotBytes,
+                                    pickResult = state.pickResult,
+                                    hitNodes = state.hitNodes,
+                                    supportNodes = state.supportNodes,
+                                    onPointSelected = { point -> workspaceController.selectPoint(point) },
+                                    extraFeatureNodes = state.extraFeatureNodes,
+                                    swipeDraft = swipeOverlayDraft,
+                                    magnifierEnabled = magnifierEnabled,
+                                    onSwipePixelsChanged = { points, commit ->
+                                        workspaceController.updateSwipeFromPixels(points, commit)
+                                    },
+                                    clickPositionOverlay = state.canvasClickPositionOverlay,
+                                    isClickPositionMode = isClickPositionActive,
+                                    pickIntent = if (aiPositionPreview != null) {
+                                        CanvasPickIntent.ADJUST_OFFSET
+                                    } else {
+                                        state.pickIntent
+                                    },
+                                    onOffsetPointChanged = { point, commit ->
+                                        workspaceController.updateClickPositionFromCanvas(point, commit)
+                                    },
+                                    onOffsetDragCancelled = {
+                                        workspaceController.cancelAiPositionDragPreview()
+                                    },
+                                    onSelectCanvasIntent = if (state.isClickPositionEnabled && aiPositionPreview == null) {
+                                        { intent -> workspaceController.setClickPositionCanvasIntent(intent) }
+                                    } else {
+                                        null
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(max = 220.dp)
-                                        .verticalScroll(rememberScrollState()),
-                                ) {
+                                        .height(canvasStageHeight),
+                                )
+                                if (isSwipeMode) {
+                                    Spacer(Modifier.height(8.dp))
                                     SwipeTrajectoryBar(
                                         snapshot = bundle.snapshot,
                                         triggerNode = state.pickResult?.pickedNode,
@@ -331,31 +323,24 @@ fun WorkspaceScreen(
                                             workspaceController.switchSwipeAnchor(it)
                                         },
                                     )
-                                }
-                            } else if (aiPositionPreview != null) {
-                                Spacer(Modifier.height(8.dp))
-                                val previewDraft = ClickPositionDraftConfig(
-                                    enabled = true,
-                                    anchor = detectPositionAnchor(aiPositionPreview.position),
-                                    position = aiPositionPreview.position,
-                                )
-                                val previewValidation = remember(
-                                    previewDraft,
-                                    bundle.snapshot.id,
-                                    aiPositionPreview.anchorNode?.id,
-                                ) {
-                                    validateClickPositionDraft(
-                                        draft = previewDraft,
-                                        snapshot = bundle.snapshot,
-                                        anchorNode = aiPositionPreview.anchorNode,
+                                } else if (aiPositionPreview != null) {
+                                    Spacer(Modifier.height(8.dp))
+                                    val previewDraft = ClickPositionDraftConfig(
+                                        enabled = true,
+                                        anchor = detectPositionAnchor(aiPositionPreview.position),
+                                        position = aiPositionPreview.position,
                                     )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 220.dp)
-                                        .verticalScroll(rememberScrollState()),
-                                ) {
+                                    val previewValidation = remember(
+                                        previewDraft,
+                                        bundle.snapshot.id,
+                                        aiPositionPreview.anchorNode?.id,
+                                    ) {
+                                        validateClickPositionDraft(
+                                            draft = previewDraft,
+                                            snapshot = bundle.snapshot,
+                                            anchorNode = aiPositionPreview.anchorNode,
+                                        )
+                                    }
                                     ClickPositionBar(
                                         snapshot = bundle.snapshot,
                                         anchorNode = aiPositionPreview.anchorNode,
@@ -387,15 +372,8 @@ fun WorkspaceScreen(
                                         disableLabel = "恢复 AI 原坐标",
                                         isDisableActionDestructive = false,
                                     )
-                                }
-                            } else if (state.isClickPositionEnabled && state.ruleSettings.positionDraft != null) {
-                                Spacer(Modifier.height(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 220.dp)
-                                        .verticalScroll(rememberScrollState()),
-                                ) {
+                                } else if (state.isClickPositionEnabled && state.ruleSettings.positionDraft != null) {
+                                    Spacer(Modifier.height(8.dp))
                                     ClickPositionBar(
                                         snapshot = bundle.snapshot,
                                         anchorNode = state.pickResult?.pickedNode,
@@ -422,53 +400,48 @@ fun WorkspaceScreen(
                                             workspaceController.switchClickPositionAxisKey(axis, newKey)
                                         },
                                     )
-                                }
-                            } else {
-                                state.pickResult?.let { pick ->
-                                    Spacer(Modifier.height(8.dp))
-                                    FeatureChipBar(
-                                        primaryLabel = nodeDisplayLabel(pick.pickedNode),
-                                        extraFeatures = state.extraFeatureChipItems,
-                                        addFeatureArmed = state.pickIntent == CanvasPickIntent.ADD_FEATURE,
-                                        canAddFeature = state.extraFeatureChipItems.size <
-                                            MAX_EXTRA_FEATURE_NODES,
-                                        onToggleAddFeature = { workspaceController.toggleAddFeature() },
-                                        onRemoveExtraFeature = {
-                                            workspaceController.removeExtraFeature(it)
-                                        },
-                                        showClickPositionToggle = true,
-                                        clickPositionEnabled = state.isClickPositionEnabled,
-                                        onToggleClickPosition = {
-                                            workspaceController.toggleClickPositionMode()
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
+                                } else {
+                                    state.pickResult?.let { pick ->
+                                        Spacer(Modifier.height(8.dp))
+                                        FeatureChipBar(
+                                            primaryLabel = nodeDisplayLabel(pick.pickedNode),
+                                            extraFeatures = state.extraFeatureChipItems,
+                                            addFeatureArmed = state.pickIntent == CanvasPickIntent.ADD_FEATURE,
+                                            canAddFeature = state.extraFeatureChipItems.size <
+                                                MAX_EXTRA_FEATURE_NODES,
+                                            onToggleAddFeature = { workspaceController.toggleAddFeature() },
+                                            onRemoveExtraFeature = {
+                                                workspaceController.removeExtraFeature(it)
+                                            },
+                                            showClickPositionToggle = true,
+                                            clickPositionEnabled = state.isClickPositionEnabled,
+                                            onToggleClickPosition = {
+                                                workspaceController.toggleClickPositionMode()
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        Spacer(Modifier.height(tokens.cardGap))
-                        WorkspaceTabBarCard(
-                            tabs = tabs,
-                            activeTab = state.activeTab,
-                            onTabSelected = { workspaceController.selectTab(it) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(tokens.cardGap))
-                        GkdCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(if (isSwipeMode) 0.50f else 0.62f),
-                            padding = PaddingValues(
-                                horizontal = tokens.cardPad,
-                                vertical = 14.dp,
-                            ),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            Spacer(Modifier.height(tokens.cardGap))
+                            WorkspaceTabBarCard(
+                                tabs = tabs,
+                                activeTab = state.activeTab,
+                                onTabSelected = { workspaceController.selectTab(it) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(tokens.cardGap))
+                            GkdCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                padding = PaddingValues(
+                                    horizontal = tokens.cardPad,
+                                    vertical = 14.dp,
+                                ),
                             ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
                                 when (state.activeTab) {
                                     WorkspaceTab.SCENE -> SceneTabContent(
                                         state = state,
@@ -590,6 +563,7 @@ fun WorkspaceScreen(
                             }
                         }
                     }
+                    }
                 }
             }
         }
@@ -633,120 +607,84 @@ private fun resolveWorkspaceAppTitle(
     return activeSnapshotId?.let { "快照 #$it" } ?: "工作区"
 }
 
-private fun resolveWorkspaceSubtitle(
-    snapshot: NormalizedSnapshot?,
-    summary: DeviceSnapshotSummary?,
-    activeSnapshotId: Long?,
-): String {
-    val parts = mutableListOf<String>()
-    if (snapshot != null) {
-        if (!snapshot.activityId.isNullOrBlank()) {
-            parts.add(shortActivityLabel(snapshot.activityId))
-        }
-        if (snapshot.screenWidth > 0 && snapshot.screenHeight > 0) {
-            parts.add("${snapshot.screenWidth}×${snapshot.screenHeight}")
-        }
-    } else if (summary != null) {
-        parts.add(shortActivityLabel(summary.activityId))
-        if (summary.screenWidth > 0 && summary.screenHeight > 0) {
-            parts.add("${summary.screenWidth}×${summary.screenHeight}")
-        }
-    }
-    if (parts.isEmpty() && activeSnapshotId != null) {
-        parts.add("快照 #$activeSnapshotId")
-    }
-    return parts.joinToString(" · ")
-}
-
 @Composable
-private fun WorkspaceMetaRow(
+private fun WorkspaceHeader(
     appTitle: String,
     mode: WorkspaceMode,
+    actionMode: String,
     activeTestingCount: Int,
     onBack: () -> Unit,
     onSelectMode: (WorkspaceMode) -> Unit,
     onOpenTests: () -> Unit,
-    onOpenAppearance: () -> Unit,
-) {
-    val tokens = GkdTheme.tokens
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        GkdCircleIconButton(
-            icon = GkdLucideIcons.ChevronLeft,
-            contentDescription = "返回快照列表",
-            onClick = onBack,
-            size = 34.dp,
-            iconSize = 18.dp,
-        )
-        Text(
-            text = appTitle,
-            color = tokens.text,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = tokens.fontFamily,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        GkdTonalButton(
-            text = if (activeTestingCount > 0) "测试中 $activeTestingCount" else "当前测试",
-            icon = GkdLucideIcons.ListChecks,
-            onClick = onOpenTests,
-            compact = true,
-            emphasized = activeTestingCount > 0,
-        )
-        GkdSegmentedControl(
-            options = listOf(
-                GkdSegmentOption(WorkspaceMode.SINGLE, "单步"),
-                GkdSegmentOption(WorkspaceMode.FLOW, "多步"),
-            ),
-            selected = mode,
-            onSelect = onSelectMode,
-            compact = true,
-        )
-        GkdCircleIconButton(
-            icon = GkdLucideIcons.Palette,
-            contentDescription = "切换主题外观",
-            onClick = onOpenAppearance,
-            size = 34.dp,
-            iconSize = 17.dp,
-        )
-    }
-}
-
-@Composable
-private fun WorkspaceActionModeRow(
-    actionMode: String,
-    caption: String,
     onSelectActionMode: (String) -> Unit,
 ) {
     val tokens = GkdTheme.tokens
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        GkdSegmentedControl(
-            options = listOf(
-                GkdSegmentOption(ACTION_MODE_CLICK, "点击"),
-                GkdSegmentOption(ACTION_MODE_SWIPE, "滑动"),
-            ),
-            selected = actionMode,
-            onSelect = onSelectActionMode,
-            compact = true,
-        )
-        Text(
-            text = caption,
-            color = tokens.muted,
-            fontSize = 11.sp,
-            fontFamily = tokens.fontFamily,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        // 第 1 行：< 返回圆按钮 + 完整应用名（占满剩余宽度，不截断）
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GkdCircleIconButton(
+                icon = GkdLucideIcons.ChevronLeft,
+                contentDescription = "返回快照列表",
+                onClick = onBack,
+                size = 34.dp,
+                iconSize = 18.dp,
+            )
+            Text(
+                text = appTitle,
+                color = tokens.text,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = tokens.fontFamily,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        // 第 2 行：当前测试按钮 + 单步 | 多步 分段器
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            GkdTonalButton(
+                text = if (activeTestingCount > 0) "测试中 $activeTestingCount" else "当前测试",
+                icon = GkdLucideIcons.ListChecks,
+                onClick = onOpenTests,
+                compact = true,
+                emphasized = activeTestingCount > 0,
+            )
+            GkdSegmentedControl(
+                options = listOf(
+                    GkdSegmentOption(WorkspaceMode.SINGLE, "单步"),
+                    GkdSegmentOption(WorkspaceMode.FLOW, "多步"),
+                ),
+                selected = mode,
+                onSelect = onSelectMode,
+                compact = true,
+            )
+        }
+        // 第 3 行：点击 | 滑动 分段器
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GkdSegmentedControl(
+                options = listOf(
+                    GkdSegmentOption(ACTION_MODE_CLICK, "点击"),
+                    GkdSegmentOption(ACTION_MODE_SWIPE, "滑动"),
+                ),
+                selected = actionMode,
+                onSelect = onSelectActionMode,
+                compact = true,
+            )
+        }
     }
 }
 

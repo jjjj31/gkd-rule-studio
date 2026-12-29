@@ -53,26 +53,26 @@ fun FeatureChipBar(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            Text(
+                text = if (addFeatureArmed) {
+                    "添加补充特征：在截图上拖动放大镜选另一个特征节点"
+                } else {
+                    "主目标：$primaryLabel"
+                },
+                color = if (addFeatureArmed) tokens.primary else tokens.text2,
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = if (addFeatureArmed) FontWeight.SemiBold else FontWeight.Medium,
+                fontFamily = tokens.fontFamily,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = if (addFeatureArmed) {
-                        "添加补充特征：在截图上拖动放大镜选另一个特征节点"
-                    } else {
-                        "主目标：$primaryLabel"
-                    },
-                    color = if (addFeatureArmed) tokens.primary else tokens.text2,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
-                    fontWeight = if (addFeatureArmed) FontWeight.SemiBold else FontWeight.Medium,
-                    fontFamily = tokens.fontFamily,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
                 if (showClickPositionToggle && onToggleClickPosition != null) {
                     GkdTonalButton(
                         text = if (clickPositionEnabled) "⊕ 偏移已开" else "⊕ 点击偏移",
@@ -81,6 +81,7 @@ fun FeatureChipBar(
                         emphasized = clickPositionEnabled,
                     )
                 }
+                Spacer(Modifier.weight(1f))
                 FeatureAddToggle(
                     armed = addFeatureArmed,
                     enabled = addFeatureArmed || canAddFeature,

@@ -400,3 +400,42 @@ fun computeOffsetConnectorGeometry(
         isOutOfBounds = isOutOfBounds,
     )
 }
+
+const val MIN_CANVAS_STAGE_HEIGHT_DP = 390f
+const val MAX_CANVAS_STAGE_HEIGHT_DP = 640f
+const val CANVAS_STAGE_HEIGHT_RATIO = 0.58f
+
+/**
+ * 计算工作区截图舞台高度（dp），对齐 WebView `min(58vh, 690px); min-height: 390px`，
+ * 并钳制在 `[minHeightDp, maxHeightDp]` 区间，避免窄屏或分屏把画布压成窄缝。
+ */
+fun computeCanvasStageHeightDp(
+    viewportHeightDp: Float,
+    minHeightDp: Float = MIN_CANVAS_STAGE_HEIGHT_DP,
+    maxHeightDp: Float = MAX_CANVAS_STAGE_HEIGHT_DP,
+    heightRatio: Float = CANVAS_STAGE_HEIGHT_RATIO,
+): Float {
+    val safeMin = sanitizeNonNegative(minHeightDp)
+    val safeMax = maxOf(safeMin, sanitizeNonNegative(maxHeightDp))
+    if (!viewportHeightDp.isFinite() || viewportHeightDp <= 0f) {
+        return safeMin
+    }
+    val safeRatio = if (heightRatio.isFinite()) heightRatio.coerceAtLeast(0f) else CANVAS_STAGE_HEIGHT_RATIO
+    return (viewportHeightDp * safeRatio).coerceIn(safeMin, safeMax)
+}
+
+/**
+ * 偏移模式下收起左下角图例，避免在 360dp 窄屏与右下角「改锚点 | 定偏移点」胶囊重叠。
+ */
+fun shouldShowStageLegend(isOffsetOverlay: Boolean): Boolean = !isOffsetOverlay
+
+/**
+ * 偏移模式下不再显示画布顶部黑色多行提示框，避免遮挡截图上半区域。
+ */
+fun shouldShowCanvasTopHint(
+    isClickPositionMode: Boolean,
+    pickIntent: CanvasPickIntent,
+): Boolean = !isClickPositionMode &&
+    pickIntent != CanvasPickIntent.REPICK_ANCHOR &&
+    pickIntent != CanvasPickIntent.ADJUST_OFFSET
+

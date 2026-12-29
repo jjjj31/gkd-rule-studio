@@ -699,24 +699,25 @@ fun ScreenshotMagnifierCanvas(
                 }
             }
 
-            StageLegend(
-                hitCount = hitNodes.size,
-                supportCount = supportNodes.size,
-                extraFeatureCount = extraFeatureNodes.size,
-                isOffsetOverlay = isClickPositionMode || displayedOffsetOverlay != null,
-                isOffsetOutOfBounds = displayedOffsetOverlay?.isOutOfBounds == true,
-                swipeDurationText = if (
-                    displayedSwipePixels != null &&
-                    decodeState is ScreenshotDecodeState.Ready
-                ) {
-                    swipeDurationText(swipeDraft)?.ifBlank { "—" } ?: "—"
-                } else {
-                    null
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 10.dp, bottom = 10.dp),
-            )
+            val isOffsetOverlay = isClickPositionMode || displayedOffsetOverlay != null
+            if (shouldShowStageLegend(isOffsetOverlay)) {
+                StageLegend(
+                    hitCount = hitNodes.size,
+                    supportCount = supportNodes.size,
+                    extraFeatureCount = extraFeatureNodes.size,
+                    swipeDurationText = if (
+                        displayedSwipePixels != null &&
+                        decodeState is ScreenshotDecodeState.Ready
+                    ) {
+                        swipeDurationText(swipeDraft)?.ifBlank { "—" } ?: "—"
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 10.dp, bottom = 10.dp),
+                )
+            }
 
             if (
                 isClickPositionMode &&
@@ -928,16 +929,15 @@ private fun canvasHintText(
     hasSwipeOverlay: Boolean,
     isClickPositionMode: Boolean,
     pickIntent: CanvasPickIntent,
-): String? = when {
-    pickIntent == CanvasPickIntent.ADD_FEATURE -> "拖动放大镜选择补充特征节点，松手确认"
-    isClickPositionMode && pickIntent == CanvasPickIntent.REPICK_ANCHOR ->
-        "改锚点：拖动蓝环放大镜重选稳定节点（落点坐标锁在原位）"
-
-    isClickPositionMode -> "定偏移点：拖动红环放大镜精调落点（锚点已锁定）"
-    magnifierEnabled && pickResult == null -> "按住并拖动 2.6× 放大镜选点，松手确认"
-    magnifierEnabled && pickResult != null -> "拖动 2.6× 放大镜选择节点，松手确认"
-    hasSwipeOverlay -> "拖动起点 / 终点圆点微调轨迹；要换目标请点「重选触发节点」"
-    else -> null
+): String? {
+    if (!shouldShowCanvasTopHint(isClickPositionMode, pickIntent)) return null
+    return when {
+        pickIntent == CanvasPickIntent.ADD_FEATURE -> "拖动放大镜选择补充特征节点，松手确认"
+        magnifierEnabled && pickResult == null -> "按住并拖动 2.6× 放大镜选点，松手确认"
+        magnifierEnabled && pickResult != null -> "拖动 2.6× 放大镜选择节点，松手确认"
+        hasSwipeOverlay -> "拖动起点 / 终点圆点微调轨迹；要换目标请点「重选触发节点」"
+        else -> null
+    }
 }
 
 private fun DrawScope.drawClickPositionOverlay(
@@ -1374,6 +1374,7 @@ private fun ClickPositionFloatingCapsule(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = tokens.fontFamily,
+                    maxLines = 1,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                 )
             }
@@ -1390,6 +1391,7 @@ private fun ClickPositionFloatingCapsule(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = tokens.fontFamily,
+                    maxLines = 1,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                 )
             }
@@ -1398,17 +1400,14 @@ private fun ClickPositionFloatingCapsule(
 }
 
 /**
- * 舞台左下角半透明胶囊图例：
- * - 普通/滑动模式：`● 选点 / ● 命中 / ● 支持`
- * - 点击偏移模式：`● 锚点 / ● 偏移落点`（精简避让右下角悬浮胶囊）
+ * 舞台左下角半透明胶囊图例（普通点击/滑动模式显示：`● 选点 / ● 命中 / ● 支持`；
+ * 点击偏移模式由 [shouldShowStageLegend] 收起，避免与右下角悬浮胶囊重叠）。
  */
 @Composable
 private fun StageLegend(
     hitCount: Int,
     supportCount: Int,
     extraFeatureCount: Int,
-    isOffsetOverlay: Boolean,
-    isOffsetOutOfBounds: Boolean,
     swipeDurationText: String?,
     modifier: Modifier = Modifier,
 ) {
@@ -1418,59 +1417,39 @@ private fun StageLegend(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        if (isOffsetOverlay) {
+        StageLegendPill(
+            label = "选点",
+            color = Color(0xFF3B82F6),
+            shape = tokens.chipShape,
+        )
+        StageLegendPill(
+            label = if (hitCount > 0) "命中 $hitCount" else "命中",
+            color = Color(0xFF22C55E),
+            shape = tokens.chipShape,
+        )
+        StageLegendPill(
+            label = if (supportCount > 0) "支持 $supportCount" else "支持",
+            color = Color(0xFFF59E0B),
+            shape = tokens.chipShape,
+        )
+        if (extraFeatureCount > 0) {
             StageLegendPill(
-                label = "锚点",
-                color = OffsetAnchorColor,
+                label = "特征 $extraFeatureCount",
+                color = Color(0xFFA78BFA),
+                shape = tokens.chipShape,
+            )
+        }
+        if (swipeDurationText != null) {
+            StageLegendPill(
+                label = "起点",
+                color = SwipeStartColor,
                 shape = tokens.chipShape,
             )
             StageLegendPill(
-                label = if (isOffsetOutOfBounds) "越界落点" else "偏移落点",
-                color = if (isOffsetOutOfBounds) OffsetOobWarning else OffsetCrosshairCore,
+                label = "终点 $swipeDurationText ms",
+                color = SwipeEndColor,
                 shape = tokens.chipShape,
             )
-            if (extraFeatureCount > 0) {
-                StageLegendPill(
-                    label = "特征 $extraFeatureCount",
-                    color = Color(0xFFA78BFA),
-                    shape = tokens.chipShape,
-                )
-            }
-        } else {
-            StageLegendPill(
-                label = "选点",
-                color = Color(0xFF3B82F6),
-                shape = tokens.chipShape,
-            )
-            StageLegendPill(
-                label = if (hitCount > 0) "命中 $hitCount" else "命中",
-                color = Color(0xFF22C55E),
-                shape = tokens.chipShape,
-            )
-            StageLegendPill(
-                label = if (supportCount > 0) "支持 $supportCount" else "支持",
-                color = Color(0xFFF59E0B),
-                shape = tokens.chipShape,
-            )
-            if (extraFeatureCount > 0) {
-                StageLegendPill(
-                    label = "特征 $extraFeatureCount",
-                    color = Color(0xFFA78BFA),
-                    shape = tokens.chipShape,
-                )
-            }
-            if (swipeDurationText != null) {
-                StageLegendPill(
-                    label = "起点",
-                    color = SwipeStartColor,
-                    shape = tokens.chipShape,
-                )
-                StageLegendPill(
-                    label = "终点 $swipeDurationText ms",
-                    color = SwipeEndColor,
-                    shape = tokens.chipShape,
-                )
-            }
         }
     }
 }
