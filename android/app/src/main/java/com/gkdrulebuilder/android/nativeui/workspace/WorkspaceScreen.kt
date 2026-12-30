@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -41,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -141,7 +140,6 @@ fun WorkspaceScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .padding(horizontal = 14.dp),
         ) {
             Spacer(Modifier.height(6.dp))
@@ -196,18 +194,15 @@ fun WorkspaceScreen(
                         )
                     }
                     val pageScrollState = rememberScrollState()
-                    BoxWithConstraints(
+                    val screenHeightDp = LocalConfiguration.current.screenHeightDp.toFloat()
+                    val canvasStageHeight = computeCanvasStageHeightDp(screenHeightDp).dp
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .weight(1f)
+                            .verticalScroll(pageScrollState)
+                            .padding(bottom = 24.dp),
                     ) {
-                        val canvasStageHeight = computeCanvasStageHeightDp(maxHeight.value).dp
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(pageScrollState)
-                                .padding(bottom = 24.dp),
-                        ) {
                             GkdCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 padding = PaddingValues(10.dp),
@@ -562,7 +557,6 @@ fun WorkspaceScreen(
                                 }
                             }
                         }
-                    }
                     }
                 }
             }

@@ -319,7 +319,7 @@ fun ScreenshotMagnifierCanvas(
                         }
 
                         awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val down = awaitFirstDown(requireUnconsumed = true)
                             val handleKind = swipeHandleAt(down.position)
                             if (handleKind != null) {
                                 down.consume()
@@ -367,7 +367,7 @@ fun ScreenshotMagnifierCanvas(
                                                 latestPoints,
                                                 false,
                                             )
-                                            change.consume()
+                                            event.changes.forEach { it.consume() }
                                             if (!change.pressed) {
                                                 committed = true
                                                 break
@@ -428,7 +428,7 @@ fun ScreenshotMagnifierCanvas(
                                         )
                                         activeOffsetDrag = latestPoint
                                         currentOnOffsetPointChanged.value?.invoke(latestPoint, false)
-                                        change.consume()
+                                        event.changes.forEach { it.consume() }
                                         if (!change.pressed) {
                                             committed = true
                                             break
@@ -455,11 +455,10 @@ fun ScreenshotMagnifierCanvas(
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     lastPosition = change.position
                                     magnifier = magnifierAt(lastPosition)
+                                    event.changes.forEach { it.consume() }
                                     if (!change.pressed) {
-                                        change.consume()
                                         break
                                     }
-                                    change.consume()
                                 }
                                 val viewport = computeCanvasViewportMetrics(
                                     containerWidth = size.width.toFloat(),
