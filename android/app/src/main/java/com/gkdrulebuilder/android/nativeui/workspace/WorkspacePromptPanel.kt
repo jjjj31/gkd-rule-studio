@@ -30,7 +30,6 @@ import com.gkdrulebuilder.android.domain.ai.AiVerificationStatus
 import com.gkdrulebuilder.android.domain.ai.candidateHasPositionRule
 import com.gkdrulebuilder.android.domain.ai.collectCandidatePositionSummaries
 import com.gkdrulebuilder.android.domain.core.NormalizedSnapshot
-import com.gkdrulebuilder.android.domain.core.NormalizedSnapshotNode
 import com.gkdrulebuilder.android.domain.rules.formatPositionSummary
 import kotlin.math.roundToInt
 import com.gkdrulebuilder.android.nativeui.WorkspaceMode
@@ -42,7 +41,6 @@ import com.gkdrulebuilder.android.nativeui.design.GkdPrimaryButton
 import com.gkdrulebuilder.android.nativeui.design.GkdStatusPill
 import com.gkdrulebuilder.android.nativeui.design.GkdTheme
 import com.gkdrulebuilder.android.nativeui.design.GkdTonalButton
-import com.gkdrulebuilder.android.nativeui.shortActivityLabel
 
 @Composable
 fun WorkspacePromptPanel(
@@ -60,21 +58,43 @@ fun WorkspacePromptPanel(
     onCopyFeedback: (List<WorkspaceFeedbackItem>) -> Unit,
     onRestoreCandidatePosition: (String) -> Unit = {},
 ) {
+    val tokens = GkdTheme.tokens
     val promptState = state.promptState
     val isFlow = state.mode == WorkspaceMode.FLOW
+    val canCopyPrompt = isFlow || state.pickResult != null
+    val canExtract = promptState.pasteText.isNotBlank() &&
+        !promptState.isProcessing &&
+        (isFlow || state.pickResult != null)
 
-    WorkspacePromptIntro(snapshot = snapshot)
-    WorkspacePromptHelpCard(
-        state = state,
-        snapshot = snapshot,
-        isFlow = isFlow,
-        onCopyHelpPrompt = onCopyHelpPrompt,
+    WorkspacePanelHeading(title = "外部 AI Prompt")
+    GkdPrimaryButton(
+        text = if (isFlow) "复制多步求助 prompt" else "复制求助 prompt",
+        icon = GkdLucideIcons.ClipboardCopy,
+        onClick = onCopyHelpPrompt,
+        enabled = canCopyPrompt,
+        modifier = Modifier.fillMaxWidth(),
     )
-    WorkspacePromptPasteSection(
-        promptState = promptState,
-        onPasteTextChange = onPasteTextChange,
-        onParseReply = onParseReply,
-    )
+    if (!isFlow && state.isClickPositionEnabled) {
+        val eval = state.positionEvaluation
+        val posText = eval?.let { " · 期望落点 (${it.x.roundToInt()}, ${it.y.roundToInt()})" }.orEmpty()
+        val anchorText = state.pickResult?.pickedNode?.let { "锚点 #${it.id}" } ?: "未选锚点"
+        Text(
+            text = "已注入点击偏移硬约束：$anchorText$posText",
+            color = tokens.primary,
+            fontSize = 11.5.sp,
+            lineHeight = 16.sp,
+            fontFamily = tokens.fontFamily,
+        )
+    }
+    promptState.statusMessage?.let { status ->
+        Text(
+            text = status,
+            color = tokens.text2,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            fontFamily = tokens.fontFamily,
+        )
+    }
     if (promptState.showStaticFailure && promptState.staticFailurePrompt != null) {
         WorkspacePromptStaticFailureCard(
             onCopyStaticFailurePrompt = onCopyStaticFailurePrompt,
@@ -94,127 +114,39 @@ fun WorkspacePromptPanel(
             onRestoreCandidatePosition = onRestoreCandidatePosition,
             onCopyFeedback = onCopyFeedback,
         )
-    } else if (!promptState.isProcessing) {
-        WorkspacePromptEmptyGuide()
     }
-}
-
-@Composable
-private fun WorkspacePromptIntro(snapshot: NormalizedSnapshot) {
-    WorkspacePanelHeading(
-        title = "外部 AI Prompt",
-        subtitle = "无需配置模型：复制求助提示词到任意外部 AI，粘贴其回复后即可在本地解析、校验、自动纠偏并加入测试。",
+    WorkspacePromptPasteSection(
+        promptState = promptState,
+        canExtract = canExtract,
+        onPasteTextChange = onPasteTextChange,
+        onParseReply = onParseReply,
     )
-}
-
-@Composable
-private fun WorkspacePromptHelpCard(
-    state: WorkspaceUiState,
-    snapshot: NormalizedSnapshot,
-    isFlow: Boolean,
-    onCopyHelpPrompt: () -> Unit,
-) {
-    val tokens = GkdTheme.tokens
-    val appName = snapshot.appInfo?.name?.trim()?.takeIf { it.isNotEmpty() }
-        ?: snapshot.appId.trim().ifBlank { "未知应用" }
-
-    WorkspaceBlock(
-        padding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = if (isFlow) "多步流程求助" else "单步求助",
-                color = tokens.text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = tokens.fontFamily,
-                modifier = Modifier.weight(1f),
-            )
-            GkdStatusPill(
-                text = if (isFlow) "多步" else "单步",
-                tone = GkdPillTone.PRIMARY,
-            )
-        }
-        Text(
-            text = if (isFlow) {
-                "流程：${state.flowName.trim().ifBlank { FLOW_DEFAULT_NAME }} · ${state.steps.size} 步 · 当前快照 #${snapshot.id}"
-            } else {
-                val nodeSummary = state.pickResult?.pickedNode?.let {
-                    val role = if (state.isClickPositionEnabled) "锚点节点" else "目标节点"
-                    "$role #${it.id} ${workspacePromptNodeLabel(it)}"
-                } ?: "尚未选择目标节点"
-                val offsetNote = if (state.isClickPositionEnabled) {
-                    val px = state.positionEvaluation
-                    val posText = px?.let { " · 期望落点 (${it.x.roundToInt()}, ${it.y.roundToInt()})" }.orEmpty()
-                    " · 点击偏移$posText"
-                } else {
-                    ""
-                }
-                "上下文：$appName · ${shortActivityLabel(snapshot.activityId)} · " +
-                    "${snapshot.screenWidth}x${snapshot.screenHeight} · $nodeSummary$offsetNote"
-            },
-            color = tokens.text2,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-            fontFamily = tokens.fontFamily,
-        )
-        Text(
-            text = if (isFlow) {
-                "提示词将包含流程名/说明、步骤顺序与 preKeys、每步快照与选点、场景参数、节点树摘要以及点击/偏移/滑动硬约束。"
-            } else if (state.isClickPositionEnabled) {
-                "提示词将自动注入点击偏移硬约束（规则级 action: clickCenter + 相对 position）、当前锚点边界与期望落点像素，并允许 AI 改选同弹窗内更稳锚点重算偏移。"
-            } else {
-                "提示词将包含应用/页面/分辨率、主目标与视觉摞、邻近文本与祖先节点、场景参数、端侧 Few-Shot 示例与点击/滑动硬约束。"
-            },
-            color = tokens.muted,
-            fontSize = 11.5.sp,
-            lineHeight = 16.sp,
-            fontFamily = tokens.fontFamily,
-        )
-        GkdPrimaryButton(
-            text = if (isFlow) "复制多步流程求助提示词" else "复制单步求助提示词",
-            icon = GkdLucideIcons.Copy,
-            onClick = onCopyHelpPrompt,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
 }
 
 @Composable
 private fun WorkspacePromptPasteSection(
     promptState: WorkspacePromptState,
+    canExtract: Boolean,
     onPasteTextChange: (String) -> Unit,
     onParseReply: () -> Unit,
 ) {
-    val tokens = GkdTheme.tokens
     GkdFilledTextField(
         value = promptState.pasteText,
         onValueChange = onPasteTextChange,
-        label = "粘贴外部 AI 回复（JSON5 / Markdown 代码块）",
-        placeholder = "示例：```json5\n{ candidates: [ ... ] }\n```",
+        placeholder = "粘贴 AI 返回的规则内容，会自动过滤出真正的 GKD 规则",
         errorText = promptState.errorMessage,
         singleLine = false,
         minLines = 4,
         maxLines = 10,
         enabled = !promptState.isProcessing,
-        monospace = true,
     )
-    GkdPrimaryButton(
-        text = if (promptState.isProcessing) "正在解析并校验…" else "解析并校验候选",
-        icon = if (promptState.isProcessing) null else GkdLucideIcons.Sparkles,
-        onClick = onParseReply,
-        enabled = !promptState.isProcessing,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    promptState.statusMessage?.let { status ->
-        GkdStatusPill(
-            text = status,
-            tone = GkdPillTone.PRIMARY,
+    Row(modifier = Modifier.fillMaxWidth()) {
+        GkdTonalButton(
+            text = if (promptState.isProcessing) "正在解析并校验…" else "提取 AI 规则",
+            icon = if (promptState.isProcessing) null else GkdLucideIcons.Plus,
+            onClick = onParseReply,
+            enabled = canExtract,
+            compact = true,
         )
     }
 }
@@ -342,33 +274,6 @@ private fun WorkspacePromptCandidateList(
         actionEnabled = true,
         onAction = onCopyFeedback,
     )
-}
-
-@Composable
-private fun WorkspacePromptEmptyGuide() {
-    val tokens = GkdTheme.tokens
-    WorkspaceBlock(
-        padding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = "外部 AI 免配置流程",
-            color = tokens.text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = tokens.fontFamily,
-        )
-        Text(
-            text = "1. 点击「复制求助提示词」，粘贴到任意外部 AI；\n" +
-                "2. 把外部 AI 返回的 JSON5/代码块粘贴到上方输入框；\n" +
-                "3. 点击「解析并校验候选」，本地会依次解析、修复、静态验证并重排；\n" +
-                "4. 点选候选即可在上方画布高亮命中/支持节点，并加入测试、复制 JSON5 或写入 GKD。",
-            color = tokens.muted,
-            fontSize = 12.sp,
-            lineHeight = 18.sp,
-            fontFamily = tokens.fontFamily,
-        )
-    }
 }
 
 @Composable
@@ -1021,10 +926,4 @@ private fun WorkspaceFeedbackOptionPicker(
             }
         }
     }
-}
-
-private fun workspacePromptNodeLabel(node: NormalizedSnapshotNode): String {
-    val text = node.attr.text?.trim()?.takeIf { it.isNotEmpty() }
-        ?: node.attr.desc?.trim()?.takeIf { it.isNotEmpty() }
-    return text ?: node.attr.name.substringAfterLast('.')
 }

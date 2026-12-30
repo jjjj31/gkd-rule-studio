@@ -439,4 +439,252 @@ class CanvasCoordinateMathTest {
             ),
         )
     }
+
+    @Test
+    fun chooseDragStartLocalPointFollowsVisibleSavedFallbackPrecedence() {
+        val visible = DragLocalPoint(localX = 40f, localY = 50f)
+        val saved = DragLocalPoint(localX = 120f, localY = 180f)
+        val fallback = DragLocalPoint(localX = 144f, localY = 320f)
+
+        assertEquals(
+            visible,
+            chooseDragStartLocalPoint(
+                visibleLocal = visible,
+                savedLocal = saved,
+                fallbackLocal = fallback,
+            ),
+        )
+        assertEquals(
+            saved,
+            chooseDragStartLocalPoint(
+                visibleLocal = null,
+                savedLocal = saved,
+                fallbackLocal = fallback,
+            ),
+        )
+        assertEquals(
+            fallback,
+            chooseDragStartLocalPoint(
+                visibleLocal = null,
+                savedLocal = null,
+                fallbackLocal = fallback,
+            ),
+        )
+    }
+
+    @Test
+    fun relativeDragReachesAllFourExtremeCornersFromCanvasCenterWithoutTouchingEdges() {
+        val w = portraitViewport.imageWidth
+        val h = portraitViewport.imageHeight
+        val snapshotW = 1080
+        val snapshotH = 2400
+
+        // 第 1 指：从画布中央起手，向左上方只拖半幅距离即可推到 (0, 0)
+        val start = DragLocalPoint(localX = w / 2f, localY = h / 2f)
+        val topLeft = computeRelativeDragLocalPoint(
+            startLocal = start,
+            startPointerX = 180f,
+            startPointerY = 320f,
+            currentPointerX = 180f - w / 2f,
+            currentPointerY = 320f - h / 2f,
+            imageWidth = w,
+            imageHeight = h,
+        )
+        assertFloatEquals(0f, topLeft.localX)
+        assertFloatEquals(0f, topLeft.localY)
+        val topLeftStage = computeMagnifierStageCenter(portraitViewport, topLeft)
+        assertEquals(
+            NodePoint(0, 0),
+            screenToSnapshotPoint(topLeftStage.x, topLeftStage.y, portraitViewport, snapshotW, snapshotH),
+        )
+
+        // 右上角 (w-1, 0)
+        val topRight = computeRelativeDragLocalPoint(
+            startLocal = start,
+            startPointerX = 180f,
+            startPointerY = 320f,
+            currentPointerX = 180f + w / 2f,
+            currentPointerY = 320f - h / 2f,
+            imageWidth = w,
+            imageHeight = h,
+        )
+        assertFloatEquals(w, topRight.localX)
+        assertFloatEquals(0f, topRight.localY)
+        val topRightStage = computeMagnifierStageCenter(portraitViewport, topRight)
+        assertEquals(
+            NodePoint(snapshotW - 1, 0),
+            screenToSnapshotPoint(topRightStage.x, topRightStage.y, portraitViewport, snapshotW, snapshotH),
+        )
+
+        // 左下角 (0, h-1)
+        val bottomLeft = computeRelativeDragLocalPoint(
+            startLocal = start,
+            startPointerX = 180f,
+            startPointerY = 320f,
+            currentPointerX = 180f - w / 2f,
+            currentPointerY = 320f + h / 2f,
+            imageWidth = w,
+            imageHeight = h,
+        )
+        assertFloatEquals(0f, bottomLeft.localX)
+        assertFloatEquals(h, bottomLeft.localY)
+        val bottomLeftStage = computeMagnifierStageCenter(portraitViewport, bottomLeft)
+        assertEquals(
+            NodePoint(0, snapshotH - 1),
+            screenToSnapshotPoint(bottomLeftStage.x, bottomLeftStage.y, portraitViewport, snapshotW, snapshotH),
+        )
+
+        // 右下角 (w-1, h-1)
+        val bottomRight = computeRelativeDragLocalPoint(
+            startLocal = start,
+            startPointerX = 180f,
+            startPointerY = 320f,
+            currentPointerX = 180f + w / 2f,
+            currentPointerY = 320f + h / 2f,
+            imageWidth = w,
+            imageHeight = h,
+        )
+        assertFloatEquals(w, bottomRight.localX)
+        assertFloatEquals(h, bottomRight.localY)
+        val bottomRightStage = computeMagnifierStageCenter(portraitViewport, bottomRight)
+        assertEquals(
+            NodePoint(snapshotW - 1, snapshotH - 1),
+            screenToSnapshotPoint(bottomRightStage.x, bottomRightStage.y, portraitViewport, snapshotW, snapshotH),
+        )
+    }
+
+    @Test
+    fun relativeDragRelaysAcrossTwoCentralTouchesUsingSavedLocalPoint() {
+        val w = portraitViewport.imageWidth
+        val h = portraitViewport.imageHeight
+        val initial = DragLocalPoint(localX = w / 2f, localY = h / 2f)
+
+        // 第一指从画布中央向右小幅移动 80px，松手记住 savedLocal
+        val savedAfterFirst = computeRelativeDragLocalPoint(
+            startLocal = initial,
+            startPointerX = 180f,
+            startPointerY = 320f,
+            currentPointerX = 260f,
+            currentPointerY = 200f,
+            imageWidth = w,
+            imageHeight = h,
+        )
+        assertFloatEquals(w / 2f + 80f, savedAfterFirst.localX)
+        assertFloatEquals(h / 2f - 120f, savedAfterFirst.localY)
+
+        // 第二指再次在画布中央起手（不跳回手指位置！），继续向右上推到极端角落
+        val relayStart = chooseDragStartLocalPoint(
+            visibleLocal = null,
+            savedLocal = savedAfterFirst,
+            fallbackLocal = initial,
+        )
+        assertEquals(savedAfterFirst, relayStart)
+
+        val afterSecond = computeRelativeDragLocalPoint(
+            startLocal = relayStart,
+            startPointerX = 180f,
+            startPointerY = 320f,
+            currentPointerX = 250f,
+            currentPointerY = 110f,
+            imageWidth = w,
+            imageHeight = h,
+        )
+        assertFloatEquals(w, afterSecond.localX)
+        assertFloatEquals(0f, afterSecond.localY)
+        val stageCenter = computeMagnifierStageCenter(portraitViewport, afterSecond)
+        assertEquals(
+            NodePoint(1079, 0),
+            screenToSnapshotPoint(stageCenter.x, stageCenter.y, portraitViewport, 1080, 2400),
+        )
+    }
+
+    @Test
+    fun relativeDragClampsBeyondEdgesWithoutBouncingBackOrJumping() {
+        val w = portraitViewport.imageWidth
+        val h = portraitViewport.imageHeight
+        val nearEdge = DragLocalPoint(localX = w - 10f, localY = 12f)
+
+        // 持续大幅拖出右上边界时稳稳钳制在 (w, 0)，绝不回弹或跳变
+        val firstPush = computeRelativeDragLocalPoint(
+            startLocal = nearEdge,
+            startPointerX = 180f,
+            startPointerY = 320f,
+            currentPointerX = 500f,
+            currentPointerY = -200f,
+            imageWidth = w,
+            imageHeight = h,
+        )
+        val furtherPush = computeRelativeDragLocalPoint(
+            startLocal = nearEdge,
+            startPointerX = 180f,
+            startPointerY = 320f,
+            currentPointerX = 9999f,
+            currentPointerY = -9999f,
+            imageWidth = w,
+            imageHeight = h,
+        )
+        assertEquals(DragLocalPoint(w, 0f), firstPush)
+        assertEquals(firstPush, furtherPush)
+
+        // 负边界同样稳稳钳制到 (0, h)
+        val bottomLeftPush = computeRelativeDragLocalPoint(
+            startLocal = nearEdge,
+            startPointerX = 180f,
+            startPointerY = 320f,
+            currentPointerX = -9999f,
+            currentPointerY = 9999f,
+            imageWidth = w,
+            imageHeight = h,
+        )
+        assertEquals(DragLocalPoint(0f, h), bottomLeftPush)
+    }
+
+    @Test
+    fun centeredMagnifierPlacementTracksStageCenterAndClampsGentlyWithoutFlipping() {
+        val inside = computeCenteredMagnifierPlacement(
+            stageCenterX = 180f,
+            stageCenterY = 320f,
+            canvasWidth = 360f,
+            canvasHeight = 640f,
+            lensSizePx = 132f,
+        )
+        assertEquals(MagnifierAnchor.CENTERED, inside.anchor)
+        assertFloatEquals(180f, inside.centerX)
+        assertFloatEquals(320f, inside.centerY)
+        assertInsideCanvas(inside, 360f, 640f)
+
+        val topLeft = computeCenteredMagnifierPlacement(
+            stageCenterX = 0f,
+            stageCenterY = 0f,
+            canvasWidth = 360f,
+            canvasHeight = 640f,
+            lensSizePx = 132f,
+        )
+        assertEquals(MagnifierAnchor.CENTERED, topLeft.anchor)
+        assertFloatEquals(0f, topLeft.left)
+        assertFloatEquals(0f, topLeft.top)
+        assertInsideCanvas(topLeft, 360f, 640f)
+
+        val bottomRight = computeCenteredMagnifierPlacement(
+            stageCenterX = 360f,
+            stageCenterY = 640f,
+            canvasWidth = 360f,
+            canvasHeight = 640f,
+            lensSizePx = 132f,
+        )
+        assertEquals(MagnifierAnchor.CENTERED, bottomRight.anchor)
+        assertFloatEquals(360f, bottomRight.right)
+        assertFloatEquals(640f, bottomRight.bottom)
+        assertInsideCanvas(bottomRight, 360f, 640f)
+
+        val tiny = computeCenteredMagnifierPlacement(
+            stageCenterX = 10f,
+            stageCenterY = 10f,
+            canvasWidth = 80f,
+            canvasHeight = 60f,
+            lensSizePx = 132f,
+        )
+        assertFloatEquals(60f, tiny.size)
+        assertInsideCanvas(tiny, 80f, 60f)
+    }
 }

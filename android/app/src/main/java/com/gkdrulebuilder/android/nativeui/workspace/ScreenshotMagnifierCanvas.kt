@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -111,10 +113,19 @@ private sealed interface ScreenshotDecodeState {
 }
 
 private data class MagnifierState(
+    val localPoint: DragLocalPoint,
+    val stageCenter: ScreenPoint,
+    val aimSnapshotX: Float,
+    val aimSnapshotY: Float,
     val finger: Offset,
     val snapshotPoint: NodePoint,
     val placement: MagnifierPlacement,
+    val displayCoordinate: String? = null,
 )
+
+private class SavedDragLocalHolder {
+    var value: DragLocalPoint? = null
+}
 
 private enum class SwipeHandleKind {
     START,
@@ -173,6 +184,7 @@ fun ScreenshotMagnifierCanvas(
         mutableStateOf<ScreenshotDecodeState>(ScreenshotDecodeState.Loading)
     }
     var magnifier by remember(snapshot.id) { mutableStateOf<MagnifierState?>(null) }
+    val savedMagnifierLocal = remember(snapshot.id) { SavedDragLocalHolder() }
     var activeSwipeDrag by remember(snapshot.id) { mutableStateOf<SwipeHandleDrag?>(null) }
     var activeOffsetDrag by remember(snapshot.id) { mutableStateOf<PositionPixelPoint?>(null) }
     val currentOnPointSelected = rememberUpdatedState(onPointSelected)
@@ -208,6 +220,8 @@ fun ScreenshotMagnifierCanvas(
                 dragged.y > snapshot.screenHeight.toDouble(),
         )
     }
+    val currentDisplayedOffsetOverlay = rememberUpdatedState(displayedOffsetOverlay)
+    val currentMagnifierState = rememberUpdatedState(magnifier)
     val magnifierVisualMode = resolveMagnifierVisualMode(
         isClickPositionMode = isClickPositionMode,
         pickIntent = pickIntent,
@@ -237,11 +251,13 @@ fun ScreenshotMagnifierCanvas(
                 .weight(1f)
                 .clip(stageShape)
                 .background(stageBg)
-                .border(1.dp, stageBorder, stageShape),
+                .border(1.dp, stageBorder, stageShape)
+                .systemGestureExclusion(),
         ) {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
+                    .systemGestureExclusion()
                     .pointerInput(
                         snapshot.id,
                         snapshot.screenWidth,
@@ -288,33 +304,126 @@ fun ScreenshotMagnifierCanvas(
                             }
                         }
 
-                        fun magnifierAt(position: Offset): MagnifierState? {
-                            if (size.width <= 0 || size.height <= 0) return null
-                            val canvasWidth = size.width.toFloat()
-                            val canvasHeight = size.height.toFloat()
-                            val viewport = computeCanvasViewportMetrics(
-                                containerWidth = canvasWidth,
-                                containerHeight = canvasHeight,
+                        fun nodeCenterLocalOrImageCenter(
+                            node: NormalizedSnapshotNode?,
+                            viewport: CanvasViewportMetrics,
+                        ): DragLocalPoint {
+                            if (
+                                node == null ||
+                                viewport.imageWidth <= 0f ||
+                                viewport.imageHeight <= 0f ||
+                                snapshot.screenWidth <= 0 ||
+                                snapshot.screenHeight <= 0
+                            ) {
+                                return DragLocalPoint(
+                                    localX = viewport.imageWidth / 2f,
+                                    localY = viewport.imageHeight / 2f,
+                                )
+                            }
+                            val centerX = (
+                                minOf(node.attr.left, node.attr.right) +
+                                    maxOf(node.attr.left, node.attr.right)
+                                ) / 2f
+                            val centerY = (
+                                minOf(node.attr.top, node.attr.bottom) +
+                                    maxOf(node.attr.top, node.attr.bottom)
+                                ) / 2f
+                            return DragLocalPoint(
+                                localX = ((centerX / snapshot.screenWidth.toFloat()) * viewport.imageWidth)
+                                    .coerceIn(0f, viewport.imageWidth),
+                                localY = ((centerY / snapshot.screenHeight.toFloat()) * viewport.imageHeight)
+                                    .coerceIn(0f, viewport.imageHeight),
+                            )
+                        }
+
+                        fun pickDragStartLocal(viewport: CanvasViewportMetrics): DragLocalPoint {
+                            val fallbackLocal = nodeCenterLocalOrImageCenter(
+                                node = currentPickResult.value?.pickedNode,
+                                viewport = viewport,
+                            )
+                            return chooseDragStartLocalPoint(
+                                visibleLocal = currentMagnifierState.value?.localPoint,
+                                savedLocal = savedMagnifierLocal.value,
+                                fallbackLocal = fallbackLocal,
+                            )
+                        }
+
+                        fun offsetDragStartLocal(viewport: CanvasViewportMetrics): DragLocalPoint {
+                            val overlay = currentDisplayedOffsetOverlay.value
+                            val target = overlay?.targetPixel
+                            if (
+                                target != null &&
+                                viewport.scale > 0f &&
+                                target.x.isFinite() &&
+                                target.y.isFinite()
+                            ) {
+                                return DragLocalPoint(
+                                    localX = (target.x.toFloat() * viewport.scale)
+                                        .coerceIn(0f, viewport.imageWidth),
+                                    localY = (target.y.toFloat() * viewport.scale)
+                                        .coerceIn(0f, viewport.imageHeight),
+                                )
+                            }
+                            return nodeCenterLocalOrImageCenter(
+                                node = overlay?.anchorNode ?: currentPickResult.value?.pickedNode,
+                                viewport = viewport,
+                            )
+                        }
+
+                        fun localPointToOffsetPixel(
+                            localPoint: DragLocalPoint,
+                            viewport: CanvasViewportMetrics,
+                        ): PositionPixelPoint {
+                            if (viewport.scale <= 0f) return PositionPixelPoint(0.0, 0.0)
+                            val clamped = clampPixelToSnapshotBounds(
+                                x = (localPoint.localX / viewport.scale).toDouble(),
+                                y = (localPoint.localY / viewport.scale).toDouble(),
                                 snapshotWidth = snapshot.screenWidth,
                                 snapshotHeight = snapshot.screenHeight,
                             )
+                            return PositionPixelPoint(
+                                x = clamped.x.roundToInt().toDouble(),
+                                y = clamped.y.roundToInt().toDouble(),
+                            )
+                        }
+
+                        fun magnifierAtLocal(
+                            localPoint: DragLocalPoint,
+                            fingerPosition: Offset,
+                            viewport: CanvasViewportMetrics,
+                            displayCoordinate: String? = null,
+                        ): MagnifierState? {
+                            if (size.width <= 0 || size.height <= 0 || viewport.scale <= 0f) return null
+                            val stageCenter = computeMagnifierStageCenter(
+                                viewport = viewport,
+                                localPoint = localPoint,
+                            )
                             val snapshotPoint = screenToSnapshotPoint(
-                                screenX = position.x,
-                                screenY = position.y,
+                                screenX = stageCenter.x,
+                                screenY = stageCenter.y,
                                 viewport = viewport,
                                 snapshotWidth = snapshot.screenWidth,
                                 snapshotHeight = snapshot.screenHeight,
                             )
+                            val aimSnapshotX = ((stageCenter.x - viewport.imageLeft) / viewport.scale)
+                                .coerceIn(0f, snapshot.screenWidth.coerceAtLeast(1).toFloat())
+                            val aimSnapshotY = ((stageCenter.y - viewport.imageTop) / viewport.scale)
+                                .coerceIn(0f, snapshot.screenHeight.coerceAtLeast(1).toFloat())
                             return MagnifierState(
-                                finger = position,
+                                localPoint = localPoint,
+                                stageCenter = stageCenter,
+                                aimSnapshotX = aimSnapshotX,
+                                aimSnapshotY = aimSnapshotY,
+                                finger = fingerPosition,
                                 snapshotPoint = snapshotPoint,
-                                placement = computeMagnifierPlacement(
-                                    fingerX = position.x,
-                                    fingerY = position.y,
-                                    canvasWidth = canvasWidth,
-                                    canvasHeight = canvasHeight,
+                                placement = computeCenteredMagnifierPlacement(
+                                    stageCenterX = stageCenter.x,
+                                    stageCenterY = stageCenter.y,
+                                    canvasWidth = size.width.toFloat(),
+                                    canvasHeight = size.height.toFloat(),
                                     lensSizePx = lensSizePx,
                                 ),
+                                displayCoordinate = displayCoordinate,
                             )
                         }
 
@@ -369,7 +478,7 @@ fun ScreenshotMagnifierCanvas(
                                             )
                                             event.changes.forEach { it.consume() }
                                             if (!change.pressed) {
-                                                committed = true
+                                                committed = event.type == PointerEventType.Release
                                                 break
                                             }
                                         }
@@ -396,41 +505,46 @@ fun ScreenshotMagnifierCanvas(
                             ) && currentOnOffsetPointChanged.value != null
 
                             if (adjustingOffset) {
-                                var lastPosition = down.position
+                                val startViewport = viewportAt()
+                                val startLocal = offsetDragStartLocal(startViewport)
+                                val startPointer = down.position
+                                var latestPoint = localPointToOffsetPixel(startLocal, startViewport)
                                 var committed = false
-                                var latestPoint = screenToSnapshotPoint(
-                                    screenX = lastPosition.x,
-                                    screenY = lastPosition.y,
-                                    viewport = viewportAt(),
-                                    snapshotWidth = snapshot.screenWidth,
-                                    snapshotHeight = snapshot.screenHeight,
-                                ).let { PositionPixelPoint(it.x.toDouble(), it.y.toDouble()) }
                                 try {
                                     down.consume()
-                                    magnifier = magnifierAt(lastPosition)
+                                    magnifier = magnifierAtLocal(
+                                        localPoint = startLocal,
+                                        fingerPosition = startPointer,
+                                        viewport = startViewport,
+                                        displayCoordinate = "${latestPoint.x.roundToInt()}, ${latestPoint.y.roundToInt()}",
+                                    )
                                     activeOffsetDrag = latestPoint
                                     currentOnOffsetPointChanged.value?.invoke(latestPoint, false)
                                     while (true) {
                                         val event = awaitPointerEvent()
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        lastPosition = change.position
-                                        magnifier = magnifierAt(lastPosition)
-                                        val snapPoint = screenToSnapshotPoint(
-                                            screenX = lastPosition.x,
-                                            screenY = lastPosition.y,
-                                            viewport = viewportAt(),
-                                            snapshotWidth = snapshot.screenWidth,
-                                            snapshotHeight = snapshot.screenHeight,
+                                        val viewport = viewportAt()
+                                        val nextLocal = computeRelativeDragLocalPoint(
+                                            startLocal = startLocal,
+                                            startPointerX = startPointer.x,
+                                            startPointerY = startPointer.y,
+                                            currentPointerX = change.position.x,
+                                            currentPointerY = change.position.y,
+                                            imageWidth = viewport.imageWidth,
+                                            imageHeight = viewport.imageHeight,
                                         )
-                                        latestPoint = PositionPixelPoint(
-                                            snapPoint.x.toDouble(),
-                                            snapPoint.y.toDouble(),
+                                        latestPoint = localPointToOffsetPixel(nextLocal, viewport)
+                                        magnifier = magnifierAtLocal(
+                                            localPoint = nextLocal,
+                                            fingerPosition = change.position,
+                                            viewport = viewport,
+                                            displayCoordinate = "${latestPoint.x.roundToInt()}, ${latestPoint.y.roundToInt()}",
                                         )
                                         activeOffsetDrag = latestPoint
                                         currentOnOffsetPointChanged.value?.invoke(latestPoint, false)
                                         event.changes.forEach { it.consume() }
                                         if (!change.pressed) {
-                                            committed = true
+                                            committed = event.type == PointerEventType.Release
                                             break
                                         }
                                     }
@@ -446,35 +560,64 @@ fun ScreenshotMagnifierCanvas(
                                 return@awaitEachGesture
                             }
 
+                            val startViewport = viewportAt()
+                            val previousSavedLocal = savedMagnifierLocal.value
+                            val startLocal = pickDragStartLocal(startViewport)
+                            val startPointer = down.position
+                            var latestLocal = startLocal
+                            var committed = false
                             try {
                                 down.consume()
-                                var lastPosition = down.position
-                                magnifier = magnifierAt(lastPosition)
+                                savedMagnifierLocal.value = latestLocal
+                                magnifier = magnifierAtLocal(
+                                    localPoint = latestLocal,
+                                    fingerPosition = startPointer,
+                                    viewport = startViewport,
+                                )
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    lastPosition = change.position
-                                    magnifier = magnifierAt(lastPosition)
+                                    val viewport = viewportAt()
+                                    latestLocal = computeRelativeDragLocalPoint(
+                                        startLocal = startLocal,
+                                        startPointerX = startPointer.x,
+                                        startPointerY = startPointer.y,
+                                        currentPointerX = change.position.x,
+                                        currentPointerY = change.position.y,
+                                        imageWidth = viewport.imageWidth,
+                                        imageHeight = viewport.imageHeight,
+                                    )
+                                    savedMagnifierLocal.value = latestLocal
+                                    magnifier = magnifierAtLocal(
+                                        localPoint = latestLocal,
+                                        fingerPosition = change.position,
+                                        viewport = viewport,
+                                    )
                                     event.changes.forEach { it.consume() }
                                     if (!change.pressed) {
+                                        committed = event.type == PointerEventType.Release
                                         break
                                     }
                                 }
-                                val viewport = computeCanvasViewportMetrics(
-                                    containerWidth = size.width.toFloat(),
-                                    containerHeight = size.height.toFloat(),
-                                    snapshotWidth = snapshot.screenWidth,
-                                    snapshotHeight = snapshot.screenHeight,
-                                )
-                                val selected = screenToSnapshotPoint(
-                                    screenX = lastPosition.x,
-                                    screenY = lastPosition.y,
-                                    viewport = viewport,
-                                    snapshotWidth = snapshot.screenWidth,
-                                    snapshotHeight = snapshot.screenHeight,
-                                )
-                                currentOnPointSelected.value(selected)
+                                if (committed) {
+                                    val finalViewport = viewportAt()
+                                    val finalStageCenter = computeMagnifierStageCenter(
+                                        viewport = finalViewport,
+                                        localPoint = latestLocal,
+                                    )
+                                    val selected = screenToSnapshotPoint(
+                                        screenX = finalStageCenter.x,
+                                        screenY = finalStageCenter.y,
+                                        viewport = finalViewport,
+                                        snapshotWidth = snapshot.screenWidth,
+                                        snapshotHeight = snapshot.screenHeight,
+                                    )
+                                    currentOnPointSelected.value(selected)
+                                }
                             } finally {
+                                if (!committed) {
+                                    savedMagnifierLocal.value = previousSavedLocal
+                                }
                                 magnifier = null
                             }
                         }
@@ -1085,10 +1228,8 @@ private fun DrawScope.drawMagnifier(
         center = center + Offset(0f, 5.dp.toPx()),
     )
 
-    val fingerSnapshotX = ((magnifier.finger.x - viewport.imageLeft) / viewport.scale)
-        .coerceIn(0f, snapshot.screenWidth.coerceAtLeast(1).toFloat())
-    val fingerSnapshotY = ((magnifier.finger.y - viewport.imageTop) / viewport.scale)
-        .coerceIn(0f, snapshot.screenHeight.coerceAtLeast(1).toFloat())
+    val fingerSnapshotX = magnifier.aimSnapshotX
+    val fingerSnapshotY = magnifier.aimSnapshotY
     val zoomedScale = viewport.scale * MAGNIFIER_ZOOM
 
     val lensClipPath = Path().apply {
@@ -1244,7 +1385,9 @@ private fun DrawScope.drawMagnifier(
         pickIntent == CanvasPickIntent.REPICK_ANCHOR -> "锚点 "
         else -> ""
     }
-    val coordinateText = "$coordPrefix${magnifier.snapshotPoint.x}, ${magnifier.snapshotPoint.y}"
+    val rawCoordinate = magnifier.displayCoordinate
+        ?: "${magnifier.snapshotPoint.x}, ${magnifier.snapshotPoint.y}"
+    val coordinateText = "$coordPrefix$rawCoordinate"
     val labelPaddingX = 8.dp.toPx()
     val labelPaddingY = 4.dp.toPx()
     val labelWidth = coordPaint.measureText(coordinateText) + labelPaddingX * 2f
@@ -1274,20 +1417,37 @@ private fun DrawScope.drawMagnifier(
         coordPaint,
     )
 
-    // 手指落点小圆环，帮助确认放大镜与手指的相对位置。
-    if (
-        magnifier.finger.x in 0f..viewport.containerWidth &&
-        magnifier.finger.y in 0f..viewport.containerHeight
-    ) {
+    // 瞄准点因贴边被温和钳制在画布内时，在真实瞄准坐标补画一个小圆点，提示边缘像素位置。
+    val stageTarget = Offset(magnifier.stageCenter.x, magnifier.stageCenter.y)
+    if ((stageTarget - center).getDistance() > 2.dp.toPx()) {
         drawCircle(
             color = Color(0xCCFFFFFF),
             radius = 5.dp.toPx(),
-            center = magnifier.finger,
+            center = stageTarget,
             style = Stroke(width = 2.dp.toPx()),
         )
         drawCircle(
             color = ringAccentColor,
-            radius = 2.dp.toPx(),
+            radius = 2.5.dp.toPx(),
+            center = stageTarget,
+        )
+    }
+
+    // 相对拖拽虚拟触控点提示环：手指留在画布中央时仍可直观感知拖动来源。
+    if (
+        magnifier.finger.x in 0f..viewport.containerWidth &&
+        magnifier.finger.y in 0f..viewport.containerHeight &&
+        (magnifier.finger - center).getDistance() > 14.dp.toPx()
+    ) {
+        drawCircle(
+            color = Color(0x88FFFFFF),
+            radius = 6.dp.toPx(),
+            center = magnifier.finger,
+            style = Stroke(width = 1.5.dp.toPx()),
+        )
+        drawCircle(
+            color = ringAccentColor.copy(alpha = 0.72f),
+            radius = 2.2.dp.toPx(),
             center = magnifier.finger,
         )
     }

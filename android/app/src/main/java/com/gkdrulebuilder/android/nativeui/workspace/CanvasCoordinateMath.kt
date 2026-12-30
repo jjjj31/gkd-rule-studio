@@ -179,6 +179,7 @@ enum class MagnifierAnchor {
     BELOW,
     SIDE_RIGHT,
     SIDE_LEFT,
+    CENTERED,
 }
 
 data class MagnifierPlacement(
@@ -292,6 +293,109 @@ fun computeMagnifierPlacement(
 
 private const val FINGER_GAP_RATIO = 0.18f
 private const val MIN_FINGER_GAP_PX = 12f
+
+/**
+ * 截图局部坐标系下的放大镜瞄准点（单位：画布像素，原点为截图左上角，范围 `[0, imageWidth] × [0, imageHeight]`）。
+ * 1:1 对应 WebView `src/lib/dragMagnifier.ts` 的 `DragLocalPoint`。
+ */
+data class DragLocalPoint(
+    val localX: Float,
+    val localY: Float,
+)
+
+/**
+ * 相对拖拽起步优先级：当前可见放大镜位置 → 本快照上次松手记住的位置 → 默认回退位置（节点中心或图中心）。
+ * 1:1 对应 WebView `src/lib/dragMagnifier.ts` 的 `chooseDragStartLocalPoint`。
+ */
+fun chooseDragStartLocalPoint(
+    visibleLocal: DragLocalPoint?,
+    savedLocal: DragLocalPoint?,
+    fallbackLocal: DragLocalPoint,
+): DragLocalPoint = visibleLocal ?: savedLocal ?: fallbackLocal
+
+/**
+ * 按手指相对位移推进放大镜瞄准点，并钳制到图片合法边界 `[0f, imageWidth] × [0f, imageHeight]`。
+ * 1:1 对应 WebView `src/lib/dragMagnifier.ts` 的 `computeRelativeDragLocalPoint`。
+ */
+fun computeRelativeDragLocalPoint(
+    startLocal: DragLocalPoint,
+    startPointerX: Float,
+    startPointerY: Float,
+    currentPointerX: Float,
+    currentPointerY: Float,
+    imageWidth: Float,
+    imageHeight: Float,
+): DragLocalPoint {
+    val dx = if (currentPointerX.isFinite() && startPointerX.isFinite()) {
+        currentPointerX - startPointerX
+    } else {
+        0f
+    }
+    val dy = if (currentPointerY.isFinite() && startPointerY.isFinite()) {
+        currentPointerY - startPointerY
+    } else {
+        0f
+    }
+    val baseX = if (startLocal.localX.isFinite()) startLocal.localX else 0f
+    val baseY = if (startLocal.localY.isFinite()) startLocal.localY else 0f
+    return DragLocalPoint(
+        localX = clampDragRange(baseX + dx, 0f, imageWidth),
+        localY = clampDragRange(baseY + dy, 0f, imageHeight),
+    )
+}
+
+/**
+ * 把截图局部瞄准点换算为画布舞台坐标。
+ * 1:1 对应 WebView `src/lib/dragMagnifier.ts` 的 `computeMagnifierStageCenter`。
+ */
+fun computeMagnifierStageCenter(
+    viewport: CanvasViewportMetrics,
+    localPoint: DragLocalPoint,
+): ScreenPoint = ScreenPoint(
+    x = viewport.imageLeft + localPoint.localX,
+    y = viewport.imageTop + localPoint.localY,
+)
+
+/**
+ * 围绕相对拖拽的瞄准点（`stageCenter`）居中放置放大镜窗口，靠近画布边缘时温和钳制在画布内，
+ * 不因手指靠近边缘而在上下左右之间突然翻转跳动。
+ */
+fun computeCenteredMagnifierPlacement(
+    stageCenterX: Float,
+    stageCenterY: Float,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    lensSizePx: Float,
+): MagnifierPlacement {
+    val safeCanvasWidth = sanitizeNonNegative(canvasWidth)
+    val safeCanvasHeight = sanitizeNonNegative(canvasHeight)
+    val safeLensSize = sanitizeNonNegative(lensSizePx)
+    if (safeCanvasWidth <= 0f || safeCanvasHeight <= 0f || safeLensSize <= 0f) {
+        return MagnifierPlacement(
+            left = 0f,
+            top = 0f,
+            size = 0f,
+            anchor = MagnifierAnchor.CENTERED,
+        )
+    }
+    val size = minOf(safeLensSize, safeCanvasWidth, safeCanvasHeight)
+    val maxLeft = (safeCanvasWidth - size).coerceAtLeast(0f)
+    val maxTop = (safeCanvasHeight - size).coerceAtLeast(0f)
+    val safeCenterX = if (stageCenterX.isFinite()) stageCenterX else safeCanvasWidth / 2f
+    val safeCenterY = if (stageCenterY.isFinite()) stageCenterY else safeCanvasHeight / 2f
+    return MagnifierPlacement(
+        left = (safeCenterX - size / 2f).coerceIn(0f, maxLeft),
+        top = (safeCenterY - size / 2f).coerceIn(0f, maxTop),
+        size = size,
+        anchor = MagnifierAnchor.CENTERED,
+    )
+}
+
+private fun clampDragRange(value: Float, min: Float, max: Float): Float {
+    if (!max.isFinite() || max < min) return value
+    if (!value.isFinite()) return min
+    return value.coerceIn(min, max)
+}
 
 private fun sanitizeNonNegative(value: Float): Float =
     if (value.isFinite()) value.coerceAtLeast(0f) else 0f
