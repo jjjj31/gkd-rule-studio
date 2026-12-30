@@ -425,14 +425,14 @@ class CanvasCoordinateMathTest {
             ),
         )
         assertEquals(
-            true,
+            false,
             shouldShowCanvasTopHint(
                 isClickPositionMode = false,
                 pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.NORMAL,
             ),
         )
         assertEquals(
-            true,
+            false,
             shouldShowCanvasTopHint(
                 isClickPositionMode = false,
                 pickIntent = com.gkdrulebuilder.android.nativeui.CanvasPickIntent.ADD_FEATURE,

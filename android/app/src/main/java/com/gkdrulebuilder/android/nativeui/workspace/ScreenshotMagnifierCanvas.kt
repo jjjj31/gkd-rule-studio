@@ -810,35 +810,7 @@ fun ScreenshotMagnifierCanvas(
                     }
                 }
 
-                is ScreenshotDecodeState.Ready -> {
-                    val hintText = canvasHintText(
-                        pickResult = pickResult,
-                        magnifierEnabled = magnifierEnabled,
-                        hasSwipeOverlay = displayedSwipePixels != null,
-                        isClickPositionMode = isClickPositionMode,
-                        pickIntent = pickIntent,
-                    )
-                    if (hintText != null) {
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 10.dp)
-                                .padding(horizontal = 16.dp),
-                            shape = CircleShape,
-                            color = Color(0xCC111418),
-                            border = BorderStroke(1.dp, Color(0x29FFFFFF)),
-                        ) {
-                            Text(
-                                text = hintText,
-                                color = Color(0xFFF1F5F9),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = tokens.fontFamily,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                }
+                is ScreenshotDecodeState.Ready -> Unit
             }
 
             val isOffsetOverlay = isClickPositionMode || displayedOffsetOverlay != null
@@ -1063,23 +1035,6 @@ private fun DrawScope.drawSwipeHandleDot(
         center = center,
         style = Stroke(width = 1.5.dp.toPx()),
     )
-}
-
-private fun canvasHintText(
-    pickResult: NodePickResult?,
-    magnifierEnabled: Boolean,
-    hasSwipeOverlay: Boolean,
-    isClickPositionMode: Boolean,
-    pickIntent: CanvasPickIntent,
-): String? {
-    if (!shouldShowCanvasTopHint(isClickPositionMode, pickIntent)) return null
-    return when {
-        pickIntent == CanvasPickIntent.ADD_FEATURE -> "拖动放大镜选择补充特征节点，松手确认"
-        magnifierEnabled && pickResult == null -> "按住并拖动 2.6× 放大镜选点，松手确认"
-        magnifierEnabled && pickResult != null -> "拖动 2.6× 放大镜选择节点，松手确认"
-        hasSwipeOverlay -> "拖动起点 / 终点圆点微调轨迹；要换目标请点「重选触发节点」"
-        else -> null
-    }
 }
 
 private fun DrawScope.drawClickPositionOverlay(
@@ -1416,41 +1371,6 @@ private fun DrawScope.drawMagnifier(
         baseline,
         coordPaint,
     )
-
-    // 瞄准点因贴边被温和钳制在画布内时，在真实瞄准坐标补画一个小圆点，提示边缘像素位置。
-    val stageTarget = Offset(magnifier.stageCenter.x, magnifier.stageCenter.y)
-    if ((stageTarget - center).getDistance() > 2.dp.toPx()) {
-        drawCircle(
-            color = Color(0xCCFFFFFF),
-            radius = 5.dp.toPx(),
-            center = stageTarget,
-            style = Stroke(width = 2.dp.toPx()),
-        )
-        drawCircle(
-            color = ringAccentColor,
-            radius = 2.5.dp.toPx(),
-            center = stageTarget,
-        )
-    }
-
-    // 相对拖拽虚拟触控点提示环：手指留在画布中央时仍可直观感知拖动来源。
-    if (
-        magnifier.finger.x in 0f..viewport.containerWidth &&
-        magnifier.finger.y in 0f..viewport.containerHeight &&
-        (magnifier.finger - center).getDistance() > 14.dp.toPx()
-    ) {
-        drawCircle(
-            color = Color(0x88FFFFFF),
-            radius = 6.dp.toPx(),
-            center = magnifier.finger,
-            style = Stroke(width = 1.5.dp.toPx()),
-        )
-        drawCircle(
-            color = ringAccentColor.copy(alpha = 0.72f),
-            radius = 2.2.dp.toPx(),
-            center = magnifier.finger,
-        )
-    }
 }
 
 private fun DrawScope.drawMagnifiedNodeHighlight(

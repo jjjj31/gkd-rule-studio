@@ -534,12 +534,10 @@ fun computeCanvasStageHeightDp(
 fun shouldShowStageLegend(isOffsetOverlay: Boolean): Boolean = !isOffsetOverlay
 
 /**
- * 偏移模式下不再显示画布顶部黑色多行提示框，避免遮挡截图上半区域。
+ * 1:1 对齐 WebView 截图舞台：画布顶部不渲染遮挡式黑色提示框，避免盖住右上角「跳过」等顶部控件。
  */
 fun shouldShowCanvasTopHint(
     isClickPositionMode: Boolean,
     pickIntent: CanvasPickIntent,
-): Boolean = !isClickPositionMode &&
-    pickIntent != CanvasPickIntent.REPICK_ANCHOR &&
-    pickIntent != CanvasPickIntent.ADJUST_OFFSET
+): Boolean = false
 
